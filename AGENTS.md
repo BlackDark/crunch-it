@@ -1,4 +1,4 @@
-# review-ai-proto
+# crunch-it
 
 Self-hosted AI code reviewer for merge requests (GitLab first), driven by webhooks, with pi as the review engine.
 

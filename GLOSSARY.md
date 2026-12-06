@@ -1,4 +1,4 @@
-# Review Bot
+# crunch-it
 
 A self-hosted service that reviews change requests on Git forges. It reacts to webhooks, runs an agent over the change, and publishes the outcome the way the forge's native review feature expects.
 
