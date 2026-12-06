@@ -5,16 +5,22 @@ Schema lives in `packages/core` as Zod, with a generated JSON Schema for editor 
 ## Layers, lowest to highest
 
 1. Built-in defaults.
-2. Host config (file and environment). Secrets come from environment or Kubernetes Secrets.
-3. Group settings Project: a Project named `crunch-it-settings` at the root of the Forge group, with `.crunch-it.yml` read from its default branch.
-4. Project file, read from the Context Ref.
+2. Host config (file and environment), with the host schema and loader in the first slice. Secrets come from environment or Kubernetes Secrets.
+3. Group settings Project: a Project named `crunch-it-settings` at the root of the Forge group, with `.crunch-it.yml` read from its default branch. Reading it may need a separate credential (see Onboarding).
+4. Project file, read from the config ref (ADR 0003): the target branch when it is protected or the default branch, otherwise the default branch. Never the merge request head.
 5. Per-command overrides: only `@<bot> review` and `@<bot> full review` accept them, as `key=value` pairs after the command, limited to keys the host marks overridable (for example `minSeverity`).
 
-Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode. Lower layers may only tighten these, never loosen them.
+Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode. Lower layers may only tighten these, never loosen them. `context.ref` is host-permitted and applies only to `AGENTS.md` and skills.
 
 ## Onboarding
 
-A host allow-list names the Forge groups and Projects to review, and which credential each uses. The service creates `project` rows from it, registers a webhook with a signing token on each Project, and checks the registration periodically. Manually registered webhooks are accepted. A webhook for a Project not on the allow-list is rejected.
+A host allow-list names the Forge groups and Projects to review (subgroups and archived projects follow explicit rules) and which credential each uses. The service creates `project` rows from it and checks webhook registration periodically.
+
+- Webhooks carry a signing token. It is derived, not stored: HMAC of a host master secret over the forge instance and project ids. Each project's webhook URL includes its project id, and verification uses that project's derived token only. GitLab never returns a signing token after creation, so deriving it avoids storing one.
+- A manually registered webhook may use the legacy secret token header, but only when the project is configured for it, and never when a signing token is in use.
+- Registering a webhook needs Maintainer role on GitLab. Reviewing needs only Developer. A project can set `registerWebhook: false` so an operator registers the hook by hand and the Bot User keeps the lower role.
+- Group discovery and reading `crunch-it-settings` can use a separate read-only credential, because a project access token sees only its own project.
+- A webhook for a Project not on the allow-list is rejected.
 
 ## Prompts and tone
 
@@ -27,21 +33,25 @@ A host allow-list names the Forge groups and Projects to review, and which crede
 
 Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. Each takes any OpenAI-compatible endpoint or a named provider. Per-Project overrides stay inside host-set limits. The runner writes pi's `models.json` per Run; no model state persists between Runs. The `summary` role also writes the Status Comment walkthrough after the `review` Run finishes.
 
+## What gets reviewed
+
+- Default ignore globs cover lockfiles and generated or minified files (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `*.min.js`, `*.map`, and similar). Projects can add more. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
+- Automatic Runs skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). Change Requests from forks, or from authors below Developer role, get no automatic Run by default. A command from a Developer or above starts one.
+
 ## Budgets and failures
 
 - Per-Run caps on changed files, changed lines, diff bytes, tokens and cost. A single minified file can pass a line cap and still blow the context, so bytes count.
-- The runner watches pi's per-message usage and aborts the session when a cap is crossed. Partial Findings are discarded and the Run ends as `budget_exceeded`.
+- The runner streams per-message usage and aborts the session when a cap is crossed. Partial Findings are discarded and the Run ends as `budget_exceeded`.
 - A daily cost cap per Project on a UTC day. Where a model has no price, a daily token cap applies instead, so unpriced models are not unlimited. The notice goes into the Status Comment, not a new comment.
 - A cap per Change Request per hour, so repeated pushes cannot drain the budget.
-- Change Requests from forks, or from authors below Developer role, get no automatic Run by default. A command from a Developer or above starts one.
-- A Change Request over the size cap is skipped with a notice, and `full review` overrides the size cap.
-- Retries happen once, at the Run level: a failed Run retries twice, the second time on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
+- A Change Request over the size cap is skipped with a notice. `full review` overrides the size cap but never the hard byte ceiling.
+- Failures retry at the Run level, `max_attempts` of 3, the last on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - A permanent failure shows an alert in the Status Comment and leaves the previous Verdict untouched.
 
 ## Review output
 
-Findings carry a severity (critical, high, medium, low, nit) and a category. A Finding may carry a suggested replacement of up to 10 lines (configurable), posted as a committable suggestion. A Finding on a line outside the diff is posted as a plain note, since GitLab only attaches suggestions to diff lines. The Status Comment carries a walkthrough. Projects can add path instructions, ignore globs and a minimum severity.
+Findings carry a severity (critical, high, medium, low, nit) and a category, with at most `maxFindings` per Review (default 20, the highest severities first). A Finding names a start line, an end line and a side (`old` or `new`). It may carry a suggested replacement of up to 10 lines (configurable), posted as a committable suggestion; suggestions apply to the `new` side only. A Finding outside the diff is posted as a discussion without a position, which stays a resolvable thread. The Status Comment carries a walkthrough. Projects can add path instructions, ignore globs and a minimum severity.
 
-## Commands
+## Commands and replies
 
-`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, and a plain question after the mention. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. A reply in a bot Thread needs no mention, except that a comment that mentions another person is treated as talk between humans and gets no answer. Answers to replies and questions may read the worktree, with a low turn and token cap.
+`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, and a plain question after the mention. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. A reply in a bot Thread needs no mention. It gets an answer only from a member with at least Developer role (configurable); replies from lower roles are ignored without a refusal. A comment that mentions another person is treated as talk between humans and gets no answer. Answers to replies and questions may read the per-Run directory, with a low turn and token cap, in the same runner as review Runs.

@@ -8,4 +8,5 @@ Durable tests cover boundaries only.
 - **Webhooks**: recorded payload fixtures per event.
 - **Runs**: a scripted fake model behind an OpenAI-compatible stub server. A scenario file lists the model's replies and tool calls in order, so a Run is deterministic and free.
 - **Looking at real output**: the same scenario files drive a Run against a test GitLab to see how Findings, the Status Comment and reviewer states render. Scenario mode is host-only, and the Status Comment says the Review is simulated, so it can never pass for a real one.
-- **Isolation**: a test that a Run's child cannot read paths outside its worktree (absolute path, `..`, symlink) and cannot see forge tokens in its environment.
+- **Sanitiser**: quick actions on a line of their own are neutralised, a suggestion containing a code fence cannot close its block, and `// comment` or `/etc/hosts` inside code survives unchanged.
+- **Isolation**: runs in `mise run test:isolation`, which needs containers. The runner container cannot read paths outside its per-Run directory (absolute path, `..`, symlink), cannot see forge tokens in its environment, and cannot read the repo cache or the service account token.

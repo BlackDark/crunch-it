@@ -11,4 +11,5 @@ Topics deferred on purpose. Each says why it waits.
 - **Named Pi Profiles per Project**: only if one profile's egress and tool set proves too coarse.
 - **Per-Project model choice beyond host limits**: the layers already allow overrides inside host-set limits; anything richer waits for a real need.
 - **HTTP admin API for the Pi Profile**: the first version is a CLI. An API needs its own port and credential.
-- **Kubernetes Job per Run, or micro-VM**: if the hardened child process is not enough isolation (`docs/deployment-options.md`).
+- **Kubernetes Job per Run, or micro-VM**: if the runner container is not enough isolation (`docs/deployment-options.md`).
+- **Helm chart and Kubernetes manifests**: the first release ships the image and its roles; manifests, NetworkPolicy and Pod Security settings follow once the runner container layout is proven.
