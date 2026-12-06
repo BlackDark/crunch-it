@@ -21,7 +21,7 @@ Switching users with `setuid` from inside the worker would need `CAP_SETUID` and
 The runner container runs a small supervisor, not pi itself.
 
 - The supervisor listens on a fixed control socket on an IPC volume shared with the worker. That volume is separate from the Run directories, so the socket exists before any Run does.
-- For each Run it starts a fresh child process under the runner's user, with `PI_CODING_AGENT_DIR`, `TMPDIR` and `PI_OFFLINE` pointing into that Run's directory, and kills the child on a cancel message, on a closed connection, or when a watchdog times out. pi never runs in the supervisor's own process, so extensions, environment and memory cannot carry over between Runs, and a hung extension cannot outlive its Run. The worker cannot signal processes in another container, so the supervisor is the only thing that kills the child.
+- For each Run it starts a fresh child process under the runner's user with an explicit minimal environment (basic POSIX variables, `PI_CODING_AGENT_DIR`, `TMPDIR` and `PI_OFFLINE` pointing into that Run's directory, and only the variables the worker named for this Run), never a copy of its own, so disabled extensions' secrets and other models' keys do not reach the child. It kills the child on a cancel message, on a closed connection, or when a watchdog times out. pi never runs in the supervisor's own process, so extensions, environment and memory cannot carry over between Runs, and a hung extension cannot outlive its Run. The worker cannot signal processes in another container, so the supervisor is the only thing that kills the child.
 - The supervisor and the worker agree on a Run through the control socket. Everything else about the Run travels in the Run directory.
 
 ## The Run directory
@@ -42,23 +42,24 @@ The profile is mounted read-only into the runner container and read-write only w
 
 - The runner container has its own non-root user, no service account token, a read-only root filesystem, and only the Run directory, the IPC volume and the profile mounted. It cannot see the repo cache, other Projects' files or the worker's environment.
 - All model keys, and the secrets of non-Forge profile packages, are mounted only into the runner container. The worker passes the names of the variables a Run needs, never values. The worker never calls a model.
-- The worker prepares the Run directory. The export has no `.git` data, hooks, filters, LFS or submodules, and `export-ignore` does not hide files (the export reads trees and blobs directly, with `git ls-tree` and `git cat-file --batch` or `git checkout-index` with attributes disabled, not `git archive`). Symlinks whose target leaves `repo/` are skipped. The worker fetches every blob it needs under the per-project lock, with credentials in the environment of the command that fetches, so the runner never triggers a lazy fetch and a partial clone never makes an unauthenticated blob request.
+- The worker prepares the Run directory. The export has no `.git` data, hooks, filters, LFS or submodules, and `export-ignore` does not hide files (the export reads trees and blobs directly, with `git ls-tree` and `git cat-file --batch` or `git checkout-index` with attributes disabled, not `git archive`). Symlinks whose target leaves `repo/` are skipped, and every symlink is skipped in `context/`, because pi's loader reads those files directly and a link to `/proc/self/environ` would put the runner's keys into the prompt. The worker fetches every blob it needs under the per-project lock, with credentials in the environment of the command that fetches, so the runner never triggers a lazy fetch and a partial clone never makes an unauthenticated blob request.
 - Forge credentials reach `git` through environment variables (`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` for the header) or an askpass helper. Never on the command line, where other users can read it through `/proc/<pid>/cmdline`, and never in a clone's config.
 - Agent tools are confined. `grep`, `find` and `ls` work on `repo/` only. `read` accepts paths whose real path is inside `repo/`, `context/skills/` or the profile's `skills/` directory, and nothing else, so a prompt-injected agent cannot read `agent/`, `tmp/` or `snapshot/`. pi's built-in versions accept absolute paths and `..` with no containment, so they are replaced.
-- Reply and ask Runs run in the same runner, with the same limits.
+- Reply and ask Runs run in the same runner, with the same limits. Their `tools` allowlist holds only the confined read tools (and web tools if the profile allows them), never `submit_finding` or `resolve_finding`.
+- The runner never connects to Postgres and holds no `DATABASE_URL`. It starts only its control socket and a liveness probe.
 
 ## How the worker and the runner talk
 
 JSON lines over the control socket, with a versioned schema in `packages/core`.
 
-- Worker to runner: run kind (review, full review, reply, ask, walkthrough), the Run directory, config and caps.
+- Worker to runner: run kind (review, full review, reply, ask), the Run directory, config and caps.
 - Runner to worker: a `usage` event after every model message (role, model, input, output, cached tokens), `submit_finding`, `resolve_finding`, reply text per discussion id for reply Runs, the walkthrough, a stop reason (`budget_exceeded`, `cancelled`, `error`) and a final message.
 - The walkthrough is a second phase of the review Run, using the `summary` role, before the Run moves to `publishing`. If it fails, the Review publishes without one.
 - Because usage streams per message, a Run killed by a cap, a cancel or an OOM still has its cost recorded.
 
 ## Roles
 
-One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, publishing), `runner` (the supervisor), `builder` (Pi Profile builds, the only role with egress to npm and GitHub), or `all` for development, where the runner is a plain child process.
+One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, publishing), `runner` (the supervisor, no database), `builder` (Pi Profile builds, the only role with egress to npm and GitHub), or `all` for development, where the runner is a plain child process. Migrations run through an explicit `crunch-it migrate` command under a Postgres advisory lock (as a Kubernetes init Job or a deploy step), and automatically only in `all`, so rolling replicas never race on DDL.
 
 ## Resource efficiency rules
 
@@ -71,4 +72,4 @@ One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, pu
 
 ## Network policy
 
-Egress from worker pods allows only the model endpoint, the Forge, and the hosts a profile package needs. The runner container shares the pod's policy, since Kubernetes applies it per pod. If a profile needs wide egress, such as `fetch_content` on port 443, treat that as a host decision with a known exfiltration cost. The first release documents the egress it needs; shipping manifests waits (`docs/backlog.md`).
+Egress from worker pods allows only Postgres, DNS, the model endpoint, the Forge, and the hosts a profile package needs. The runner container shares the pod's policy, since Kubernetes applies it per pod, and the pod's network namespace. In option A the runner can therefore reach the Forge, Postgres and the worker's localhost ports, and it is kept harmless by holding no credentials for them, not by the network. Option C closes that gap. Any worker listener on localhost serves read-only health data. If a profile needs wide egress, such as `fetch_content` on port 443, treat that as a host decision with a known exfiltration cost. The first release documents the egress it needs; shipping manifests waits (`docs/backlog.md`).

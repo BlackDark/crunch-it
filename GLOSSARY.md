@@ -17,7 +17,7 @@ A proposed change from a source branch into a target branch. A merge request on 
 _Avoid_: MR, PR, merge request, pull request (except when quoting a Forge)
 
 **Bot User**:
-The Forge account the service acts as. It is added as a reviewer on every Change Request it reviews.
+The Forge account the service acts as. It is added as a reviewer on every Change Request it reviews, where the Forge lets it be added without displacing a human reviewer.
 _Avoid_: service account, bot account
 
 **Run**:
