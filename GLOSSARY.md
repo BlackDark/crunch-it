@@ -1,0 +1,54 @@
+# Review Bot
+
+A self-hosted service that reviews change requests on Git forges. It reacts to webhooks, runs an agent over the change, and publishes the outcome the way the forge's native review feature expects.
+
+## Language
+
+**Forge**:
+A hosted Git service that holds Projects and sends webhooks. GitLab first, then GitHub and Gitea.
+_Avoid_: platform, provider, host
+
+**Project**:
+A repository on a Forge that the service is configured to review.
+_Avoid_: repo, repository
+
+**Change Request**:
+A proposed change from a source branch into a target branch. A merge request on GitLab, a pull request on GitHub.
+_Avoid_: MR, PR, merge request, pull request (except when quoting a Forge)
+
+**Bot User**:
+The Forge account the service acts as. It is added as a reviewer on every Change Request it reviews.
+_Avoid_: service account, bot account
+
+**Run**:
+One execution of the review engine for one Change Request, started by one or more coalesced events.
+_Avoid_: job, task
+
+**Review**:
+The Findings and Verdict the Bot User publishes for one head commit in one Run, posted as one batch. A Review is incremental unless a command asks for a full one.
+_Avoid_: report, scan
+
+**Incremental Review**:
+A Review of the changes since the last reviewed head commit. This is the default.
+
+**Full Review**:
+A Review of the whole Change Request. Runs only when a command asks for it.
+
+**Finding**:
+One issue a Review raises about the code. It is open, fixed, or dismissed.
+_Avoid_: comment, issue, suggestion
+
+**Thread**:
+A Forge discussion anchored at a Finding, or started by a human, that the Bot User may answer.
+_Avoid_: conversation
+
+**Verdict**:
+The outcome of a Review: requested changes, reviewed, or approved. Policy maps open Findings to it.
+_Avoid_: result, status
+
+**Status Comment**:
+The single note per Change Request that the Bot User edits in place. It shows the running state, the Run history, and the cost.
+_Avoid_: progress comment
+
+**Context Ref**:
+The git ref from which skills and `AGENTS.md` are read for a Run. Defaults to the target branch.
