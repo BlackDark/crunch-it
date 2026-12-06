@@ -6,7 +6,7 @@ Schema lives in `packages/core` as Zod, with a generated JSON Schema for editor 
 
 1. Built-in defaults.
 2. Host config (file and environment), with the host schema and loader in the first slice. Secrets come from environment or Kubernetes Secrets.
-3. Group settings Project: a Project named `crunch-it-settings` at the root of the Forge group, with `.crunch-it.yml` read from its default branch. Reading it may need a separate credential (see Onboarding).
+3. Group settings Project: a Project named `crunch-it-settings` in the Forge group an allow-list entry names, with `.crunch-it.yml` read from its default branch through the repository files API. A project in a subgroup looks in its own group, then each parent group up to the allow-list entry, and the nearest one wins. Reading it may need a separate credential (see Onboarding).
 4. Project file, read from the config ref (ADR 0003): the target branch when it is protected or the default branch, otherwise the default branch. Never the merge request head.
 5. Per-command overrides: only `@<bot> review` and `@<bot> full review` accept them, as `key=value` pairs after the command, limited to keys the host marks overridable (for example `minSeverity`).
 
@@ -14,13 +14,13 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 
 ## Onboarding
 
-A host allow-list names the Forge groups and Projects to review (subgroups and archived projects follow explicit rules) and which credential each uses. The service creates `project` rows from it and checks webhook registration periodically.
+A host allow-list names the Forge groups and Projects to review and which credential each uses. Archived projects are skipped. Subgroups are included only with `includeSubgroups: true` on the entry. The bot's own username is read from the credential's `GET /user`. The service creates `project` rows from it and checks webhook registration periodically.
 
-- Webhooks carry a signing token. It is derived, not stored: HMAC of a host master secret over the forge instance and project ids. Each project's webhook URL includes its project id, and verification uses that project's derived token only. GitLab never returns a signing token after creation, so deriving it avoids storing one.
-- A manually registered webhook may use the legacy secret token header, but only when the project is configured for it, and never when a signing token is in use.
+- Webhooks carry a signing token in GitLab's `whsec_` plus base64 format (32 bytes). It is derived, not stored: HMAC of a host master secret over the forge instance, the project id and a key version. Each project's webhook URL includes its project id, and verification uses that project's derived token only. GitLab never returns a signing token after creation, so deriving it avoids storing one. Rotating the master secret keeps the previous one valid for verification while a reconciler re-registers each hook under the new key version, which it can tell from the version stored on the project. `crunch-it webhook token <project>` prints a project's token for manual setup.
+- A manually registered webhook may use the legacy secret token header, but only when the project's webhook auth mode is `legacy` with a secret reference, and never when a signing token is in use.
 - Registering a webhook needs Maintainer role on GitLab. Reviewing needs only Developer. A project can set `registerWebhook: false` so an operator registers the hook by hand and the Bot User keeps the lower role.
 - Group discovery and reading `crunch-it-settings` can use a separate read-only credential, because a project access token sees only its own project.
-- A webhook for a Project not on the allow-list is rejected.
+- A webhook for a Project not on the allow-list is rejected. Removing a project marks it disabled and stops its events. It deletes the webhook only when `registerWebhook` is true.
 
 ## Prompts and tone
 
@@ -36,16 +36,16 @@ Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. E
 ## What gets reviewed
 
 - Default ignore globs cover lockfiles and generated or minified files (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `*.min.js`, `*.map`, and similar). Projects can add more. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
-- Automatic Runs skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). Change Requests from forks, or from authors below Developer role, get no automatic Run by default. A command from a Developer or above starts one.
+- Automatic Runs (not explicit commands) skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). Change Requests from forks, or from authors below Developer role, get no automatic Run by default. A command from a Developer or above starts one.
 
 ## Budgets and failures
 
 - Per-Run caps on changed files, changed lines, diff bytes, tokens and cost. A single minified file can pass a line cap and still blow the context, so bytes count.
 - The runner streams per-message usage and aborts the session when a cap is crossed. Partial Findings are discarded and the Run ends as `budget_exceeded`.
 - A daily cost cap per Project on a UTC day. Where a model has no price, a daily token cap applies instead, so unpriced models are not unlimited. The notice goes into the Status Comment, not a new comment.
-- A cap per Change Request per hour, so repeated pushes cannot drain the budget.
+- Caps per Change Request per hour, as a number of Runs and an amount of cost, so repeated pushes cannot drain the budget. Daily and hourly caps count reply and ask Runs too, so a stream of questions cannot bypass them.
 - A Change Request over the size cap is skipped with a notice. `full review` overrides the size cap but never the hard byte ceiling.
-- Failures retry at the Run level, `max_attempts` of 3, the last on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
+- Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - A permanent failure shows an alert in the Status Comment and leaves the previous Verdict untouched.
 
 ## Review output
@@ -54,4 +54,4 @@ Findings carry a severity (critical, high, medium, low, nit) and a category, wit
 
 ## Commands and replies
 
-`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, and a plain question after the mention. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. A reply in a bot Thread needs no mention. It gets an answer only from a member with at least Developer role (configurable); replies from lower roles are ignored without a refusal. A comment that mentions another person is treated as talk between humans and gets no answer. Answers to replies and questions may read the per-Run directory, with a low turn and token cap, in the same runner as review Runs.
+`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, and a plain question after the mention. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. A reply in a bot Thread needs no mention. It gets an answer only from a member with at least Developer role (configurable); replies from lower roles are ignored without a refusal. A comment that mentions another person is treated as talk between humans and gets no answer. Answers to replies and questions may read the Run directory's `repo/`, with a low turn and token cap, in the same runner as review Runs.

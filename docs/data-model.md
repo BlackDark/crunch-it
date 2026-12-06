@@ -6,18 +6,21 @@ PostgreSQL, Drizzle. Names follow `GLOSSARY.md`. This is a sketch to guide the f
 
 | Table | Holds | Key columns |
 | --- | --- | --- |
-| `forge_instance` | One configured Forge | kind, base URL, detected capabilities (version, tier or unknown, reviewer state support) |
-| `forge_credential` | A token the worker uses on a Forge | forge instance, secret reference (never the secret), role it was granted, Bot User id. GitLab project access tokens each have their own bot user, so the id belongs to the credential |
-| `project` | A reviewed repository | forge instance, credential, external id, path, default branch, webhook id, register webhook flag, enabled |
-| `change_request` | One MR or PR | project, iid, source and target branch, head sha, state, paused, draft, last reviewed sha, status comment id, reviewer state we last set, lease owner, lease expiry, lease epoch |
+| `forge_instance` | One configured Forge | kind, base URL, raw version and metadata as detected (the adapter interprets them) |
+| `forge_credential` | A token the worker uses on a Forge | forge instance, secret reference (never the secret), role it was granted, Bot User id and username. GitLab project access tokens each have their own bot user, so these belong to the credential |
+| `project` | A reviewed repository | forge instance, credential, external id, path, default branch, webhook id, `registerWebhook`, webhook auth mode (signed or legacy), signing key version, legacy secret reference, enabled |
+| `change_request` | One MR or PR | project, iid, author id, is fork, source and target branch, head sha, state, paused, draft, last reviewed sha, status comment id, reviewer state we last set, lease owner, lease expiry, lease epoch |
 | `event` | Raw inbound webhook, kept for replay | project, change request, kind, payload, received at, delivery id (unique per forge instance), processed at |
-| `run` | One execution for one Change Request | change request, kind (review, full review, reply, ask), state, attempt, max attempts, not before, max wait at, cancel requested at, base sha, head sha, plan, stop reason, Pi Profile id, effective config hash, started and finished at, error |
+| `run` | One execution for one Change Request | change request, kind (review, full review, reply, ask), state, attempt, max attempts, publish attempts, not before, max wait at, cancel requested at, base sha, head sha, plan, stop reason, Pi Profile id, effective config hash, started and finished at, error |
 | `review` | What a Run published | run, head sha, verdict, posted at |
-| `finding` | An issue a Review raised | change request, fingerprint, severity, category, path, start and end line, side, anchor, state (open, fixed, dismissed), first review, last seen head sha, forge discussion and note ids |
+| `finding` | An issue a Review raised | change request, fingerprint, severity, category, message, path, start and end line, side, anchor, hunk hash, state (open, fixed, dismissed), first review, last seen head sha, forge discussion and note ids |
 | `thread` | A Forge discussion | change request, Forge discussion id, finding (null for human threads), resolved by |
 | `model_call` | One model request in a Run | run, role, model, input, output and cached tokens, cost, priced flag |
 | `profile_spec` | A version of the Pi Profile spec | hash, packages with exact pins, resolved integrity hashes, status (pending, building, ready, failed), build error, active, author, created at |
-| `profile_artifact` | A built profile | spec hash, tarball (Postgres large object) |
+| `profile_artifact` | Metadata of a built profile | spec hash, sha256, size in bytes |
+| `profile_artifact_chunk` | The tarball, in pieces | spec hash, chunk index, data (`bytea`, about 4 MB each), deleted with its artifact |
+
+Profiles are stored as chunked `bytea`, not Postgres large objects. Large objects leak when a row is deleted, are awkward in Drizzle, and break under transaction pooling.
 
 There is no external queue library. PostgreSQL is the queue (ADR 0001).
 
@@ -25,25 +28,28 @@ There is no external queue library. PostgreSQL is the queue (ADR 0001).
 
 - Storing an event and scheduling its Run happen in one transaction. The transaction upserts the one queued Run per Change Request and kind class, sets `not_before` to now plus the coalescing window (sliding), and caps it at `max_wait_at`. This avoids lost events and any race between an insert and an enqueue.
 - Review Runs and reply or ask Runs have separate queued rows, so a push never absorbs a question.
-- A worker claims a due Run with `SELECT ... FOR UPDATE SKIP LOCKED`, then takes the Change Request's lease. `LISTEN/NOTIFY` wakes idle workers, and a short poll covers missed notifications.
-- A Run whose Change Request is leased by another Run waits (it stays queued, with its `not_before` pushed back) and does not burn an attempt.
+- Precedence inside one queued row: `full review` beats `review`, and a command pulls `not_before` earlier with `LEAST`, never later. A later push never downgrades a queued `full review` or drops its overrides.
+- A worker claims a due Run and takes the Change Request's lease in one transaction (`FOR UPDATE SKIP LOCKED` over the Run joined to its `change_request`). If the lease is busy, the Run stays queued and its `not_before` is not moved. Releasing a lease sends a `NOTIFY`, so a waiting Run starts at once instead of waiting for the next poll.
+- `LISTEN/NOTIFY` wakes idle workers, and a short poll covers missed notifications.
+- Retries back off: 15 seconds, then 60 seconds.
 
 ## Lease
 
-One lease per Change Request lives on the `change_request` row (owner, expiry, epoch), which makes "one active Run per Change Request" a property of the table, not of luck.
+One lease per Change Request lives on the `change_request` row (owner, expiry, epoch), and a partial unique index allows at most one Run in `running` or `publishing` per Change Request. "One active Run per Change Request" is a property of the table, not of luck.
 
-- Acquire with a conditional update that bumps the epoch, only if the lease is free or expired. Heartbeat extends it. Before every state change and every Forge write the pod checks that the epoch is still its own. A pod that loses its lease kills its child and stops.
-- A reaper requeues Runs whose lease expired: a Run in `running` goes back to `queued` with `attempt` plus one, or to `failed` when attempts are used up. A Run in `publishing` resumes from its stored plan. This covers pods killed by `SIGKILL` or the OOM killer.
-- Forge writes cannot be fenced by Postgres, so a stale pod could still land one more write in the instant after its lease expires. Every publishing step is idempotent through markers (below), so that write does no harm.
+- Acquire with a conditional update that bumps the epoch, only if the lease is free or expired. Heartbeat extends it. Before every state change and every Forge write the pod checks that the epoch is still its own. When renewal fails or the remaining lease margin falls below a threshold, the pod aborts its in-flight Forge requests, stops the Run's runner process and stops.
+- A reaper handles expired leases. An expired `publishing` Run is resumed first, from its stored plan, up to a cap on `publish attempts`, before any queued Run on that Change Request can start. An expired `running` Run goes back to `queued` with `attempt` plus one, or ends `cancelled` if cancellation was requested, or `failed` when attempts are used up. The reaper writes the Status Comment alert for a Run that exhausts its attempts. This covers pods killed by `SIGKILL` or the OOM killer.
+- Forge writes cannot be fenced by Postgres, so a stale pod could still land one more write after its lease expires. Markers make sequential retries safe. They cannot stop a paused pod from landing a write at the same moment another pod does, which is why the pod aborts requests as soon as it loses the lease margin, and why the publishing steps read before they write.
 
 ## Run states
 
-`queued`, `running`, `publishing`, `completed`, and the end states `cancelled`, `superseded`, `failed`, `budget_exceeded`.
+`queued`, `running`, `publishing`, `completed`, and the end states `skipped`, `cancelled`, `superseded`, `failed`, `budget_exceeded`.
 
+- `skipped` covers a Run that decided not to review. A silent skip (draft, paused, ignored author or label, fork or low-role author) leaves no comment. A noticed skip (size cap, budget cap) writes a notice into the Status Comment.
 - A newer push sets `cancel_requested_at` on a review Run that has not reached `publishing`. The owning pod learns of it through `LISTEN/NOTIFY` with a polling fallback.
-- The move from `running` to `publishing` is one conditional update that fails once cancellation was requested. In that same transaction the Run stores its plan: the new Findings with their ids, the Findings to resolve, and the Verdict. After the update succeeds, the Run finishes publishing and any newer push queues the next Run.
+- The move from `running` to `publishing` is one conditional update that fails once cancellation was requested. In that same transaction the Run stores its plan: the new Findings (inserted as rows with no discussion id yet), the Findings to resolve, the walkthrough, and the Verdict. After the update succeeds, the Run finishes publishing and any newer push queues the next Run.
 - Reply and ask Runs are never cancelled by a push.
-- A 4xx from the Forge because the head moved while publishing ends the Run as `superseded`; the next Run covers the new head. It is never retried as is.
+- Once `bulk_publish` has succeeded, the Run never ends as `superseded`. It completes the remaining steps, skipping only what the new head makes impossible (for example approval), so published threads are always recorded. A stale head before `bulk_publish` ends the Run as `superseded` and the plan's unpublished Finding rows are removed after checking that no marker for them exists on the Forge.
 - `budget_exceeded` and `cancelled` Runs are never retried. Other failures retry up to `max_attempts` (`docs/config.md`).
 - On `SIGTERM` a worker stops claiming Runs, lets a Run in `publishing` finish, and releases the leases of the rest so another pod takes them.
 
@@ -52,8 +58,9 @@ One lease per Change Request lives on the `change_request` row (owner, expiry, e
 - A Finding is unique per Change Request and fingerprint among open and dismissed Findings. A fixed Finding that comes back creates a new open Finding with a new id, and the old one stays as history.
 - The fingerprint is the file, the enclosing symbol or a normalised code anchor, the category, and an occurrence index for repeats in one scope.
 - A dismissed Finding stays dismissed until the code under its anchor changes materially, meaning its normalised hunk hash changes. A human unresolving a thread the bot marked fixed turns the Finding back to open.
-- A Finding in a file the Run did not touch is never marked fixed by inference. The agent must report each open Finding in touched files as still open or fixed through `resolve_finding`.
+- A Finding in a file the Run did not touch is never marked fixed by inference. For each open Finding in touched files, the agent reports still open or fixed through `resolve_finding`. A Finding the agent does not report stays open.
 - `last_reviewed_sha` moves only after a Review is published. A failed Run leaves it, the Verdict and the reviewer state untouched. A change of target branch forces a Full Review.
+- An incremental Review covers only changes that are part of the merge request's own diff (`base_sha..head_sha`) and changed since the last review. Merging the target branch into the source branch brings in commits that are not part of the MR diff, and those are excluded.
 - Our notes carry a hidden marker: `crunch-it:finding:<finding id>` on Finding notes and `crunch-it:status` on the Status Comment. The Finding id, not the fingerprint, keeps a recurring Finding from being mistaken for its old thread. A note is ours only if the credential's Bot User wrote it.
 - `model_call.cost` is null when the model has no price. Sums over such rows are lower bounds. Usage is stored as it streams in, so an aborted Run still counts against caps.
 
@@ -61,16 +68,18 @@ One lease per Change Request lives on the `change_request` row (owner, expiry, e
 
 A publish is many Forge calls followed by database writes, and `bulk_publish` does not document a response body with ids. The Run's stored plan makes every step safe to repeat after a crash:
 
-1. Fetch the merge request's current `diff_refs` and use them for every position. A local merge base drifts when the target advances.
+1. Fetch the merge request's current `diff_refs`. Check every Finding's path, side and lines against the hunks of `base_sha..head_sha`. A Finding that cannot be anchored (a line outside any hunk, an old-side line that is not in the MR diff) is posted without a position instead.
 2. Delete the Bot User's leftover unpublished draft notes on the Change Request.
 3. Skip any planned Finding whose marker already appears in a Bot-authored discussion.
-4. Create draft notes for Findings on diff lines, then call `bulk_publish` with the reviewer state, even when there are no drafts, if #15 shows that clears a previous request for changes.
-5. Post Findings outside the diff as discussions without a position, so they stay resolvable threads.
+4. Create draft notes for Findings on diff lines, then call `bulk_publish` with the reviewer state, even when there are no drafts, if #15 shows that clears a previous request for changes. A 4xx on a draft note triggers a fresh read of the merge request: if its head moved, end the Run as `superseded`; otherwise post that Finding without a position.
+5. Post Findings without a position as discussions, so they stay resolvable threads.
 6. Read the discussions back and store each Finding's discussion and note ids.
 7. Resolve the discussions of fixed Findings, by discussion id, so a thread a human replied in resolves whole.
-8. Approve or unapprove according to the Verdict.
-9. Update the Status Comment, finding an existing one by its marker before creating a new one.
+8. Approve or unapprove according to the Verdict. A conflict here skips approval and leaves the rest done.
+9. Update the Status Comment with the walkthrough from the plan, finding an existing one by its marker before creating a new one.
 10. Advance `last_reviewed_sha` and mark the Run `completed`.
+
+A review command on a change request with no new commits still reads thread state, re-evaluates the Verdict and updates the reviewer state, so a human dismissing the last blocking Finding and asking for a review lifts the block.
 
 The Status Comment is also updated when a Run starts (running state) and when it is cancelled, skipped, or fails, so it never claims a Run is in progress after it died.
 
