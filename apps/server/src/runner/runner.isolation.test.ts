@@ -281,7 +281,7 @@ describe("a Run through the runner container", () => {
     );
   });
 
-  it("gives the engine only the variables the Run names, and the next Run starts clean", async () => {
+  it("gives the engine only the variables the Run names, cannot write to the profile, and the next Run starts clean", async () => {
     const reports = [];
     for (let i = 0; i < 2; i++) {
       const run = await sharedRunDir();
@@ -308,6 +308,7 @@ describe("a Run through the runner container", () => {
         "PI_OFFLINE",
         "TMPDIR",
       ],
+      write: expect.stringMatching(/^(EROFS|EACCES)$/),
     };
     expect(reports).toEqual([clean, clean]);
   });
