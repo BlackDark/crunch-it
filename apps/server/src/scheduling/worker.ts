@@ -4,9 +4,9 @@ import {
   applyTransition,
   type Claim,
   claimNext,
-  type Reaped,
   release,
   releaseLease,
+  type Settled,
 } from "./claim.ts";
 import { holdLease, type Lease, type LeaseTiming } from "./lease.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
@@ -134,26 +134,26 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   return undefined;
 }
 
-async function notify(deps: WorkerDeps, reaped: Reaped) {
-  if (reaped.state !== "retry_wait" && reaped.state !== "failed") return;
+async function notify(deps: WorkerDeps, settled: Settled) {
+  if (settled.state !== "retry_wait" && settled.state !== "failed") return;
   try {
     await deps.onRunNotice?.({
-      runId: reaped.runId,
-      changeRequestId: reaped.key.changeRequestId,
-      state: reaped.state,
+      runId: settled.runId,
+      changeRequestId: settled.key.changeRequestId,
+      state: settled.state,
     });
   } catch (error) {
     console.error(`run notice: ${(error as Error).message}`);
   }
 }
 
-async function settleReaped(deps: WorkerDeps, reaped: Reaped) {
+async function settleReaped(deps: WorkerDeps, reaped: Settled) {
   await notify(deps, reaped);
   await release(deps.sql, reaped.key);
 }
 
 async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
-  const settled = await deps.sql.begin(async (tx) => {
+  const notifies = await deps.sql.begin(async (tx) => {
     const [row] = await tx<SettlingRun[]>`
       select r.state, r.attempt, r.max_attempts as "maxAttempts",
              r.publish_attempts as "publishAttempts",
@@ -163,7 +163,7 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
       where r.id = ${claim.run.id} and cr.lease_owner = ${claim.key.owner}
         and cr.lease_epoch = ${claim.key.epoch}
       for update`;
-    if (!row) return undefined;
+    if (!row) return false;
     const next = afterEnding(row, ending);
     await applyTransition(tx, claim.run.id, next, {
       stopReason: "stopReason" in ending ? ending.stopReason : undefined,
@@ -173,13 +173,13 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
     });
     const notifies = next.state === "retry_wait" && ending.state !== "shutdown";
     if (!notifies) await releaseLease(tx, claim.key);
-    return notifies ? next : undefined;
+    return notifies;
   });
-  if (settled?.state !== "retry_wait") return;
+  if (!notifies) return;
   await notify(deps, {
     key: claim.key,
     runId: claim.run.id,
-    state: settled.state,
+    state: "retry_wait",
   });
   await release(deps.sql, claim.key);
 }
