@@ -20,7 +20,7 @@ A host allow-list names the Forge groups and Projects to review and which creden
 - A manually registered webhook may use the legacy secret token header, but only when the project's webhook auth mode is `legacy` with a secret reference, and never when a signing token is in use.
 - Registering a webhook needs Maintainer role on GitLab. Reviewing needs only Developer. A project can set `registerWebhook: false` so an operator registers the hook by hand and the Bot User keeps the lower role.
 - Group discovery and reading `crunch-it-settings` can use a separate read-only credential, because a project access token sees only its own project.
-- A webhook for a Project not on the allow-list is rejected. Removing a project marks it disabled and stops its events. It deletes the webhook only when `registerWebhook` is true.
+- A webhook for a Project not on the allow-list, for a disabled project, or whose payload names another project than its URL is rejected. Removing a project marks it disabled and stops its events. It deletes the webhook only when `registerWebhook` is true.
 
 ## Prompts and tone
 
