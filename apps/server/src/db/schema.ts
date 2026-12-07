@@ -176,6 +176,7 @@ export const run = pgTable(
     headSha: text("head_sha"),
     plan: jsonb("plan"),
     bulkPublishedAt: timestamp("bulk_published_at", { withTimezone: true }),
+    configHash: text("config_hash"),
     stopReason: text("stop_reason"),
     error: text("error"),
     createdAt: createdAt(),

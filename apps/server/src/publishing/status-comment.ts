@@ -18,7 +18,7 @@ export type StatusView = {
   /** Earlier Runs, newest first. */
   history: RunLine[];
   walkthrough?: string;
-  notice?: string;
+  notices: string[];
   simulated: boolean;
 };
 
@@ -47,7 +47,7 @@ export function renderStatus(view: StatusView) {
     segments.push(
       "Simulated Review: a scenario model wrote it, not a real one.",
     );
-  if (view.notice) segments.push(view.notice);
+  segments.push(...view.notices);
   if (view.walkthrough) segments.push("**Walkthrough**", view.walkthrough);
   segments.push(
     "**Last Runs**",

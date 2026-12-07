@@ -82,6 +82,7 @@ async function runExecution(
         sql,
         repoCache,
         forge: { env: process.env },
+        host: config,
         mode: config.mode,
         caps: engineCaps,
         profile: { packageDirs: [] },

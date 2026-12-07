@@ -209,6 +209,7 @@ async function startRunWorker(setup: Setup, scenario: Scenario) {
       maxSizeBytes: 1 << 30,
     }),
     forge,
+    host: { forges: [], allowedContextRefs: [], prompts: {} },
     mode: "development",
     models: model.models,
     env: model.env,

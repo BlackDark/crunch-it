@@ -98,7 +98,6 @@ export function gitlabLiveState(
       value: {
         state: read.value.state,
         draft: read.value.draft,
-        labels: read.value.labels,
         headSha: read.value.sha,
         baseSha: read.value.diff_refs?.base_sha ?? null,
       },

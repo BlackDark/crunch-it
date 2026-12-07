@@ -24,6 +24,9 @@ export type GitlabMergeRequest = {
   state: string;
   draft: boolean;
   labels: string[];
+  author: { username: string };
+  source_project_id: number;
+  target_project_id: number;
   sha: string;
   source_branch: string;
   target_branch: string;
@@ -96,6 +99,7 @@ export function gitlabClient(
     method: string,
     path: string,
     body?: object,
+    raw = false,
   ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
     let response: Response;
     try {
@@ -124,7 +128,11 @@ export function gitlabClient(
       };
     }
     const data =
-      response.status === 204 ? undefined : ((await response.json()) as T);
+      response.status === 204
+        ? undefined
+        : raw
+          ? await response.text()
+          : ((await response.json()) as T);
     return {
       ok: true,
       value: {
@@ -196,6 +204,20 @@ export function gitlabClient(
         "GET",
         `projects/${projectId}/repository/branches/${id(name)}`,
       ),
+    /** A 404 means the file or the ref is absent. */
+    fileRaw: async (
+      project: number | string,
+      path: string,
+      ref: string,
+    ): Promise<GitlabResult<string>> => {
+      const read = await request<string>(
+        "GET",
+        `projects/${id(String(project))}/repository/files/${id(path)}/raw?ref=${id(ref)}`,
+        undefined,
+        true,
+      );
+      return read.ok ? { ok: true, value: read.value.data } : read;
+    },
     mergeRequest: (projectId: number, iid: number) =>
       single<GitlabMergeRequest>("GET", mr(projectId, iid)),
     compare: (projectId: number, from: string, to: string) =>

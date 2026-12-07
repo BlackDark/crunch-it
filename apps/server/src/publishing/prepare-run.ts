@@ -1,4 +1,10 @@
-import { noteMarker, type Result, type RunSnapshot } from "@crunch-it/core";
+import {
+  isIgnoredPath,
+  noteMarker,
+  type Result,
+  type RunSnapshot,
+} from "@crunch-it/core";
+import { type RunConfig, snapshotConfig } from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
 import { writeSnapshot } from "../engine/snapshot.ts";
 import type {
@@ -16,8 +22,6 @@ export type RunPreparation = {
   headSha: string;
   refs: DiffRefs;
   diffs: GitlabDiff[];
-  /** ADR 0003: the Context Ref is not a protected or default target branch. */
-  commentOnly: boolean;
 };
 
 export type PrepareError =
@@ -25,26 +29,6 @@ export type PrepareError =
   | { kind: "failed"; error: string };
 
 const findingMarkerPattern = /^crunch-it:finding:(\d+)$/;
-const snapshotConfig = { language: "English", suggestionMaxLines: 10 };
-
-/** ADR 0003: the target branch when it is protected or the default branch. */
-async function contextBranch(
-  context: ForgeContext,
-  targetBranch: string,
-): Promise<Result<{ name: string; commentOnly: boolean }>> {
-  if (targetBranch === context.defaultBranch)
-    return { ok: true, value: { name: targetBranch, commentOnly: false } };
-  const read = await context.forge.branch(context.projectId, targetBranch);
-  if (!read.ok) return read;
-  if (read.value.protected)
-    return { ok: true, value: { name: targetBranch, commentOnly: false } };
-  if (context.defaultBranch === null)
-    return { ok: false, error: "the project has no default branch" };
-  return {
-    ok: true,
-    value: { name: context.defaultBranch, commentOnly: true },
-  };
-}
 
 function snapshotThreads(
   discussions: GitlabDiscussion[],
@@ -95,12 +79,13 @@ export type PrepareDeps = {
 /**
  * Reads what a review Run needs from the Forge and opens its Run directory:
  * the merge request diff `base_sha..head_sha`, the Threads, and the Context
- * Ref under ADR 0003.
+ * Ref the Run's config chose.
  */
 export async function prepareRun(
   deps: PrepareDeps,
   context: ForgeContext,
   run: ClaimedRun,
+  runConfig: RunConfig,
 ): Promise<Result<RunPreparation, PrepareError>> {
   const fail = (error: string) =>
     ({ ok: false, error: { kind: "failed", error } }) as const;
@@ -108,11 +93,6 @@ export async function prepareRun(
   if (!mergeRequest.ok) return fail(mergeRequest.error);
   const headSha = run.headSha ?? mergeRequest.value.sha;
   const refs = mergeRequest.value.diff_refs;
-  const contextRef = await contextBranch(
-    context,
-    mergeRequest.value.target_branch,
-  );
-  if (!contextRef.ok) return fail(contextRef.error);
   const compared = await context.forge.compare(
     context.projectId,
     refs.base_sha,
@@ -136,7 +116,7 @@ export async function prepareRun(
     mergeRequestIid: context.iid,
     headSha,
     baseSha: refs.base_sha,
-    contextRef: { kind: "branch", name: contextRef.value.name },
+    contextRef: runConfig.contextRef,
   });
   if (!opened.ok) {
     if (opened.error.kind === "head_not_in_merge_request")
@@ -154,14 +134,20 @@ export async function prepareRun(
       title: mergeRequest.value.title,
       description: mergeRequest.value.description ?? "",
     },
-    diff: diffs.map((diff) => ({
-      oldPath: diff.new_file ? null : diff.old_path,
-      newPath: diff.deleted_file ? null : diff.new_path,
-      patch: diff.diff,
-    })),
+    diff: diffs
+      .filter(
+        (diff) =>
+          !isIgnoredPath(runConfig.config, diff.new_path) ||
+          !isIgnoredPath(runConfig.config, diff.old_path),
+      )
+      .map((diff) => ({
+        oldPath: diff.new_file ? null : diff.old_path,
+        newPath: diff.deleted_file ? null : diff.new_path,
+        patch: diff.diff,
+      })),
     threads: snapshotThreads(discussions.value, context.botUserId),
     openFindings: await openFindings(deps.sql, run.changeRequestId),
-    config: snapshotConfig,
+    config: snapshotConfig(runConfig),
   });
   return {
     ok: true,
@@ -170,7 +156,6 @@ export async function prepareRun(
       headSha,
       refs,
       diffs,
-      commentOnly: contextRef.value.commentOnly,
     },
   };
 }

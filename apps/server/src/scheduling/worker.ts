@@ -17,7 +17,6 @@ export type { Lease } from "./lease.ts";
 export type LiveState = {
   state: string | null;
   draft: boolean | null;
-  labels: string[];
   headSha: string | null;
   baseSha: string | null;
 };
@@ -46,6 +45,7 @@ export type ClaimedRun = {
 
 export type RunEndState =
   | "completed"
+  | "skipped"
   | "failed"
   | "budget_exceeded"
   | "cancelled"
@@ -116,19 +116,12 @@ export function rowLiveState(sql: Sql): LiveStateReader {
       select state, draft, head_sha as "headSha"
       from change_request where id = ${changeRequest.id}`;
     return row
-      ? { ok: true, value: { ...row, labels: [], baseSha: null } }
+      ? { ok: true, value: { ...row, baseSha: null } }
       : { ok: false, error: `change request ${changeRequest.id} not found` };
   };
 }
 
-type SkipReason =
-  | "draft"
-  | "paused"
-  | "fork"
-  | "ignored_label"
-  | "authorised_head_moved";
-
-const ignoredLabel = "no-review";
+type SkipReason = "draft" | "paused" | "fork" | "authorised_head_moved";
 
 function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   const { run, changeRequest } = claim;
@@ -139,7 +132,6 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   if (live.draft === true) return "draft";
   if (changeRequest.paused) return "paused";
   if (changeRequest.isFork) return "fork";
-  if (live.labels.includes(ignoredLabel)) return "ignored_label";
   return undefined;
 }
 

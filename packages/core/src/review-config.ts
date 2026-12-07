@@ -7,7 +7,7 @@ import {
   configLayerSchema,
   configLayerShape,
 } from "./config-layer.ts";
-import { type HostConfig, hostConfigSchema } from "./host-config.ts";
+import { hostConfigSchema } from "./host-config.ts";
 import { type Finding, severities } from "./run-protocol.ts";
 
 export type ReviewConfig = {
@@ -104,11 +104,12 @@ export function resolveReviewConfig(layers: ConfigLayer[]) {
   return { config, hash };
 }
 
-export function hostLayer(host: HostConfig): ConfigLayer {
+/** The review keys of the host config, without its host-only keys. */
+export function hostLayer(host: ConfigLayer): ConfigLayer {
   return Object.fromEntries(
     layerKeys
-      .filter((key) => host[key as keyof HostConfig] !== undefined)
-      .map((key) => [key, host[key as keyof HostConfig]]),
+      .filter((key) => host[key as keyof ConfigLayer] !== undefined)
+      .map((key) => [key, host[key as keyof ConfigLayer]]),
   );
 }
 

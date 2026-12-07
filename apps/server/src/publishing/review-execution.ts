@@ -1,4 +1,14 @@
-import type { Finding, Result } from "@crunch-it/core";
+import {
+  type Finding,
+  type Result,
+  selectFindings,
+  skipsAutomaticRun,
+} from "@crunch-it/core";
+import {
+  type RunConfig,
+  type RunConfigHost,
+  resolveRunConfig,
+} from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
 import type { RunReport } from "../engine/client.ts";
 import {
@@ -38,12 +48,13 @@ import {
 export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
   Omit<PrepareDeps, "diffRefsRetryMs"> & {
     forge: ForgeAccess;
+    host: RunConfigHost;
     diffRefsRetryMs?: number;
   };
 
 type RunState = {
   walkthrough?: string;
-  notice?: string;
+  notices: string[];
 };
 
 const blocking = new Set<Finding["severity"]>(["critical", "high"]);
@@ -121,6 +132,7 @@ async function reviewerNotice(context: ForgeContext) {
 async function publish(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
+  runConfig: RunConfig,
   prepared: RunPreparation,
   run: ClaimedRun,
   report: RunReport,
@@ -131,16 +143,17 @@ async function publish(
   state.walkthrough = report.walkthrough;
   if (report.stopReason !== "completed" || run.kind === "reply")
     return undefined;
+  const selected = selectFindings(runConfig.config, report.findings);
   const findings = await insertPending(
     deps.sql,
     run,
     prepared.headSha,
-    report.findings,
+    selected,
   );
   const plan = {
     headSha: prepared.headSha,
     diffs: prepared.diffs,
-    reviewerState: reviewerState(report.findings, prepared.commentOnly),
+    reviewerState: reviewerState(selected, runConfig.commentOnly),
     walkthrough: report.walkthrough ?? null,
     findings,
   };
@@ -167,7 +180,8 @@ async function publish(
     published.value.state === "published" ? published.value.threads : new Map();
   await recordThreads(deps.sql, findings, threads);
   if (published.value.state === "superseded") return { state: "superseded" };
-  if (plan.reviewerState) state.notice = await reviewerNotice(context);
+  const notice = plan.reviewerState && (await reviewerNotice(context));
+  if (notice) state.notices.push(notice);
   return { state: "completed" };
 }
 
@@ -201,7 +215,7 @@ async function updateStatus(
       },
       history: await history(deps.sql, run),
       walkthrough: view.walkthrough,
-      notice: view.notice,
+      notices: view.notices,
       simulated: deps.simulated,
     }),
   });
@@ -218,7 +232,12 @@ async function updateStatus(
   return { ok: true, value: undefined };
 }
 
-type ActiveRun = { context: ForgeContext; view: RunState; superseded: boolean };
+type ActiveRun = {
+  context: ForgeContext;
+  runConfig: RunConfig;
+  view: RunState;
+  superseded: boolean;
+};
 
 function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
   return async (run: ClaimedRun): Promise<Result<PreparedRun>> => {
@@ -229,6 +248,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       { ...deps, diffRefsRetryMs: deps.diffRefsRetryMs ?? 1000 },
       entry.context,
       run,
+      entry.runConfig,
     );
     if (!prepared.ok) {
       entry.superseded = prepared.error.kind === "superseded";
@@ -249,6 +269,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
           publish(
             deps,
             entry.context,
+            entry.runConfig,
             prepared.value,
             run,
             report,
@@ -260,6 +281,37 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       },
     };
   };
+}
+
+/**
+ * Resolves the Run's config and stores its hash, then applies the auto-review
+ * filters, which never stop an explicit Run.
+ */
+async function configureRun(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: ClaimedRun,
+  signal: AbortSignal,
+) {
+  const mergeRequest = await context.forge.mergeRequest(
+    context.projectId,
+    context.iid,
+  );
+  if (!mergeRequest.ok) return mergeRequest;
+  const resolved = await resolveRunConfig(
+    { host: deps.host, access: deps.forge, signal },
+    context,
+    mergeRequest.value,
+  );
+  if (!resolved.ok) return resolved;
+  await deps.sql`update run set config_hash = ${resolved.value.hash} where id = ${run.id}`;
+  const skip = run.explicit
+    ? undefined
+    : skipsAutomaticRun(resolved.value.config, {
+        author: mergeRequest.value.author.username,
+        labels: mergeRequest.value.labels,
+      });
+  return { ok: true as const, value: { runConfig: resolved.value, skip } };
 }
 
 /**
@@ -288,9 +340,19 @@ export function reviewExecution(
         control.signal,
       );
       if (!context.ok) return { state: "failed", error: context.error };
+      const configured = await configureRun(
+        deps,
+        context.value,
+        run,
+        control.signal,
+      );
+      if (!configured.ok) return { state: "failed", error: configured.error };
+      if (configured.value.skip)
+        return { state: "skipped", stopReason: configured.value.skip };
       const entry: ActiveRun = {
         context: context.value,
-        view: {},
+        runConfig: configured.value.runConfig,
+        view: { notices: [...configured.value.runConfig.notices] },
         superseded: false,
       };
       const started = await updateStatus(
