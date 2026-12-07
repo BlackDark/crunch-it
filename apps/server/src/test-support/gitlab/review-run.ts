@@ -24,6 +24,7 @@ import {
   type TestProject,
   uniqueName,
 } from "./fixture.ts";
+import { testHost } from "./merge-request.ts";
 
 export type ReviewSetup = {
   gitlab: GitlabAdmin;
@@ -130,13 +131,7 @@ export async function startReviewWorker(
       maxSizeBytes: 1 << 30,
     }),
     forge,
-    host: {
-      forges: [],
-      allowedContextRefs: [],
-      webAllowed: false,
-      webTools: [],
-      prompts: {},
-    },
+    host: testHost,
     mode: "development",
     models: options.models?.(models) ?? models,
     prices: options.prices,

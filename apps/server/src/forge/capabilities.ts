@@ -3,6 +3,8 @@ export type GitlabTier = "free" | "premium" | "ultimate" | "unknown";
 export type GitlabCapabilities = {
   tier: GitlabTier;
   positionlessDrafts: boolean;
+  /** `bulk_publish` takes `reviewer_state` from 19.1 on (docs/prior-art.md). */
+  requestChanges: boolean;
 };
 
 const knownTiers = new Set<GitlabTier>(["free", "premium", "ultimate"]);
@@ -30,5 +32,9 @@ export function gitlabCapabilities(
     typeof plan === "string" && knownTiers.has(plan as GitlabTier)
       ? (plan as GitlabTier)
       : "unknown";
-  return { tier, positionlessDrafts: atLeast(version, 18, 6) };
+  return {
+    tier,
+    positionlessDrafts: atLeast(version, 18, 6),
+    requestChanges: atLeast(version, 19, 1),
+  };
 }

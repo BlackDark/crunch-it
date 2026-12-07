@@ -37,6 +37,8 @@ export type ReviewPlan = {
   /** The merge request diff `base_sha..head_sha` the Findings were made on. */
   diffs: GitlabDiff[];
   reviewerState: ReviewerState | undefined;
+  /** Unset on a comment-only Run, which never touches the approval. */
+  approval?: "approve" | "withdraw";
 };
 
 export type Thread = { discussionId: string; noteId: number };
@@ -118,6 +120,53 @@ const lost = { ok: false, error: "lease lost", status: 0 } as const;
 
 type Drafted = GitlabResult<"published" | "superseded">;
 
+/**
+ * Unapproves before `bulk_publish` when the Verdict fell from approved, since
+ * unapproving afterwards would overwrite the new reviewer state. An approval
+ * that stands keeps its reviewer state, so `bulk_publish` sends none.
+ */
+async function settleApprovalBeforePublish(
+  target: PublishTarget,
+  plan: ReviewPlan,
+  hooks: PublishHooks,
+): Promise<GitlabResult<ReviewerState | undefined>> {
+  if (plan.approval === undefined)
+    return { ok: true, value: plan.reviewerState };
+  const { forge, projectId, iid, botUserId } = target;
+  const approvedBy = await forge.approvedBy(projectId, iid);
+  if (!approvedBy.ok) return approvedBy;
+  if (!approvedBy.value.includes(botUserId))
+    return { ok: true, value: plan.reviewerState };
+  if (plan.approval === "approve") return { ok: true, value: undefined };
+  if (!(await hooks.verify())) return lost;
+  const withdrawn = await forge.unapprove(projectId, iid);
+  if (!withdrawn.ok && withdrawn.status !== 404) return withdrawn;
+  return { ok: true, value: plan.reviewerState };
+}
+
+export type Approval = "approved" | "conflict";
+
+/**
+ * Step 8: approves the head the Review covered, unless the Bot User's
+ * approval already stands. A 409 means a push moved the head.
+ */
+export async function approveHead(
+  target: MergeRequestTarget,
+  headSha: string,
+  verify: () => Promise<boolean>,
+): Promise<GitlabResult<Approval>> {
+  const { forge, projectId, iid, botUserId } = target;
+  const approvedBy = await forge.approvedBy(projectId, iid);
+  if (!approvedBy.ok) return approvedBy;
+  if (approvedBy.value.includes(botUserId))
+    return { ok: true, value: "approved" };
+  if (!(await verify())) return lost;
+  const approved = await forge.approve(projectId, iid, headSha);
+  if (approved.ok) return { ok: true, value: "approved" };
+  if (approved.status === 409) return { ok: true, value: "conflict" };
+  return approved;
+}
+
 /** Steps 2 to 4: drafts for anchored Findings and one `bulk_publish`. */
 async function draftAndBulkPublish(
   target: PublishTarget,
@@ -158,8 +207,14 @@ async function draftAndBulkPublish(
     }
     return { ok: true, value: "superseded" };
   }
+  const reviewerState = await settleApprovalBeforePublish(target, plan, hooks);
+  if (!reviewerState.ok) return reviewerState;
   if (!(await hooks.verify())) return lost;
-  const published = await forge.bulkPublish(projectId, iid, plan.reviewerState);
+  const published = await forge.bulkPublish(
+    projectId,
+    iid,
+    reviewerState.value,
+  );
   if (!published.ok) return published;
   await hooks.bulkPublished();
   return { ok: true, value: "published" };

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { noteMarker, statusMarker } from "@crunch-it/core";
+import { defaultBudgets, noteMarker, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { migrateDatabase } from "../db/migrate.ts";
@@ -238,6 +238,8 @@ async function setUp(options: Options = {}): Promise<Setup> {
       webAllowed: false,
       webTools: [],
       prompts: {},
+      approvalAllowed: false,
+      budgets: defaultBudgets,
     },
   };
 }

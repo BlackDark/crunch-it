@@ -2,11 +2,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Finding, noteMarker, statusMarker } from "@crunch-it/core";
+import {
+  defaultBudgets,
+  type Finding,
+  noteMarker,
+  statusMarker,
+} from "@crunch-it/core";
 import postgres from "postgres";
 import { expect, onTestFinished } from "vitest";
+import type { RunConfigHost } from "../../config/run-config.ts";
 import { migrateDatabase } from "../../db/migrate.ts";
-import { noProfile } from "../../engine/execution.ts";
+import { noProfile, type RoleModels } from "../../engine/execution.ts";
 import {
   type Scenario,
   startScenarioModel,
@@ -210,7 +216,23 @@ export const finding = (overrides: Partial<Finding>): Finding => ({
 
 export const submit = (f: Finding) => ({ name: "submit_finding", args: f });
 
-export type WorkerOptions = { owner?: string; fetch?: typeof fetch };
+export const testHost: RunConfigHost = {
+  forges: [],
+  allowedContextRefs: [],
+  webAllowed: false,
+  webTools: [],
+  prompts: {},
+  approvalAllowed: false,
+  budgets: defaultBudgets,
+};
+
+export type WorkerOptions = {
+  owner?: string;
+  fetch?: typeof fetch;
+  host?: Partial<RunConfigHost>;
+  /** Replaces the scenario model's roles. */
+  models?: (scenario: RoleModels) => RoleModels;
+};
 
 export async function startRunWorker(
   setup: Setup,
@@ -231,15 +253,12 @@ export async function startRunWorker(
       maxSizeBytes: 1 << 30,
     }),
     forge,
-    host: {
-      forges: [],
-      allowedContextRefs: [],
-      webAllowed: false,
-      webTools: [],
-      prompts: {},
-    },
+    host: { ...testHost, ...options.host },
     mode: "development",
-    models: { ...model.models, fallback: model.fallback },
+    models: options.models?.({ ...model.models, fallback: model.fallback }) ?? {
+      ...model.models,
+      fallback: model.fallback,
+    },
     env: model.env,
     caps: {
       review: { maxTurns: 10, maxTokens: 100_000 },
@@ -335,6 +354,16 @@ export async function approvedBy(setup: Setup) {
     `projects/${setup.project.id}/merge_requests/${setup.iid}/approvals`,
   );
   return approvals.approved_by;
+}
+
+export async function reviewerStates(setup: Setup) {
+  const reviewers = await gitlab().api<
+    { user: { id: number }; state: string }[]
+  >(
+    "GET",
+    `projects/${setup.project.id}/merge_requests/${setup.iid}/reviewers`,
+  );
+  return reviewers.map((r) => ({ userId: r.user.id, state: r.state }));
 }
 
 export async function diffs(

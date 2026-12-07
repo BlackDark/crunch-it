@@ -91,6 +91,7 @@ export const changeRequest = pgTable(
     statusCommentId: bigint("status_comment_id", { mode: "number" }),
     lastReviewedSha: text("last_reviewed_sha"),
     lastReviewedTargetBranch: text("last_reviewed_target_branch"),
+    reviewerState: text("reviewer_state"),
     leaseOwner: text("lease_owner"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     leaseHeartbeatAt: timestamp("lease_heartbeat_at", { withTimezone: true }),

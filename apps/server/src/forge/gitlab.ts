@@ -308,6 +308,23 @@ export function gitlabClient(
         `${mr(projectId, iid)}/draft_notes/bulk_publish`,
         reviewerState ? { reviewer_state: reviewerState } : {},
       ),
+    approvedBy: async (
+      projectId: number,
+      iid: number,
+    ): Promise<GitlabResult<number[]>> => {
+      const read = await single<{ approved_by: { user: { id: number } }[] }>(
+        "GET",
+        `${mr(projectId, iid)}/approvals`,
+      );
+      return read.ok
+        ? { ok: true, value: read.value.approved_by.map((a) => a.user.id) }
+        : read;
+    },
+    /** A 409 means `sha` is no longer the head of the source branch. */
+    approve: (projectId: number, iid: number, sha: string) =>
+      single<unknown>("POST", `${mr(projectId, iid)}/approve`, { sha }),
+    unapprove: (projectId: number, iid: number) =>
+      single<unknown>("POST", `${mr(projectId, iid)}/unapprove`),
     reviewers: (projectId: number, iid: number) =>
       single<{ user: { id: number }; state: string }[]>(
         "GET",

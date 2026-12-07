@@ -100,6 +100,7 @@ const budgetsSchema = z.strictObject({
 });
 
 export type Budgets = z.infer<typeof budgetsSchema>;
+export const defaultBudgets: Budgets = budgetsSchema.parse({});
 
 const needsDatabase = (command: Command) => command !== "runner";
 const onboards = (command: Command) =>
@@ -154,7 +155,7 @@ export const hostConfigSchema = z
       .default(["review.minSeverity"]),
     replyMinRole: z.enum(memberRoles).default("developer"),
     approvalAllowed: z.boolean().default(false),
-    budgets: budgetsSchema.default(budgetsSchema.parse({})),
+    budgets: budgetsSchema.default(defaultBudgets),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>

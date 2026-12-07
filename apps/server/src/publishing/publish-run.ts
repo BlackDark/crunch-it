@@ -1,4 +1,10 @@
-import type { Finding, Resolution as Resolved } from "@crunch-it/core";
+import {
+  type Resolution as Resolved,
+  type Severity,
+  type Verdict,
+  type VerdictPolicy,
+  verdict,
+} from "@crunch-it/core";
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
@@ -7,6 +13,7 @@ import type { FingerprintedFinding } from "./fingerprint.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { publishReplies, type Reply } from "./publish-replies.ts";
 import {
+  approveHead,
   type PlannedFinding,
   publishReview,
   type Resolution,
@@ -17,6 +24,8 @@ import { recordThreads } from "./reconcile.ts";
 
 export type ReviewRunPlan = ReviewPlan & {
   kind: "review";
+  /** Unset on a comment-only Run (ADR 0003). */
+  verdict?: Verdict;
   targetBranch: string;
   walkthrough: string | null;
   resolve: Resolution[];
@@ -27,7 +36,8 @@ export type RunPlan = ReviewRunPlan | ReplyRunPlan;
 
 export type Published = { outcome: RunOutcome; notice?: string };
 
-const blocking: Finding["severity"][] = ["critical", "high"];
+/** The Verdict policy of a Run; unset when the Run only comments. */
+export type ReviewPolicy = Omit<VerdictPolicy, "open"> | undefined;
 
 export type ReviewInput = {
   headSha: string;
@@ -35,7 +45,7 @@ export type ReviewInput = {
   diffs: ReviewPlan["diffs"];
   /** The files of this Review's diff, the only ones whose Findings may be fixed. */
   touchedPaths: string[];
-  commentOnly: boolean;
+  policy: ReviewPolicy;
   findings: FingerprintedFinding[];
   /** Caps the Findings left after those already open or dismissed are dropped. */
   select(findings: FingerprintedFinding[]): FingerprintedFinding[];
@@ -108,30 +118,39 @@ export async function stageReview(
       and discussion_id is not null and id = any(${fixedIds}::bigint[])
       and path = any(${input.touchedPaths}::text[])
     order by id`;
-  const [stillOpen] = await tx<{ blocking: boolean }[]>`
-    select exists (
-      select from finding
-      where change_request_id = ${run.changeRequestId} and state = 'open'
-        and severity = any(${blocking}::text[])
-        and id <> all(${resolve.map((r) => r.findingId)}::bigint[])
-    ) as blocking`;
-  const blocked =
-    stillOpen?.blocking === true ||
-    findings.some((f) => blocking.includes(f.finding.severity));
+  const stillOpen = await tx<{ severity: Severity }[]>`
+    select severity from finding
+    where change_request_id = ${run.changeRequestId} and state = 'open'
+      and id <> all(${resolve.map((r) => r.findingId)}::bigint[])`;
+  const outcome =
+    input.policy &&
+    verdict({
+      ...input.policy,
+      open: [
+        ...stillOpen.map((f) => f.severity),
+        ...findings.map((f) => f.finding.severity),
+      ],
+    });
   return {
     kind: "review",
     headSha,
     targetBranch: input.targetBranch,
     diffs: input.diffs,
-    reviewerState: input.commentOnly
-      ? undefined
-      : blocked
-        ? "requested_changes"
-        : "reviewed",
+    verdict: outcome,
+    ...publishedVerdict(outcome),
     walkthrough: input.walkthrough ?? null,
     findings,
     resolve: [...resolve],
   };
+}
+
+function publishedVerdict(
+  outcome: Verdict | undefined,
+): Pick<ReviewPlan, "reviewerState" | "approval"> {
+  if (outcome === undefined) return { reviewerState: undefined };
+  if (outcome === "approved")
+    return { reviewerState: "reviewed", approval: "approve" };
+  return { reviewerState: outcome, approval: "withdraw" };
 }
 
 const isTransient = (status: number) =>
@@ -145,20 +164,57 @@ function failure(error: { error: string; status: number }): Published {
   };
 }
 
-async function reviewerNotice(context: ForgeContext) {
+const approvalConflictNotice =
+  "New commits arrived before the approval, so this Review does not approve. The next Run decides again.";
+
+/**
+ * Remembers the reviewer state this Run set, or none when the Bot User holds
+ * no reviewer slot, and says why a Review carries none.
+ */
+async function recordReviewerState(
+  sql: Sql,
+  context: ForgeContext,
+  run: ClaimedRun,
+  state: string,
+) {
   const reviewers = await context.forge.reviewers(
     context.projectId,
     context.iid,
   );
-  if (
-    !reviewers.ok ||
-    reviewers.value.some((r) => r.user.id === context.botUserId)
-  )
-    return undefined;
+  if (!reviewers.ok) return undefined;
+  const isReviewer = reviewers.value.some(
+    (r) => r.user.id === context.botUserId,
+  );
+  await sql`
+    update change_request set reviewer_state = ${isReviewer ? state : null}
+    where id = ${run.changeRequestId}`;
+  if (isReviewer) return undefined;
   return context.capabilities.tier === "premium" ||
     context.capabilities.tier === "ultimate"
     ? "The Bot User is not a reviewer, so the Review carries no reviewer state."
     : "A human reviewer holds the only reviewer slot, so the Review carries no reviewer state.";
+}
+
+/** Step 8, skipped on a comment-only Run; a conflict leaves the rest done. */
+async function approve(
+  context: ForgeContext,
+  plan: ReviewRunPlan,
+  lease: Lease,
+): Promise<GitlabResult<{ state?: string; notice?: string }>> {
+  if (plan.reviewerState === undefined) return { ok: true, value: {} };
+  if (plan.approval !== "approve")
+    return { ok: true, value: { state: plan.reviewerState } };
+  const approved = await approveHead(context, plan.headSha, () =>
+    lease.verify(),
+  );
+  if (!approved.ok) return approved;
+  return {
+    ok: true,
+    value:
+      approved.value === "approved"
+        ? { state: "approved" }
+        : { state: plan.reviewerState, notice: approvalConflictNotice },
+  };
 }
 
 export type PublishRunDeps = { sql: Sql; diffRefsRetryMs?: number };
@@ -202,13 +258,20 @@ async function publishReviewPlan(
     },
   });
   if (!resolved.ok) return failure(resolved);
+  const approval = await approve(context, plan, lease);
+  if (!approval.ok) return failure(approval);
+  const { state, notice } = approval.value;
+  const reviewerNotice =
+    state === undefined
+      ? undefined
+      : await recordReviewerState(sql, context, run, state);
   await sql`
     update change_request set last_reviewed_sha = ${plan.headSha},
       last_reviewed_target_branch = ${plan.targetBranch}
     where id = ${run.changeRequestId}`;
   return {
     outcome: { state: "completed" },
-    notice: plan.reviewerState ? await reviewerNotice(context) : undefined,
+    notice: [notice, reviewerNotice].filter(Boolean).join(" ") || undefined,
   };
 }
 

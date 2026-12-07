@@ -1,0 +1,1 @@
+ALTER TABLE "change_request" ADD COLUMN "reviewer_state" text;

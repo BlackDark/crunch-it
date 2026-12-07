@@ -1,4 +1,7 @@
 import {
+  type AutoReviewSkip,
+  accessLevels,
+  approvalEnabled,
   type Result,
   selectFindings,
   skipsAutomaticRun,
@@ -34,9 +37,15 @@ import {
   type RunPreparation,
 } from "./prepare-run.ts";
 import { readMergeRequest } from "./publish-review.ts";
-import { publishPlan, type RunPlan, stageReview } from "./publish-run.ts";
+import {
+  publishPlan,
+  type ReviewPolicy,
+  type RunPlan,
+  stageReview,
+} from "./publish-run.ts";
 import { reconcilePending } from "./reconcile.ts";
 import { type ReviewScope, reviewScope } from "./review-scope.ts";
+import { reviewerStateNotice } from "./reviewer-state.ts";
 import { runCost } from "./run-cost.ts";
 import {
   latestWalkthrough,
@@ -73,7 +82,7 @@ async function publishStaged(
 async function publish(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
-  runConfig: RunConfig,
+  configured: Configured,
   prepared: RunPreparation,
   run: ClaimedRun,
   report: RunReport,
@@ -103,9 +112,9 @@ async function publish(
         targetBranch: prepared.targetBranch,
         diffs: prepared.diffs,
         touchedPaths: prepared.touchedPaths,
-        commentOnly: runConfig.commentOnly,
+        policy: configured.policy,
         findings: findings.value,
-        select: (fresh) => selectFindings(runConfig.config, fresh),
+        select: (fresh) => selectFindings(configured.runConfig.config, fresh),
         resolutions: report.resolutions,
         walkthrough: report.walkthrough,
       }),
@@ -154,7 +163,7 @@ async function updateStatus(
 
 type ActiveRun = {
   context: ForgeContext;
-  runConfig: RunConfig;
+  configured: Configured;
   scope: ReviewScope;
   view: RunState;
   superseded: boolean;
@@ -179,7 +188,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       { ...deps, diffRefsRetryMs: deps.diffRefsRetryMs ?? 1000 },
       entry.context,
       run,
-      entry.runConfig,
+      entry.configured.runConfig,
       entry.scope,
     );
     if (!prepared.ok) {
@@ -197,12 +206,12 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       value: {
         runDir: prepared.value.workspace.dir,
         discussionIds: entry.discussionIds,
-        webTools: entry.runConfig.webTools,
+        webTools: entry.configured.runConfig.webTools,
         finish: (report, lease, control) =>
           publish(
             deps,
             entry.context,
-            entry.runConfig,
+            entry.configured,
             prepared.value,
             run,
             report,
@@ -216,16 +225,38 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
   };
 }
 
+type Configured = { runConfig: RunConfig; policy: ReviewPolicy };
+
+type AuthorSkip = "low_role_author";
+
+/** A 404 from the member lookup means the author is not a member. */
+async function authorIsDeveloper(
+  context: ForgeContext,
+  authorId: number,
+): Promise<Result<boolean>> {
+  const member = await context.forge.member(context.projectId, authorId);
+  if (member.ok)
+    return {
+      ok: true,
+      value: member.value.access_level >= accessLevels.developer,
+    };
+  if (member.status === 404) return { ok: true, value: false };
+  return { ok: false, error: `reading the author's role: ${member.error}` };
+}
+
 /**
  * Resolves the Run's config and stores its hash, then applies the auto-review
- * filters, which never stop an explicit Run.
+ * filters, which never stop an explicit Run, and decides the Verdict policy:
+ * approval never applies to forks or authors below Developer (ADR 0002).
  */
 async function configureRun(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
   run: ClaimedRun,
   signal: AbortSignal,
-) {
+): Promise<
+  Result<{ configured: Configured; skip?: AutoReviewSkip | AuthorSkip }>
+> {
   const mergeRequest = await context.forge.mergeRequest(
     context.projectId,
     context.iid,
@@ -238,14 +269,45 @@ async function configureRun(
     run.overrides,
   );
   if (!resolved.ok) return resolved;
-  await deps.sql`update run set config_hash = ${resolved.value.hash} where id = ${run.id}`;
+  const runConfig = resolved.value;
+  await deps.sql`update run set config_hash = ${runConfig.hash} where id = ${run.id}`;
   const skip = run.explicit
     ? undefined
-    : skipsAutomaticRun(resolved.value.config, {
+    : skipsAutomaticRun(runConfig.config, {
         author: mergeRequest.value.author.username,
         labels: mergeRequest.value.labels,
       });
-  return { ok: true as const, value: { runConfig: resolved.value, skip } };
+  if (skip)
+    return {
+      ok: true,
+      value: { configured: { runConfig, policy: undefined }, skip },
+    };
+  const fork =
+    mergeRequest.value.source_project_id !==
+    mergeRequest.value.target_project_id;
+  const approval =
+    approvalEnabled(runConfig.config, deps.host) &&
+    !runConfig.commentOnly &&
+    !fork;
+  const developer =
+    run.explicit && !approval
+      ? { ok: true as const, value: false }
+      : await authorIsDeveloper(context, mergeRequest.value.author.id);
+  if (!developer.ok) return developer;
+  const policy: ReviewPolicy = runConfig.commentOnly
+    ? undefined
+    : {
+        requestChangesAt: runConfig.config.review.requestChangesAt,
+        canRequestChanges: context.capabilities.requestChanges,
+        mayApprove: approval && developer.value,
+      };
+  return {
+    ok: true,
+    value: {
+      configured: { runConfig, policy },
+      skip: run.explicit || developer.value ? undefined : "low_role_author",
+    },
+  };
 }
 
 type Executed = { outcome: RunOutcome; writeStatus: boolean };
@@ -275,7 +337,7 @@ async function reevaluate(
   context: ForgeContext,
   run: ClaimedRun,
   running: { lease: Lease; control: RunControl; view: RunState },
-  input: { scope: ReviewScope; commentOnly: boolean },
+  input: { scope: ReviewScope; policy: ReviewPolicy },
 ): Promise<RunOutcome> {
   const { lease, control, view } = running;
   view.walkthrough = await latestWalkthrough(deps.sql, run.changeRequestId);
@@ -285,7 +347,7 @@ async function reevaluate(
       targetBranch: input.scope.targetBranch,
       diffs: [],
       touchedPaths: [],
-      commentOnly: input.commentOnly,
+      policy: input.policy,
       findings: [],
       select: (findings) => findings,
       resolutions: [],
@@ -310,10 +372,20 @@ async function review(
     return early({ state: "failed", error: configured.error });
   if (configured.value.skip)
     return early({ state: "skipped", stopReason: configured.value.skip });
-  const { runConfig } = configured.value;
+  const { runConfig } = configured.value.configured;
   const replies = run.kind === "reply";
   const writeStatus = !replies;
   view.notices.push(...runConfig.notices);
+  if (!replies) {
+    const downgraded = await reviewerStateNotice(
+      deps.sql,
+      context,
+      run.changeRequestId,
+    );
+    if (!downgraded.ok)
+      return early({ state: "failed", error: downgraded.error });
+    if (downgraded.value) view.notices.push(downgraded.value);
+  }
   if (writeStatus) {
     const started = await updateStatus(
       deps,
@@ -348,13 +420,13 @@ async function review(
     return {
       outcome: await reevaluate(deps, context, run, running, {
         scope: scope.value,
-        commentOnly: runConfig.commentOnly,
+        policy: configured.value.configured.policy,
       }),
       writeStatus: true,
     };
   const entry: ActiveRun = {
     context,
-    runConfig,
+    configured: configured.value.configured,
     scope: scope.value,
     view,
     superseded: false,

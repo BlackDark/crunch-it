@@ -25,7 +25,13 @@ import type { ContextRef } from "../repo-cache/repo-cache.ts";
 export type RunConfigHost = ConfigLayer &
   Pick<
     HostConfig,
-    "forges" | "allowedContextRefs" | "prompts" | "webAllowed" | "webTools"
+    | "forges"
+    | "allowedContextRefs"
+    | "prompts"
+    | "webAllowed"
+    | "webTools"
+    | "approvalAllowed"
+    | "budgets"
   >;
 
 type Prompts = NonNullable<RunSnapshot["config"]["prompts"]>;
