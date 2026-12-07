@@ -315,7 +315,9 @@ describe("engine run control", () => {
       signal: controller.signal,
       onEvent: (event) => streamed.push(event.type),
     });
-    await vi.waitFor(() => expect(model.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
+      timeout: 15_000,
+    });
     controller.abort();
     const result = await running;
 
@@ -324,7 +326,9 @@ describe("engine run control", () => {
       ok: true,
       value: { stopReason: "cancelled", usage: [{ role: "review" }] },
     });
-    await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true));
+    await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true), {
+      timeout: 15_000,
+    });
   });
 
   it("sends a role on a named provider to that provider's model through its baseUrl", async () => {

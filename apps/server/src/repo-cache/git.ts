@@ -87,6 +87,7 @@ export function runGit(command: GitCommand): Promise<Result<Buffer>> {
             },
       );
     });
+    child.stdin.on("error", () => {});
     child.stdin.end(command.input ?? "");
   });
 }
