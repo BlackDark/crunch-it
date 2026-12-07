@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  approvalEnabled,
   commandOverrideLayer,
   configJsonSchema,
   type Finding,
@@ -36,7 +37,9 @@ describe("resolveReviewConfig", () => {
       },
       autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
       context: { ref: "target" },
+      approval: { enabled: false },
     });
+    expect(config.review.requestChangesAt).toBe("high");
     expect(config.review.ignoreGlobs).toEqual(
       expect.arrayContaining([
         "pnpm-lock.yaml",
@@ -154,6 +157,38 @@ describe("hostLayer", () => {
     expect(host({ language: "German", allowedContextRefs: ["head"] })).toEqual({
       language: "German",
     });
+  });
+});
+
+describe("approvalEnabled", () => {
+  const layered = (text: string) =>
+    resolveReviewConfig([readConfigLayer("project file", text).layer ?? {}])
+      .config;
+
+  it("needs both the project's opt-in and the host's permission", () => {
+    expect(approvalEnabled(layered(""), { approvalAllowed: true })).toBe(false);
+    expect(
+      approvalEnabled(layered("approval:\n  enabled: true\n"), {
+        approvalAllowed: false,
+      }),
+    ).toBe(false);
+    expect(
+      approvalEnabled(layered("approval:\n  enabled: true\n"), {
+        approvalAllowed: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("drops budgets and the approval ceiling from a project file", () => {
+    const read = readConfigLayer(
+      "project file",
+      "review:\n  requestChangesAt: critical\nbudgets:\n  hourlyRuns: 99\napprovalAllowed: true\n",
+    );
+    expect(read.layer).toEqual({ review: { requestChangesAt: "critical" } });
+    expect(read.notices).toEqual([
+      expect.stringMatching(/host-only.*`budgets`/),
+      expect.stringMatching(/host-only.*`approvalAllowed`/),
+    ]);
   });
 });
 

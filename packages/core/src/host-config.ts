@@ -83,6 +83,24 @@ export const overridableKeys = [
   "web.enabled",
 ] as const;
 
+const cap = z.number().positive();
+const countCap = z.number().int().positive();
+
+const budgetsSchema = z.strictObject({
+  maxFiles: countCap.default(300),
+  maxLines: countCap.default(20_000),
+  maxBytes: countCap.default(2_000_000),
+  maxTokens: countCap.default(1_000_000),
+  maxCostUsd: cap.default(5),
+  rawDiffMaxBytes: countCap.default(50 * 1024 * 1024),
+  dailyCostUsd: cap.default(50),
+  dailyTokens: countCap.default(50_000_000),
+  hourlyRuns: countCap.default(20),
+  hourlyCostUsd: cap.default(20),
+});
+
+export type Budgets = z.infer<typeof budgetsSchema>;
+
 const needsDatabase = (command: Command) => command !== "runner";
 const onboards = (command: Command) =>
   command === "worker" || command === "all" || command === "webhook";
@@ -135,6 +153,8 @@ export const hostConfigSchema = z
       .array(z.enum(overridableKeys))
       .default(["review.minSeverity"]),
     replyMinRole: z.enum(memberRoles).default("developer"),
+    approvalAllowed: z.boolean().default(false),
+    budgets: budgetsSchema.default(budgetsSchema.parse({})),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>

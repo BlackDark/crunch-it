@@ -78,6 +78,7 @@ export const engineCancelSchema = z.strictObject({
 export type EngineCancel = z.infer<typeof engineCancelSchema>;
 
 export const severities = ["critical", "high", "medium", "low", "nit"] as const;
+export type Severity = (typeof severities)[number];
 export const sides = ["old", "new"] as const;
 
 export const findingSchema = z.strictObject({

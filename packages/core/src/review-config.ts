@@ -9,13 +9,14 @@ import {
 } from "./config-layer.ts";
 import { type HostConfig, hostConfigSchema } from "./host-config.ts";
 import type { Result } from "./result.ts";
-import { type Finding, severities } from "./run-protocol.ts";
+import { type Finding, type Severity, severities } from "./run-protocol.ts";
 
 export type ReviewConfig = {
   language: string;
   instructions: string;
   review: {
-    minSeverity: (typeof severities)[number];
+    minSeverity: Severity;
+    requestChangesAt: Severity;
     maxFindings: number;
     suggestionMaxLines: number;
     ignoreGlobs: string[];
@@ -24,6 +25,7 @@ export type ReviewConfig = {
   autoReview: { ignoreAuthors: string[]; ignoreLabels: string[] };
   context: { ref: string };
   web: { enabled: boolean };
+  approval: { enabled: boolean };
 };
 
 export const defaultIgnoreGlobs = [
@@ -49,6 +51,7 @@ const builtIn: ReviewConfig = {
   instructions: "",
   review: {
     minSeverity: "nit",
+    requestChangesAt: "high",
     maxFindings: 20,
     suggestionMaxLines: 10,
     ignoreGlobs: defaultIgnoreGlobs,
@@ -57,6 +60,7 @@ const builtIn: ReviewConfig = {
   autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
   context: { ref: "target" },
   web: { enabled: false },
+  approval: { enabled: false },
 };
 
 const layerKeys = Object.keys(configLayerShape);
@@ -75,6 +79,8 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
       .join("\n\n"),
     review: {
       minSeverity: review.minSeverity ?? config.review.minSeverity,
+      requestChangesAt:
+        review.requestChangesAt ?? config.review.requestChangesAt,
       maxFindings: review.maxFindings ?? config.review.maxFindings,
       suggestionMaxLines:
         review.suggestionMaxLines ?? config.review.suggestionMaxLines,
@@ -96,6 +102,9 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
     },
     context: { ref: layer.context?.ref ?? config.context.ref },
     web: { enabled: layer.web?.enabled ?? config.web.enabled },
+    approval: {
+      enabled: layer.approval?.enabled ?? config.approval.enabled,
+    },
   };
 }
 
@@ -209,6 +218,14 @@ export function effectiveWebTools(
   host: Pick<HostConfig, "webAllowed" | "webTools">,
 ): string[] {
   return config.web.enabled && host.webAllowed ? host.webTools : [];
+}
+
+/** Approval needs the project's opt-in and the host's permission. */
+export function approvalEnabled(
+  config: ReviewConfig,
+  host: Pick<HostConfig, "approvalAllowed">,
+): boolean {
+  return config.approval.enabled && host.approvalAllowed;
 }
 
 /**

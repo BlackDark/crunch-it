@@ -22,6 +22,16 @@
             "nit"
           ]
         },
+        "requestChangesAt": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "nit"
+          ]
+        },
         "maxFindings": {
           "type": "integer",
           "exclusiveMinimum": 0,
@@ -93,6 +103,15 @@
       "additionalProperties": false
     },
     "web": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "approval": {
       "type": "object",
       "properties": {
         "enabled": {

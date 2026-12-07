@@ -234,3 +234,36 @@ describe("host config repo cache", () => {
     ).toEqual(["repoCacheDir", "repoCacheMaxAgeDays", "repoCacheMaxSizeGb"]);
   });
 });
+
+describe("host config budgets", () => {
+  it("defaults every cap and takes partial overrides", () => {
+    expect(hostConfigSchema.parse(runner).budgets).toEqual({
+      maxFiles: 300,
+      maxLines: 20_000,
+      maxBytes: 2_000_000,
+      maxTokens: 1_000_000,
+      maxCostUsd: 5,
+      rawDiffMaxBytes: 52_428_800,
+      dailyCostUsd: 50,
+      dailyTokens: 50_000_000,
+      hourlyRuns: 20,
+      hourlyCostUsd: 20,
+    });
+    expect(
+      hostConfigSchema.parse({ ...runner, budgets: { hourlyRuns: 2 } }).budgets,
+    ).toMatchObject({ hourlyRuns: 2, maxFiles: 300 });
+  });
+
+  it("rejects unknown and non-positive caps", () => {
+    expect(issuesFor({ ...runner, budgets: { hourlyRuns: 0 } })).toEqual([
+      "budgets.hourlyRuns",
+    ]);
+    expect(issuesFor({ ...runner, budgets: { perWeek: 1 } })).toEqual([
+      "budgets",
+    ]);
+  });
+
+  it("keeps approval off unless the host allows it", () => {
+    expect(hostConfigSchema.parse(runner).approvalAllowed).toBe(false);
+  });
+});

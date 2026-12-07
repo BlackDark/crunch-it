@@ -6,4 +6,5 @@ export * from "./result.ts";
 export * from "./review-config.ts";
 export * from "./run-protocol.ts";
 export * from "./sanitise.ts";
+export * from "./verdict.ts";
 export * from "./webhook-signing.ts";

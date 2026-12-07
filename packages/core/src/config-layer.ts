@@ -15,6 +15,7 @@ export const configLayerShape = {
   review: z
     .strictObject({
       minSeverity: z.enum(severities),
+      requestChangesAt: z.enum(severities),
       maxFindings: z.number().int().positive(),
       suggestionMaxLines: z.number().int().nonnegative(),
       ignoreGlobs: z.array(z.string().min(1)),
@@ -34,6 +35,7 @@ export const configLayerShape = {
     .partial(),
   context: z.strictObject({ ref: contextRef }).partial(),
   web: z.strictObject({ enabled: z.boolean() }).partial(),
+  approval: z.strictObject({ enabled: z.boolean() }).partial(),
 };
 
 export const configLayerSchema = z.strictObject(configLayerShape).partial();
