@@ -23,6 +23,9 @@ The runner container runs a small supervisor, not pi itself.
 - The supervisor listens on a fixed control socket on an IPC volume shared with the worker. That volume is separate from the Run directories, so the socket exists before any Run does.
 - For each Run it starts a fresh child process under the runner's user with an explicit minimal environment (basic POSIX variables, `PI_CODING_AGENT_DIR`, `TMPDIR` and `PI_OFFLINE` pointing into that Run's directory, and only the variables the worker named for this Run), never a copy of its own, so disabled extensions' secrets and other models' keys do not reach the child. It kills the child on a cancel message, on a closed connection, or when a watchdog times out. pi never runs in the supervisor's own process, so extensions, environment and memory cannot carry over between Runs, and a hung extension cannot outlive its Run. The worker cannot signal processes in another container, so the supervisor is the only thing that kills the child.
 - The supervisor and the worker agree on a Run through the control socket. Everything else about the Run travels in the Run directory.
+- It takes one Run at a time and answers a second connection with an `end` error. It refuses a start message whose Run directory is not directly under its `runDir`.
+- It runs with umask `007`, so the socket and everything the engine writes stay usable for the worker through the shared group.
+- The socket path is `runnerSocket` and the watchdog `runnerWatchdogSeconds` (`docs/config.md`). `compose.isolation.yaml` is the reference container setup the isolation tests use (`docs/testing.md`).
 
 ## The Run directory
 
@@ -50,14 +53,15 @@ The profile is mounted read-only into the runner container and read-write only w
 
 ## How the worker and the runner talk
 
-JSON lines over the control socket, with a versioned schema in `packages/core` (`run-protocol.ts`). In development (option A0) the worker spawns the engine (`apps/server/src/engine/main.ts`) as a child process and speaks the same protocol over pipes: the start message on stdin and events on file descriptor 3, so whatever pi or an extension prints on stdout cannot pass for an event. The worker refuses to run the engine this way in production mode. An abort of the Run's lease kills the child.
+JSON lines over the control socket, with a versioned schema in `packages/core` (`run-protocol.ts`). In development (option A0) the worker spawns the engine (`apps/server/src/engine/main.ts`) as a child process and speaks the same protocol over pipes: the start message on stdin and events on file descriptor 3, so whatever pi or an extension prints on stdout cannot pass for an event. The worker refuses to run the engine this way in production mode and speaks to the runner when `runnerSocket` is set. An abort of the Run's lease kills the child, or sends `cancel` to the runner.
 
 - Worker to runner: one `start` message with the run kind (review, full review, reply), the Run directory, the `review` and `summary` models (endpoint, model id and the name of the key's environment variable), caps on turns and tokens, the profile's package directories and global `AGENTS.md`, the discussion ids a reply Run answers, and whether the Run is simulated.
+- Worker to runner, after `start`: an optional `cancel` message. Closing the connection cancels too. The supervisor ends a Run the watchdog kills with an `end` event (`error`).
 - Runner to worker: a `usage` event after every model message (role, model, uncached input, output, cached tokens, cache writes, total tokens, cost), a `finding` per accepted `submit_finding` call, a `resolution` per `resolve_finding` call, a `reply` per discussion id for reply Runs, the `walkthrough` or `walkthrough_failed`, and an `end` event with a stop reason (`completed`, `budget_exceeded`, `error`) and a final message. The worker reports `cancelled` itself, because a cancelled engine is killed before it can say so.
 - The engine writes `agent/settings.json` (pi's retry and cache warming off) and `agent/models.json`, whose `apiKey` entries name environment variables (`"$NAME"`). The child's environment holds only `PATH`, `HOME` and `TMPDIR` (both `tmp/`), `PI_CODING_AGENT_DIR` (`agent/`), `PI_OFFLINE=1` and the named key variables.
 - `snapshot/snapshot.json` holds the diff per file, the threads, the open Findings, the effective config and the merge request title and description, which the review prompt wraps as untrusted data. Only `get_diff` and `list_threads` read it.
 - `submit_finding` rejects a suggestion on the `old` side or longer than the config's `suggestionMaxLines`. `resolve_finding` accepts only an open Finding whose file the diff touches.
-- The confined `grep` and `find` run pi's ripgrep and fd binaries. With `PI_OFFLINE` set pi does not download them, so the runner image must ship both.
+- The confined `grep` and `find` run pi's ripgrep and fd binaries. With `PI_OFFLINE` set pi does not download them, so the image ships both, with `git`.
 - The walkthrough is a second phase of the review Run, using the `summary` role, before the Run moves to `publishing`. If it fails, the Review publishes without one.
 - Because usage streams per message, a Run killed by a cap, a cancel or an OOM still has its cost recorded.
 
