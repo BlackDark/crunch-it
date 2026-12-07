@@ -70,14 +70,41 @@ function listen(app: ReturnType<typeof healthApp>, port: number) {
   });
 }
 
+export type StartedRole = { stop(): Promise<void> };
+
+// Node as PID 1 in a container has no default SIGTERM handler.
+export function stopOnSignals(stops: (() => Promise<void>)[]) {
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.once(signal, async () => {
+      for (const stop of stops) {
+        try {
+          await stop();
+        } catch (error) {
+          console.error(`shutdown: ${(error as Error).message}`);
+        }
+      }
+      process.exit(0);
+    });
+  }
+}
+
 export async function startRole(
   role: Role,
   config: HostConfig,
-): Promise<Result<void>> {
+): Promise<Result<StartedRole>> {
   const port = config.port ?? defaultPorts[role];
+  const stops: (() => Promise<void>)[] = [];
+  const started = {
+    ok: true as const,
+    value: {
+      async stop() {
+        for (const stop of stops) await stop();
+      },
+    },
+  };
   if (role === "runner") {
     listen(healthApp(role), port);
-    return { ok: true, value: undefined };
+    return started;
   }
   if (config.databaseUrl === undefined) {
     return { ok: false, error: `databaseUrl: required for ${role}` };
@@ -87,12 +114,13 @@ export async function startRole(
   if (role === "worker" || role === "all") {
     await startSweeps(repoCacheFor(config), config);
     startOnboarding(sql.value, config);
-    startWorker({
+    const worker = startWorker({
       sql: sql.value,
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
       readLiveState: rowLiveState(sql.value),
       execute: completeRun,
     });
+    stops.push(() => worker.stop());
   }
   const app = healthApp(role, () => isReachable(sql.value));
   const keyring = webhookKeyring(config);
@@ -103,5 +131,5 @@ export async function startRole(
     );
   }
   listen(app, port);
-  return { ok: true, value: undefined };
+  return started;
 }

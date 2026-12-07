@@ -99,6 +99,9 @@ export type WorkerDeps = {
   timing?: WorkerTiming;
   // Called by the lease holder; #19 edits an existing Status Comment.
   onRunNotice?: (notice: RunNotice) => Promise<void>;
+  // Runs on stop once the active Run is settled; #9 releases its Note event
+  // claims here.
+  onShutdown?: () => Promise<void>;
 };
 
 export const completeRun: RunExecution = async () => ({ state: "completed" });
@@ -331,6 +334,7 @@ export function startWorker(deps: WorkerDeps) {
   }
 
   const loop = (async () => {
+    await listening;
     while (!stopped) {
       let claimed: Awaited<ReturnType<typeof claimNext>>;
       try {
@@ -353,6 +357,7 @@ export function startWorker(deps: WorkerDeps) {
       wake?.();
       if (active) await shutDown(active);
       await loop;
+      await deps.onShutdown?.();
       await (await listening).unlisten();
     },
   };

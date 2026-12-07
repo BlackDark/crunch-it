@@ -3,17 +3,15 @@ import { connect } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { loadHostConfig } from "./host-config.ts";
 import { runWebhookCommand } from "./onboarding/webhook-command.ts";
-import { startRole } from "./roles.ts";
+import { startRole, stopOnSignals } from "./roles.ts";
 
 function fail(error: string): never {
   console.error(error);
   process.exit(1);
 }
 
-// Node as PID 1 in a container has no default SIGTERM handler.
-for (const signal of ["SIGTERM", "SIGINT"]) {
-  process.once(signal, () => process.exit(0));
-}
+const stops: (() => Promise<void>)[] = [];
+stopOnSignals(stops);
 
 const [command = "", ...args] = process.argv.slice(2);
 const loaded = await loadHostConfig(command, process.env);
@@ -41,4 +39,5 @@ if (config.command === "webhook") {
 } else if (config.command !== "migrate") {
   const started = await startRole(config.command, config);
   if (!started.ok) fail(started.error);
+  stops.push(() => started.value.stop());
 }

@@ -30,9 +30,17 @@ export function runCli(
   });
 }
 
-export function startCli(args: string[], env: Record<string, string>) {
-  return spawn(process.execPath, [mainPath, ...args], {
+export function startScript(
+  path: string,
+  args: string[],
+  env: Record<string, string>,
+) {
+  return spawn(process.execPath, [path, ...args], {
     env: cliEnv(env),
     stdio: ["ignore", "pipe", "pipe"],
   });
+}
+
+export function startCli(args: string[], env: Record<string, string>) {
+  return startScript(mainPath, args, env);
 }

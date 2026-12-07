@@ -159,7 +159,7 @@ describe("api role webhook ingress", () => {
 
 describe("worker loop", () => {
   it.each(["worker", "all"])(
-    "%s claims a due Run and completes it",
+    "%s claims a due Run, completes it and exits on SIGTERM",
     async (role) => {
       const databaseUrl = await createTestDatabase();
       const migrated = await migrateDatabase(databaseUrl);
@@ -185,6 +185,9 @@ describe("worker loop", () => {
           timeout: 5000,
         })
         .toEqual([{ state: "completed", headSha: "sha-1" }]);
+      const exited = new Promise((resolve) => child.on("exit", resolve));
+      child.kill("SIGTERM");
+      expect(await exited).toBe(0);
       await sql.end();
     },
   );
