@@ -1,0 +1,2 @@
+ALTER TABLE "finding" ADD COLUMN "replaces_finding_id" bigint;--> statement-breakpoint
+ALTER TABLE "finding" ADD CONSTRAINT "finding_replaces_finding_id_finding_id_fk" FOREIGN KEY ("replaces_finding_id") REFERENCES "public"."finding"("id") ON DELETE no action ON UPDATE no action;

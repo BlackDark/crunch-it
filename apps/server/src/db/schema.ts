@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   index,
@@ -213,6 +214,9 @@ export const finding = pgTable(
     firstRunId: bigint("first_run_id", { mode: "number" })
       .notNull()
       .references(() => run.id),
+    replacesFindingId: bigint("replaces_finding_id", {
+      mode: "number",
+    }).references((): AnyPgColumn => finding.id),
     severity: text("severity").notNull(),
     category: text("category").notNull(),
     message: text("message").notNull(),
