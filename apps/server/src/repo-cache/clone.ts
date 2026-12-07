@@ -67,7 +67,11 @@ export async function fetchRefs(
   return fetched.ok ? { ok: true, value: undefined } : fetched;
 }
 
-/** Fetches objects by id in one request, the way git's own promisor fetch does. */
+/**
+ * Fetches objects by id in one request, the way git's own promisor fetch does.
+ * Like git, it skips negotiation: GitLab (Gitaly) leaves out a wanted blob
+ * reachable from a commit the clone announces as `have`.
+ */
 export async function fetchObjects(
   gitDir: string,
   oids: string[],
@@ -77,7 +81,14 @@ export async function fetchObjects(
   const fetched = await runGit({
     gitDir,
     auth,
-    args: [...fetchOptions, "--stdin", "--", "origin"],
+    args: [
+      "-c",
+      "fetch.negotiationAlgorithm=noop",
+      ...fetchOptions,
+      "--stdin",
+      "--",
+      "origin",
+    ],
     input: oids.map((oid) => `${oid}\n`).join(""),
   });
   return fetched.ok ? { ok: true, value: undefined } : fetched;

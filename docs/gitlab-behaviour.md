@@ -187,6 +187,12 @@ Present: `source_project_id`, `target_project_id`, `author_id`, `draft`, `state`
 
 Consequence: `last_commit.id` is usable as the head the commenter saw (one sample; it reflects the head when the note was saved).
 
+### Q22. Fetching blobs into a partial clone
+
+A bare `--filter=blob:none` clone fetched `refs/merge-requests/<iid>/head` (five commits), then fetched the README blob of that head by id with `git fetch --filter=blob:none --stdin`. git sent the five commits as `have`, GitLab answered `ACK <head>` and `ready`, and sent a pack without the blob: `fatal: bad revision <blob>`, `did not send all necessary objects`. With `-c fetch.negotiationAlgorithm=noop` (no `have` lines, which is what git's own promisor fetch uses) the blob arrived. A plain `git upload-pack` behind `git http-backend` sent the blob either way, so the repo cache tests cannot show this.
+
+Consequence: the repo cache fetches objects by id with `fetch.negotiationAlgorithm=noop`.
+
 ## Not verifiable here
 
 These need a paid tier or another version. Commands assume `GITLAB=https://gitlab.example.com`, a test project id `$P`, a merge request `$MR` and a Developer project access token `$BOT`.
