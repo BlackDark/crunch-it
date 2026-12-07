@@ -159,7 +159,7 @@ describe("api role webhook ingress", () => {
 
 describe("worker loop", () => {
   it.each(["worker", "all"])(
-    "%s claims a due Run, completes it and exits on SIGTERM",
+    "%s claims a due Run, reads the Forge before it starts and exits on SIGTERM",
     async (role) => {
       const databaseUrl = await createTestDatabase();
       const migrated = await migrateDatabase(databaseUrl);
@@ -181,10 +181,13 @@ describe("worker loop", () => {
       await listeningPort(child);
 
       await expect
-        .poll(() => sql`select state, head_sha as "headSha" from run`, {
-          timeout: 5000,
-        })
-        .toEqual([{ state: "completed", headSha: "sha-1" }]);
+        .poll(() => sql`select state, error from run`, { timeout: 5000 })
+        .toEqual([
+          {
+            state: "retry_wait",
+            error: "environment variable BOT_TOKEN is not set",
+          },
+        ]);
       const exited = new Promise((resolve) => child.on("exit", resolve));
       child.kill("SIGTERM");
       expect(await exited).toBe(0);

@@ -20,6 +20,7 @@ const keysByEnvName = {
   CRUNCH_IT_REPO_CACHE_MAX_SIZE_GB: "repoCacheMaxSizeGb",
   CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES: "repoCacheSweepMinutes",
   CRUNCH_IT_RUN_DIR: "runDir",
+  CRUNCH_IT_SCENARIO_FILE: "scenarioFile",
 } as const;
 
 function fromEnv(env: NodeJS.ProcessEnv) {

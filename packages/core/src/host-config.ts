@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
+import { engineModelSchema } from "./run-protocol.ts";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
 export const commands = [...roles, "migrate", "webhook"] as const;
@@ -68,6 +69,10 @@ export const hostConfigSchema = z
     repoCacheMaxSizeGb: positive.default(20),
     repoCacheSweepMinutes: positive.default(60),
     runDir: absolutePath.default(join(tmpdir(), "crunch-it", "runs")),
+    models: z
+      .strictObject({ review: engineModelSchema, summary: engineModelSchema })
+      .optional(),
+    scenarioFile: absolutePath.optional(),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -82,6 +87,10 @@ export const hostConfigSchema = z
       config.mode === "production"
     ) {
       issue(["databaseUrl"], "must not be set for runner in production mode");
+    }
+
+    if (config.scenarioFile !== undefined && config.mode !== "development") {
+      issue(["scenarioFile"], "only in development mode");
     }
 
     if (

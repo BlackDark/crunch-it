@@ -3,12 +3,15 @@ import { hostname } from "node:os";
 import type { HostConfig, Result, Role, WebhookKeyring } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { connect, isReachable, type Sql } from "./db/client.ts";
+import { loadScenario, startScenarioModel } from "./engine/scenario-model.ts";
 import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
+import { gitlabLiveState } from "./publishing/forge-context.ts";
+import { reviewExecution } from "./publishing/review-execution.ts";
 import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
-import { completeRun, rowLiveState, startWorker } from "./scheduling/worker.ts";
+import { type RunExecution, startWorker } from "./scheduling/worker.ts";
 
 const onboardingIntervalMs = 10 * 60 * 1000;
 
@@ -42,6 +45,52 @@ async function startSweeps(repoCache: RepoCache, config: HostConfig) {
   };
   await sweep();
   setInterval(sweep, config.repoCacheSweepMinutes * 60 * 1000).unref();
+}
+
+const engineCaps = { maxTurns: 50, maxTokens: 1_000_000 };
+
+async function engineModels(config: HostConfig) {
+  if (config.scenarioFile !== undefined) {
+    const scenario = await loadScenario(config.scenarioFile);
+    if (!scenario.ok) return scenario;
+    const model = await startScenarioModel(scenario.value);
+    return {
+      ok: true as const,
+      value: { models: model.models, env: model.env, simulated: true },
+    };
+  }
+  if (config.models !== undefined) {
+    return {
+      ok: true as const,
+      value: { models: config.models, env: process.env, simulated: false },
+    };
+  }
+  return {
+    ok: false as const,
+    error: "no models configured: set models or scenarioFile",
+  };
+}
+
+async function runExecution(
+  sql: Sql,
+  config: HostConfig,
+  repoCache: RepoCache,
+): Promise<RunExecution> {
+  const models = await engineModels(config);
+  const execution = models.ok
+    ? reviewExecution({
+        sql,
+        repoCache,
+        forge: { env: process.env },
+        mode: config.mode,
+        caps: engineCaps,
+        profile: { packageDirs: [] },
+        ...models.value,
+      })
+    : models;
+  if (execution.ok) return execution.value;
+  console.error(`worker: Runs cannot execute: ${execution.error}`);
+  return async () => ({ state: "failed", error: execution.error });
 }
 
 export const defaultPorts: Record<Role, number> = {
@@ -112,13 +161,14 @@ export async function startRole(
   const sql = await connect(config.databaseUrl);
   if (!sql.ok) return sql;
   if (role === "worker" || role === "all") {
-    await startSweeps(repoCacheFor(config), config);
+    const repoCache = repoCacheFor(config);
+    await startSweeps(repoCache, config);
     startOnboarding(sql.value, config);
     const worker = startWorker({
       sql: sql.value,
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
-      readLiveState: rowLiveState(sql.value),
-      execute: completeRun,
+      readLiveState: gitlabLiveState(sql.value, { env: process.env }),
+      execute: await runExecution(sql.value, config, repoCache),
     });
     stops.push(() => worker.stop());
   }

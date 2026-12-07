@@ -45,6 +45,39 @@ describe("host config per role", () => {
   });
 });
 
+describe("host config models", () => {
+  const model = {
+    baseUrl: "https://models.example.com/v1",
+    model: "m",
+    apiKeyEnv: "MODEL_KEY",
+  };
+
+  it("accepts review and summary models", () => {
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        models: { review: model, summary: model },
+      }),
+    ).toEqual([]);
+  });
+
+  it("allows a scenario file in development mode only", () => {
+    const scenarioFile = "/srv/scenario.yaml";
+    expect(issuesFor({ command: "all", databaseUrl, scenarioFile })).toEqual([
+      "scenarioFile",
+    ]);
+    expect(
+      issuesFor({
+        command: "all",
+        databaseUrl,
+        scenarioFile,
+        mode: "development",
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("host config allow-list", () => {
   const webhookSecret = "a".repeat(32);
   const forge = {
