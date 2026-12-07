@@ -166,6 +166,8 @@ export const run = pgTable(
     state: runState("state").notNull().default("queued"),
     attempt: integer("attempt").notNull().default(1),
     maxAttempts: integer("max_attempts").notNull().default(3),
+    publishAttempts: integer("publish_attempts").notNull().default(0),
+    maxPublishAttempts: integer("max_publish_attempts").notNull().default(5),
     notBefore: timestamp("not_before", { withTimezone: true }).notNull(),
     maxWaitAt: timestamp("max_wait_at", { withTimezone: true }).notNull(),
     cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),

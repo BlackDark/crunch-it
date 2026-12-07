@@ -16,12 +16,15 @@ export type SettlingRun = {
   state: RunState;
   attempt: number;
   maxAttempts: number;
+  publishAttempts: number;
+  maxPublishAttempts: number;
   cancelRequested: boolean;
 };
 
 export type Transition = {
   state: RunState;
   attempt: number;
+  publishAttempts: number;
   delayMs: number | null;
 };
 
@@ -30,17 +33,66 @@ function retryDelay(attempt: number) {
 }
 
 export function stay(run: SettlingRun, state: RunState): Transition {
-  return { state, attempt: run.attempt, delayMs: null };
+  return {
+    state,
+    attempt: run.attempt,
+    publishAttempts: run.publishAttempts,
+    delayMs: null,
+  };
 }
 
 export function afterFailure(run: SettlingRun): Transition {
   if (run.cancelRequested) return stay(run, "cancelled");
   if (run.attempt >= run.maxAttempts) return stay(run, "failed");
   return {
-    state: "retry_wait",
+    ...stay(run, "retry_wait"),
     attempt: run.attempt + 1,
     delayMs: retryDelay(run.attempt),
   };
+}
+
+export function afterPublishError(
+  run: SettlingRun,
+  retryAfterMs = 0,
+): Transition {
+  return {
+    ...stay(run, "publishing"),
+    delayMs: Math.max(retryAfterMs, retryDelay(run.publishAttempts)),
+  };
+}
+
+export function resumePublishing(run: SettlingRun): Transition {
+  if (run.publishAttempts >= run.maxPublishAttempts) return stay(run, "failed");
+  return {
+    ...stay(run, "publishing"),
+    publishAttempts: run.publishAttempts + 1,
+  };
+}
+
+export type Ending =
+  | {
+      state:
+        | "completed"
+        | "skipped"
+        | "failed"
+        | "budget_exceeded"
+        | "cancelled";
+      stopReason?: string;
+      error?: string;
+    }
+  | { state: "publish_retry"; error: string; retryAfterMs?: number };
+
+export function afterEnding(run: SettlingRun, ending: Ending): Transition {
+  if (run.state === "publishing") {
+    if (ending.state === "completed") return stay(run, "completed");
+    return afterPublishError(
+      run,
+      ending.state === "publish_retry" ? ending.retryAfterMs : 0,
+    );
+  }
+  if (ending.state === "failed" || ending.state === "publish_retry")
+    return afterFailure(run);
+  return stay(run, ending.state);
 }
 
 export function isTerminal(state: RunState) {

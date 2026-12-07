@@ -5,6 +5,7 @@ import {
   afterFailure,
   isTerminal,
   type RunState,
+  resumePublishing,
   type SettlingRun,
   type Transition,
 } from "./transitions.ts";
@@ -40,6 +41,9 @@ type Candidate = SettlingRun & {
   iid: string;
   isFork: boolean | null;
   paused: boolean;
+  plan: unknown;
+  headSha: string | null;
+  baseSha: string | null;
 };
 
 export type RunFields = {
@@ -58,6 +62,7 @@ export async function applyTransition(
   await tx`
     update run set
       state = ${next.state}, attempt = ${next.attempt},
+      publish_attempts = ${next.publishAttempts},
       not_before = case when ${next.delayMs}::int is null then not_before
         else now() + ${next.delayMs}::int * interval '1 millisecond' end,
       stop_reason = coalesce(${fields.stopReason ?? null}, stop_reason),
@@ -101,11 +106,16 @@ export async function claimNext(
       select r.id, r.change_request_id as "changeRequestId", r.kind, r.explicit,
              r.overrides, r.authorised_head_sha as "authorisedHeadSha",
              r.state, r.attempt, r.max_attempts as "maxAttempts",
+             r.publish_attempts as "publishAttempts",
+             r.max_publish_attempts as "maxPublishAttempts",
              r.cancel_requested_at is not null as "cancelRequested",
+             r.plan, r.head_sha as "headSha", r.base_sha as "baseSha",
              cr.project_id as "projectId", cr.iid, cr.is_fork as "isFork", cr.paused
       from run r join change_request cr on cr.id = r.change_request_id
       where (cr.lease_owner is null or cr.lease_expires_at <= now())
         and (r.state = 'running'
+          or (r.state = 'publishing'
+            and (cr.lease_owner is not null or r.not_before <= now()))
           or (r.state in ('retry_wait', 'queued') and r.not_before <= now()
             and not exists (
               select 1 from run other
@@ -113,7 +123,12 @@ export async function claimNext(
                 and other.id <> r.id
                 and (other.state in ('running', 'publishing')
                   or (r.state = 'queued' and other.state = 'retry_wait')))))
-      order by case r.state when 'running' then 0 when 'retry_wait' then 1 else 2 end,
+      order by case
+                 when r.state = 'publishing' and cr.lease_owner is not null then 0
+                 when r.state = 'running' then 1
+                 when r.state = 'publishing' then 2
+                 when r.state = 'retry_wait' then 3
+                 else 4 end,
                r.not_before, r.id
       limit 1
       for update of r, cr skip locked`;
@@ -138,9 +153,22 @@ export async function claimNext(
       return { kind: "reaped", reaped: { key, runId, state: next.state } };
     }
 
-    await tx`
-      update run set state = 'running', started_at = now()
-      where id = ${runId}`;
+    const resuming = candidate.state === "publishing";
+    if (resuming) {
+      const next = resumePublishing(candidate);
+      await applyTransition(
+        tx,
+        runId,
+        next,
+        next.state === "failed" ? { error: "publish attempts used up" } : {},
+      );
+      if (next.state === "failed")
+        return { kind: "reaped", reaped: { key, runId, state: next.state } };
+    } else {
+      await tx`
+        update run set state = 'running', started_at = now()
+        where id = ${runId}`;
+    }
     return {
       kind: "run",
       claim: {
@@ -152,8 +180,10 @@ export async function claimNext(
           overrides: candidate.overrides,
           authorisedHeadSha: candidate.authorisedHeadSha,
           attempt: candidate.attempt,
-          headSha: null,
-          baseSha: null,
+          state: resuming ? "publishing" : "running",
+          plan: resuming ? candidate.plan : null,
+          headSha: resuming ? candidate.headSha : null,
+          baseSha: resuming ? candidate.baseSha : null,
         },
         changeRequest: {
           id: changeRequestId,

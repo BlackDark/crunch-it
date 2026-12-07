@@ -10,7 +10,7 @@ import {
 } from "./claim.ts";
 import { holdLease, type Lease, type LeaseTiming } from "./lease.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
-import { afterFailure, type SettlingRun, stay } from "./transitions.ts";
+import { afterEnding, type Ending, type SettlingRun } from "./transitions.ts";
 
 export type { Lease } from "./lease.ts";
 
@@ -37,18 +37,38 @@ export type ClaimedRun = {
   overrides: Overrides;
   authorisedHeadSha: string | null;
   attempt: number;
+  // "publishing": resume from `plan`; the Run was already reviewed.
+  state: "running" | "publishing";
+  plan: unknown;
   headSha: string | null;
   baseSha: string | null;
 };
 
-export type RunOutcome = {
-  state: "completed" | "failed" | "budget_exceeded" | "cancelled";
-  stopReason?: string;
-  error?: string;
+export type RunEndState =
+  | "completed"
+  | "failed"
+  | "budget_exceeded"
+  | "cancelled";
+
+export type RunOutcome =
+  | {
+      state: RunEndState;
+      stopReason?: string;
+      error?: string;
+    }
+  // A transient Forge error (5xx, 429) after startPublishing succeeded.
+  | { state: "publish_retry"; error: string; retryAfterMs?: number };
+
+export type RunControl = {
+  // Moves the Run to publishing and stores its plan. False once the lease is
+  // lost or cancellation was requested: the Run must not publish anything.
+  startPublishing(plan: unknown): Promise<boolean>;
 };
+
 export type RunExecution = (
   run: ClaimedRun,
   lease: Lease,
+  control: RunControl,
 ) => Promise<RunOutcome>;
 
 export type WorkerTiming = LeaseTiming & { pollMs: number };
@@ -106,10 +126,6 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   return undefined;
 }
 
-type Ending = Omit<RunOutcome, "state"> & {
-  state: RunOutcome["state"] | "skipped";
-};
-
 async function notify(deps: WorkerDeps, reaped: Reaped) {
   if (reaped.state !== "retry_wait" && reaped.state !== "failed") return;
   try {
@@ -132,17 +148,18 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
   const settled = await deps.sql.begin(async (tx) => {
     const [row] = await tx<SettlingRun[]>`
       select r.state, r.attempt, r.max_attempts as "maxAttempts",
+             r.publish_attempts as "publishAttempts",
+             r.max_publish_attempts as "maxPublishAttempts",
              r.cancel_requested_at is not null as "cancelRequested"
       from run r join change_request cr on cr.id = r.change_request_id
       where r.id = ${claim.run.id} and cr.lease_owner = ${claim.key.owner}
         and cr.lease_epoch = ${claim.key.epoch}
       for update`;
     if (!row) return undefined;
-    const next =
-      ending.state === "failed" ? afterFailure(row) : stay(row, ending.state);
+    const next = afterEnding(row, ending);
     await applyTransition(tx, claim.run.id, next, {
-      stopReason: ending.stopReason,
-      error: ending.error,
+      stopReason: "stopReason" in ending ? ending.stopReason : undefined,
+      error: "error" in ending ? ending.error : undefined,
       headSha: claim.run.headSha,
       baseSha: claim.run.baseSha,
     });
@@ -158,6 +175,32 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
   await release(deps.sql, claim.key);
 }
 
+function runControl(sql: Sql, claim: Claim): RunControl {
+  return {
+    async startPublishing(plan) {
+      const [moved] = await sql`
+        update run set state = 'publishing', plan = ${sql.json(plan as never)},
+          publish_attempts = 1
+        from change_request cr
+        where run.id = ${claim.run.id} and cr.id = run.change_request_id
+          and run.state = 'running' and run.cancel_requested_at is null
+          and cr.lease_owner = ${claim.key.owner}
+          and cr.lease_epoch = ${claim.key.epoch} and cr.lease_expires_at > now()
+        returning run.id`;
+      if (moved) claim.run.state = "publishing";
+      return moved !== undefined;
+    },
+  };
+}
+
+async function execute(deps: WorkerDeps, claim: Claim, lease: Lease) {
+  try {
+    return await deps.execute(claim.run, lease, runControl(deps.sql, claim));
+  } catch (error) {
+    return { state: "failed", error: (error as Error).message } as const;
+  }
+}
+
 async function processClaim(
   deps: WorkerDeps,
   timing: WorkerTiming,
@@ -165,6 +208,11 @@ async function processClaim(
 ) {
   const held = holdLease(deps.sql, claim.key, timing, claim.claimedAt);
   try {
+    if (claim.run.state === "publishing") {
+      const ending = await execute(deps, claim, held.lease);
+      if (!held.lease.signal.aborted) await endRun(deps, claim, ending);
+      return;
+    }
     const live = await deps.readLiveState(
       claim.changeRequest,
       held.lease.signal,
@@ -181,12 +229,7 @@ async function processClaim(
       await endRun(deps, claim, { state: "skipped", stopReason: skipped });
       return;
     }
-    let ending: Ending;
-    try {
-      ending = await deps.execute(claim.run, held.lease);
-    } catch (error) {
-      ending = { state: "failed", error: (error as Error).message };
-    }
+    const ending = await execute(deps, claim, held.lease);
     if (held.lease.signal.aborted) return;
     await endRun(deps, claim, ending);
   } finally {

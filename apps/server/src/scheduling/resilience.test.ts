@@ -35,16 +35,18 @@ async function resilienceHarness() {
       attempt?: number;
       cancelRequested?: boolean;
       plan?: unknown;
+      publishAttempts?: number;
     },
   ) {
     const [row] = await sql<{ id: number }[]>`
       insert into run
         (change_request_id, kind, state, attempt, not_before, max_wait_at,
-         cancel_requested_at, plan, started_at)
+         cancel_requested_at, plan, publish_attempts, started_at)
       values (${changeRequestId}, ${run.kind ?? "review"}, ${run.state},
               ${run.attempt ?? 1}, now(), now(),
               ${run.cancelRequested ? sql`now()` : null},
-              ${run.plan === undefined ? null : sql.json(run.plan as never)}, now())
+              ${run.plan === undefined ? null : sql.json(run.plan as never)},
+              ${run.publishAttempts ?? 0}, now())
       returning id::int`;
     await sql`
       update change_request set lease_owner = 'killed-pod', lease_epoch = 1,
@@ -151,6 +153,83 @@ describe("reaping Runs whose lease expired", () => {
       .poll(() => h.runRows(id))
       .toEqual([expect.objectContaining({ state: "failed", attempt: 3 })]);
     await sleep(300);
+    expect(h.notices).toEqual([
+      { runId: killed, changeRequestId: id, state: "failed" },
+    ]);
+    expect(h.executions).toEqual([]);
+  });
+});
+
+describe("resuming publishing Runs", () => {
+  it("a killed publishing Run is resumed from its plan by exactly one reaper before a queued Run starts", async () => {
+    const h = await resilienceHarness();
+    const id = await h.changeRequest();
+    await h.killedRun(id, {
+      state: "publishing",
+      plan: { findings: 2 },
+      publishAttempts: 1,
+    });
+    await h.schedule({ kind: "reply", window: "command", explicit: true }, id);
+    for (const owner of ["w1", "w2", "w3"]) h.worker(owner);
+
+    await expect.poll(() => h.executions.length).toBe(2);
+    await sleep(300);
+    expect(h.executions.map((run) => [run.kind, run.plan])).toEqual([
+      ["review", { findings: 2 }],
+      ["reply", null],
+    ]);
+    expect(h.executions[1]?.start).toBeGreaterThanOrEqual(
+      h.executions[0]?.end ?? Infinity,
+    );
+    expect(await h.runRows(id)).toEqual([
+      expect.objectContaining({ kind: "review", state: "completed" }),
+      expect.objectContaining({ kind: "reply", state: "completed" }),
+    ]);
+  });
+
+  it("a transient Forge error while publishing backs off, honours Retry-After and resumes once due", async () => {
+    const h = await resilienceHarness();
+    const id = await h.changeRequest();
+    await h.schedule({ kind: "review", window: "command", explicit: true }, id);
+    let calls = 0;
+    h.worker("w1", async (_run, _lease, control) => {
+      calls += 1;
+      if (calls > 1) return { state: "completed" };
+      expect(await control.startPublishing({ findings: 1 })).toBe(true);
+      return { state: "publish_retry", error: "502", retryAfterMs: 30_000 };
+    });
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ state: "publishing" })]);
+    const [backedOff] = await h.runRows(id);
+    expect(backedOff?.waitMs).toBeGreaterThan(29_000);
+    await h.schedule({ kind: "reply", window: "command", explicit: true }, id);
+    await sleep(300);
+    expect(h.executions).toHaveLength(1);
+
+    await h.makeDue(backedOff?.id ?? 0);
+    await expect.poll(() => h.executions.length).toBe(3);
+    expect(h.executions.map((run) => [run.kind, run.plan])).toEqual([
+      ["review", null],
+      ["review", { findings: 1 }],
+      ["reply", null],
+    ]);
+  });
+
+  it("a publishing Run out of publish attempts ends failed and is reported", async () => {
+    const h = await resilienceHarness();
+    const id = await h.changeRequest();
+    const killed = await h.killedRun(id, {
+      state: "publishing",
+      plan: {},
+      publishAttempts: 5,
+    });
+    h.worker("w1", undefined, h.sql, { onRunNotice: h.onRunNotice });
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ state: "failed" })]);
     expect(h.notices).toEqual([
       { runId: killed, changeRequestId: id, state: "failed" },
     ]);

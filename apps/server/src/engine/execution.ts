@@ -6,8 +6,8 @@ import type {
 } from "@crunch-it/core";
 import type {
   ClaimedRun,
+  RunEndState,
   RunExecution,
-  RunOutcome,
 } from "../scheduling/worker.ts";
 import { type RunReport, runEngine } from "./client.ts";
 
@@ -30,7 +30,7 @@ export type EngineExecutionDeps = {
   onReport(run: ClaimedRun, report: RunReport): Promise<void>;
 };
 
-const outcomes: Record<StopReason, RunOutcome["state"]> = {
+const outcomes: Record<StopReason, RunEndState> = {
   completed: "completed",
   budget_exceeded: "budget_exceeded",
   cancelled: "cancelled",

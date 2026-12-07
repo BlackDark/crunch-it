@@ -29,6 +29,13 @@
       "when": 1796631948791,
       "tag": "0003_runs_and_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796633179189,
+      "tag": "0004_run_publish_attempts",
+      "breakpoints": true
     }
   ]
 }
