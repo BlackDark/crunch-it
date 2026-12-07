@@ -24,7 +24,7 @@ export type GitlabMergeRequest = {
   state: string;
   draft: boolean;
   labels: string[];
-  author: { username: string };
+  author: { id: number; username: string };
   source_project_id: number;
   target_project_id: number;
   sha: string;
@@ -231,6 +231,17 @@ export function gitlabClient(
       single<{ id: string }>(
         "GET",
         `projects/${projectId}/repository/merge_base?${refs.map((ref) => `refs[]=${id(ref)}`).join("&")}`,
+      ),
+    /** Includes inherited members; a 404 means the user is not a member. */
+    member: (projectId: number, userId: number) =>
+      single<{ id: number; access_level: number }>(
+        "GET",
+        `projects/${projectId}/members/all/${userId}`,
+      ),
+    discussion: (projectId: number, iid: number, discussionId: string) =>
+      single<GitlabDiscussion>(
+        "GET",
+        `${mr(projectId, iid)}/discussions/${id(discussionId)}`,
       ),
     discussions: (projectId: number, iid: number) =>
       all<GitlabDiscussion>(`${mr(projectId, iid)}/discussions`),

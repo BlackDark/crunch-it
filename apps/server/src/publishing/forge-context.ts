@@ -18,6 +18,7 @@ export type ForgeContext = MergeRequestTarget & {
   projectRowId: number;
   baseUrl: string;
   token: string;
+  botUsername: string | null;
   projectPath: string;
   defaultBranch: string | null;
   statusCommentId: number | null;
@@ -32,6 +33,7 @@ type Row = {
   defaultBranch: string | null;
   secretRef: string;
   botUserId: string | null;
+  botUsername: string | null;
   baseUrl: string;
   version: string | null;
   metadata: unknown;
@@ -47,7 +49,8 @@ export async function forgeContext(
     select cr.iid, p.id as "projectRowId", cr.status_comment_id as "statusCommentId",
            p.external_id as "externalId", p.path,
            p.default_branch as "defaultBranch", c.secret_ref as "secretRef",
-           c.bot_user_id as "botUserId", fi.base_url as "baseUrl",
+           c.bot_user_id as "botUserId", c.bot_username as "botUsername",
+           fi.base_url as "baseUrl",
            fi.version, fi.metadata
     from change_request cr
     join project p on p.id = cr.project_id
@@ -75,6 +78,7 @@ export async function forgeContext(
       projectRowId: Number(row.projectRowId),
       baseUrl: row.baseUrl,
       token,
+      botUsername: row.botUsername,
       projectPath: row.path,
       defaultBranch: row.defaultBranch,
       statusCommentId:

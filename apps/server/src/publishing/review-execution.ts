@@ -8,6 +8,7 @@ import {
   type RunConfigHost,
   resolveRunConfig,
 } from "../config/run-config.ts";
+import type { Sql } from "../db/client.ts";
 import type { RunReport } from "../engine/client.ts";
 import {
   type EngineExecutionDeps,
@@ -157,7 +158,17 @@ type ActiveRun = {
   scope: ReviewScope;
   view: RunState;
   superseded: boolean;
+  /** The Threads a reply Run answers. */
+  discussionIds: string[];
 };
+
+async function triggeredDiscussions(sql: Sql, runId: number) {
+  const rows = await sql<{ discussionId: string }[]>`
+    select discussion_id as "discussionId" from run_trigger
+    where run_id = ${runId}
+    group by discussion_id order by min(id)`;
+  return rows.map((row) => row.discussionId);
+}
 
 function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
   return async (run: ClaimedRun): Promise<Result<PreparedRun>> => {
@@ -185,7 +196,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       ok: true,
       value: {
         runDir: prepared.value.workspace.dir,
-        discussionIds: [],
+        discussionIds: entry.discussionIds,
         webTools: entry.runConfig.webTools,
         finish: (report, lease, control) =>
           publish(
@@ -224,6 +235,7 @@ async function configureRun(
     { host: deps.host, access: deps.forge, signal },
     context,
     mergeRequest.value,
+    run.overrides,
   );
   if (!resolved.ok) return resolved;
   await deps.sql`update run set config_hash = ${resolved.value.hash} where id = ${run.id}`;
@@ -249,7 +261,7 @@ async function resume(
   if (plan.kind === "review") view.walkthrough = plan.walkthrough ?? undefined;
   const published = await publishPlan(deps, context, run, plan, lease);
   if (published.notice) view.notices.push(published.notice);
-  return { outcome: published.outcome, writeStatus: true };
+  return { outcome: published.outcome, writeStatus: plan.kind === "review" };
 }
 
 const failed = (error: string): RunOutcome => ({ state: "failed", error });
@@ -299,23 +311,37 @@ async function review(
   if (configured.value.skip)
     return early({ state: "skipped", stopReason: configured.value.skip });
   const { runConfig } = configured.value;
+  const replies = run.kind === "reply";
+  const writeStatus = !replies;
   view.notices.push(...runConfig.notices);
-  const started = await updateStatus(
-    deps,
-    context,
-    run,
-    { state: "running", create: true },
-    view,
-  );
-  if (!started.ok) return early({ state: "failed", error: started.error });
+  if (writeStatus) {
+    const started = await updateStatus(
+      deps,
+      context,
+      run,
+      { state: "running", create: true },
+      view,
+    );
+    if (!started.ok) return early({ state: "failed", error: started.error });
+  }
   const head = await readMergeRequest(context, deps.diffRefsRetryMs ?? 1000);
-  if (!head.ok) return { outcome: failed(head.error), writeStatus: true };
-  const scope = await reviewScope(deps.sql, context, run, {
+  if (!head.ok) return { outcome: failed(head.error), writeStatus };
+  const current = {
     sha: head.value.sha,
     targetBranch: head.value.target_branch,
     baseSha: head.value.diff_refs.base_sha,
-  });
-  if (!scope.ok) return { outcome: failed(scope.error), writeStatus: true };
+  };
+  const scope: Result<ReviewScope> = replies
+    ? {
+        ok: true,
+        value: {
+          kind: "full",
+          headSha: current.sha,
+          targetBranch: current.targetBranch,
+        },
+      }
+    : await reviewScope(deps.sql, context, run, current);
+  if (!scope.ok) return { outcome: failed(scope.error), writeStatus };
   if ("notice" in scope.value && scope.value.notice)
     view.notices.push(scope.value.notice);
   if (scope.value.kind === "unchanged")
@@ -332,13 +358,14 @@ async function review(
     scope: scope.value,
     view,
     superseded: false,
+    discussionIds: replies ? await triggeredDiscussions(deps.sql, run.id) : [],
   };
   active.set(run.id, entry);
   try {
     const ran = await engine(run, lease, control);
     return {
       outcome: entry.superseded ? { state: "superseded" } : ran,
-      writeStatus: true,
+      writeStatus,
     };
   } finally {
     active.delete(run.id);

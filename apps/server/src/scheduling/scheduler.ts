@@ -27,7 +27,11 @@ export type RunRequest = {
 };
 
 export type RunScheduler = Scheduler & {
-  scheduleRun(tx: postgres.TransactionSql, request: RunRequest): Promise<void>;
+  /** Returns the queued Run's id. */
+  scheduleRun(
+    tx: postgres.TransactionSql,
+    request: RunRequest,
+  ): Promise<number>;
 };
 
 type InheritedRun = {
@@ -120,7 +124,7 @@ export function createScheduler(
     // A Run authorised for one head (forks, low-role authors) never merges with
     // another request: an unauthorised push must not touch it, and an
     // authorised command replaces whatever was queued instead of inheriting it.
-    await tx`
+    const [upserted] = await tx<{ id: string }[]>`
       insert into run
         (change_request_id, kind, explicit, overrides, authorised_head_sha, not_before, max_wait_at)
       values (${request.changeRequestId}, ${request.kind}, ${request.explicit},
@@ -143,10 +147,19 @@ export function createScheduler(
           when ${windowMs}::int = 0 or run.not_before <= now()
             then least(run.not_before, excluded.not_before)
           else least(excluded.not_before, run.max_wait_at) end
-      where run.authorised_head_sha is null or excluded.authorised_head_sha is not null`;
+      where run.authorised_head_sha is null or excluded.authorised_head_sha is not null
+      returning id`;
+    const [queued] = upserted
+      ? [upserted]
+      : await tx<{ id: string }[]>`
+          select id from run
+          where change_request_id = ${request.changeRequestId} and state = 'queued'
+            and kind_class = (case when ${request.kind} in ('review', 'full_review')
+              then 'review' else ${request.kind} end)`;
     if (request.kind === "review" || request.kind === "full_review")
       await supersedeRetries(tx, request);
     await tx`select pg_notify(${runChannel}, ${String(request.changeRequestId)})`;
+    return Number(queued?.id);
   }
 
   return {

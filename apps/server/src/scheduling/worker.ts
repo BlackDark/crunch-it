@@ -92,7 +92,7 @@ export const defaultWorkerTiming: WorkerTiming = {
 export type RunNotice = {
   runId: number;
   changeRequestId: number;
-  state: "retry_wait" | "failed";
+  state: "retry_wait" | "failed" | "skipped";
 };
 
 export type WorkerDeps = {
@@ -105,8 +105,8 @@ export type WorkerDeps = {
   timing?: WorkerTiming;
   // Called by the lease holder before it releases the lease.
   onRunNotice?: (notice: RunNotice) => Promise<void>;
-  // Runs on stop once the active Run is settled; #9 releases its Note event
-  // claims here.
+  // Runs on stop once the active Run is settled; the Note worker hands back
+  // its held claim here.
   onShutdown?: () => Promise<void>;
 };
 
@@ -140,17 +140,28 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   return undefined;
 }
 
-async function notify(deps: WorkerDeps, settled: Settled) {
-  if (settled.state !== "retry_wait" && settled.state !== "failed") return;
+/** A `pause` may have committed after the claim. */
+async function isPaused(sql: Sql, claim: Claim) {
+  const [row] = await sql<{ paused: boolean }[]>`
+    select paused from change_request where id = ${claim.run.changeRequestId}`;
+  return row?.paused ?? claim.changeRequest.paused;
+}
+
+async function sendNotice(deps: WorkerDeps, notice: RunNotice) {
   try {
-    await deps.onRunNotice?.({
-      runId: settled.runId,
-      changeRequestId: settled.key.changeRequestId,
-      state: settled.state,
-    });
+    await deps.onRunNotice?.(notice);
   } catch (error) {
     console.error(`run notice: ${(error as Error).message}`);
   }
+}
+
+async function notify(deps: WorkerDeps, settled: Settled) {
+  if (settled.state !== "retry_wait" && settled.state !== "failed") return;
+  await sendNotice(deps, {
+    runId: settled.runId,
+    changeRequestId: settled.key.changeRequestId,
+    state: settled.state,
+  });
 }
 
 async function settleReaped(deps: WorkerDeps, reaped: Settled) {
@@ -285,7 +296,14 @@ async function processClaim(
   }
   claim.run.headSha = live.value.headSha;
   claim.run.baseSha = live.value.baseSha;
+  claim.changeRequest.paused = await isPaused(deps.sql, claim);
   const skipped = skipReason(claim, live.value);
+  if (skipped === "authorised_head_moved")
+    await sendNotice(deps, {
+      runId: claim.run.id,
+      changeRequestId: claim.run.changeRequestId,
+      state: "skipped",
+    });
   if (skipped) {
     await endRun(deps, claim, { state: "skipped", stopReason: skipped });
     return;

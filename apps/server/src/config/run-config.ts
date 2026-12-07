@@ -2,9 +2,11 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   type ConfigLayer,
+  commandOverrideLayer,
   effectiveWebTools,
   type HostConfig,
   hostLayer,
+  overridableKeys,
   type ReadLayer,
   type Result,
   type ReviewConfig,
@@ -218,6 +220,7 @@ export async function resolveRunConfig(
   deps: RunConfigDeps,
   context: ForgeContext,
   mergeRequest: GitlabMergeRequest,
+  overrides: Record<string, string> = {},
 ): Promise<Result<RunConfig>> {
   const ref = await configRef(context, mergeRequest.target_branch);
   if (!ref.ok) return ref;
@@ -230,10 +233,12 @@ export async function resolveRunConfig(
   if (!project.ok) return project;
   const prompts = await hostPrompts(deps.host.prompts);
   if (!prompts.ok) return prompts;
+  const command = commandOverrideLayer(overridableKeys, overrides);
   const { config, hash } = resolveReviewConfig([
     hostLayer(deps.host),
     group.value.layer ?? {},
     project.value.layer ?? {},
+    command.ok ? command.value : {},
   ]);
   const choice = contextChoice(deps.host, config, mergeRequest, ref.value);
   return {
@@ -244,6 +249,9 @@ export async function resolveRunConfig(
       notices: [
         ...group.value.notices,
         ...project.value.notices,
+        ...(command.ok
+          ? []
+          : [`The command's overrides are ignored: ${command.error}.`]),
         ...(choice.notice ? [choice.notice] : []),
       ],
       contextRef: choice.contextRef,

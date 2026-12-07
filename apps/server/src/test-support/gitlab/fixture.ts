@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { inject } from "vitest";
 
 export const accessLevel = {
+  guest: 10,
   reporter: 20,
   developer: 30,
   maintainer: 40,

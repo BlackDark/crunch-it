@@ -13,17 +13,24 @@ export type NoticeDeps = { sql: Sql; forge: ForgeAccess; simulated: boolean };
 
 const forgeTimeoutMs = 30_000;
 
+const authorisedHeadMovedNotice =
+  "New commits arrived after the command that authorised this Run, so they were not reviewed. They need a new command from a Developer.";
+
 async function editStatus(
   deps: NoticeDeps,
   context: ForgeContext,
   run: { id: number; changeRequestId: number },
   state: string,
+  noticed: { create: boolean; notices: string[] } = {
+    create: false,
+    notices: [],
+  },
 ) {
   const [row] = await deps.sql<{ kind: string; headSha: string | null }[]>`
     select kind, head_sha as "headSha" from run where id = ${run.id}`;
   return updateStatusComment(deps.sql, context, {
     changeRequestId: run.changeRequestId,
-    create: false,
+    create: noticed.create,
     current: {
       id: run.id,
       kind: row?.kind ?? "review",
@@ -31,7 +38,7 @@ async function editStatus(
       headSha: row?.headSha ?? null,
     },
     walkthrough: await latestWalkthrough(deps.sql, run.changeRequestId),
-    notices: [],
+    notices: noticed.notices,
     cost: await runCost(deps.sql, run),
     simulated: deps.simulated,
   });
@@ -40,7 +47,8 @@ async function editStatus(
 /**
  * The worker's hook for a Run that waits to retry or failed for good outside
  * its own execution: settles pending Findings and edits an existing Status
- * Comment, best effort, never creating one.
+ * Comment, best effort, never creating one. A Run skipped because its
+ * authorised head moved is a noticed skip, which may create it.
  */
 export function runNotices(deps: NoticeDeps) {
   return async (notice: RunNotice) => {
@@ -57,11 +65,16 @@ export function runNotices(deps: NoticeDeps) {
       notice.changeRequestId,
     );
     if (!reconciled.ok) console.error(`pending Findings: ${reconciled.error}`);
+    const skipped = notice.state === "skipped";
     const edited = await editStatus(
       deps,
       context.value,
       { id: notice.runId, changeRequestId: notice.changeRequestId },
       notice.state,
+      {
+        create: skipped,
+        notices: skipped ? [authorisedHeadMovedNotice] : [],
+      },
     );
     if (!edited.ok) throw new Error(edited.error);
   };

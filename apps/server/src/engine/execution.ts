@@ -58,7 +58,7 @@ export type EngineExecutionDeps = {
   env: Record<string, string | undefined>;
   /** The runner's control socket; without it the engine runs as a child process. */
   runnerSocket?: string;
-  caps: EngineStart["caps"];
+  caps: Record<"review" | "reply", EngineStart["caps"]>;
   profiles: ProfileSource;
   simulated: boolean;
 };
@@ -160,7 +160,7 @@ export function engineExecution(
           kind,
           runDir: prepared.value.runDir,
           models,
-          caps: deps.caps,
+          caps: kind === "reply" ? deps.caps.reply : deps.caps.review,
           profile,
           webTools: prepared.value.webTools,
           discussionIds: prepared.value.discussionIds,

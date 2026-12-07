@@ -6,6 +6,7 @@ import { connect, isReachable, type Sql } from "./db/client.ts";
 import { loadScenario, startScenarioModel } from "./engine/scenario-model.ts";
 import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
+import { startNoteWorker } from "./notes/note-worker.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 import { startBuilder } from "./profile/builder.ts";
 import {
@@ -70,7 +71,10 @@ async function startSweeps(
   setInterval(sweep, config.repoCacheSweepMinutes * 60 * 1000).unref();
 }
 
-const engineCaps = { maxTurns: 50, maxTokens: 1_000_000 };
+const engineCaps = {
+  review: { maxTurns: 50, maxTokens: 1_000_000 },
+  reply: { maxTurns: 8, maxTokens: 200_000 },
+};
 
 async function engineModels(config: HostConfig) {
   if (config.scenarioFile !== undefined) {
@@ -216,13 +220,22 @@ export async function startRole(
       forge: { env: process.env },
       simulated: config.scenarioFile !== undefined,
     };
+    const owner = `${hostname()}:${process.pid}:${randomUUID()}`;
+    const notes = startNoteWorker({
+      sql: sql.value,
+      owner,
+      forge: { env: process.env },
+      scheduler: createScheduler(),
+      host: config,
+    });
     const worker = startWorker({
       sql: sql.value,
-      owner: `${hostname()}:${process.pid}:${randomUUID()}`,
+      owner,
       readLiveState: gitlabLiveState(sql.value, { env: process.env }),
       execute: await runExecution(sql.value, config, repoCache, profiles),
       cleanup: cleanupExecution(notices),
       onRunNotice: runNotices(notices),
+      onShutdown: () => notes.stop(),
     });
     stops.push(() => worker.stop());
   }

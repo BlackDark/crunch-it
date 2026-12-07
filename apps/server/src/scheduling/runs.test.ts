@@ -105,6 +105,24 @@ describe("scheduling and claiming Runs", () => {
     );
   });
 
+  it("an automatic Run claimed just before a pause is skipped", async () => {
+    const { sql, executions, changeRequest, push, runs, worker } =
+      await harness();
+    const id = await changeRequest();
+    await push(id, "sha-1");
+    const rowState = rowLiveState(sql);
+    worker("w1", undefined, sql, {
+      readLiveState: async (ref, signal) => {
+        await sql`update change_request set paused = true where id = ${ref.id}`;
+        return rowState(ref, signal);
+      },
+    });
+    await expect
+      .poll(() => runs(id))
+      .toEqual([{ kind: "review", state: "skipped", stopReason: "paused" }]);
+    expect(executions).toEqual([]);
+  });
+
   it.each([
     ["draft", { draft: true }],
     ["paused", { paused: true }],

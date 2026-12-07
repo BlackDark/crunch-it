@@ -132,7 +132,12 @@ export const event = pgTable(
     attempts: integer("attempts").notNull().default(0),
     notBefore: timestamp("not_before", { withTimezone: true }),
   },
-  (table) => [unique().on(table.projectId, table.deliveryId)],
+  (table) => [
+    unique().on(table.projectId, table.deliveryId),
+    index("event_unprocessed_note")
+      .on(table.changeRequestId, table.id)
+      .where(sql`kind = 'note' and processed_at is null`),
+  ],
 );
 
 export const runKind = pgEnum("run_kind", [
@@ -201,6 +206,27 @@ export const run = pgTable(
       .where(sql`state in ('running', 'publishing')`),
     index("run_due").on(table.state, table.notBefore),
   ],
+);
+
+export const triggerKind = pgEnum("trigger_kind", ["question", "thread_reply"]);
+
+export const runTrigger = pgTable(
+  "run_trigger",
+  {
+    id: id(),
+    runId: bigint("run_id", { mode: "number" })
+      .notNull()
+      .references(() => run.id),
+    eventId: bigint("event_id", { mode: "number" })
+      .notNull()
+      .unique()
+      .references(() => event.id),
+    discussionId: text("discussion_id").notNull(),
+    noteId: bigint("note_id", { mode: "number" }).notNull(),
+    kind: triggerKind("kind").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("run_trigger_run").on(table.runId)],
 );
 
 export const findingState = pgEnum("finding_state", [
