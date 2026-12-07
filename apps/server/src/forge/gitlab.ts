@@ -11,13 +11,82 @@ export type GitlabResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string; status: number };
 
+export type DiffRefs = {
+  base_sha: string;
+  start_sha: string;
+  head_sha: string;
+};
+
+export type GitlabMergeRequest = {
+  iid: number;
+  title: string;
+  description: string | null;
+  state: string;
+  draft: boolean;
+  labels: string[];
+  sha: string;
+  source_branch: string;
+  target_branch: string;
+  diff_refs: DiffRefs | null;
+};
+
+export type GitlabDiff = {
+  old_path: string;
+  new_path: string;
+  diff: string;
+  new_file: boolean;
+  deleted_file: boolean;
+};
+
+export type Position = {
+  position_type: "text";
+  base_sha: string;
+  start_sha: string;
+  head_sha: string;
+  old_path: string;
+  new_path: string;
+  old_line?: number;
+  new_line?: number;
+};
+
+export type GitlabNote = {
+  id: number;
+  body: string;
+  author: { id: number; username: string };
+  system: boolean;
+  resolvable: boolean;
+  resolved?: boolean;
+  position?: Position | null;
+};
+
+export type GitlabDiscussion = {
+  id: string;
+  individual_note: boolean;
+  notes: GitlabNote[];
+};
+
+export type GitlabDraftNote = { id: number; author_id: number };
+
+export type ReviewerState = "requested_changes" | "reviewed";
+
+export type GitlabClientOptions = {
+  /** Aborts every request, for example once the lease margin is lost. */
+  signal?: AbortSignal;
+  fetch?: typeof fetch;
+};
+
 const hookEvents = {
   merge_requests_events: true,
   note_events: true,
   push_events: false,
 };
 
-export function gitlabClient(baseUrl: string, token: string) {
+export function gitlabClient(
+  baseUrl: string,
+  token: string,
+  options: GitlabClientOptions = {},
+) {
+  const send = options.fetch ?? fetch;
   const api = new URL(
     "api/v4/",
     baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
@@ -30,8 +99,9 @@ export function gitlabClient(baseUrl: string, token: string) {
   ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
     let response: Response;
     try {
-      response = await fetch(new URL(path, api), {
+      response = await send(new URL(path, api), {
         method,
+        signal: options.signal,
         headers: {
           "PRIVATE-TOKEN": token,
           ...(body ? { "content-type": "application/json" } : {}),
@@ -87,6 +157,8 @@ export function gitlabClient(baseUrl: string, token: string) {
   }
 
   const id = encodeURIComponent;
+  const mr = (projectId: number, iid: number) =>
+    `projects/${projectId}/merge_requests/${iid}`;
 
   return {
     metadata: () => single<Record<string, unknown>>("GET", "metadata"),
@@ -118,6 +190,73 @@ export function gitlabClient(baseUrl: string, token: string) {
       }),
     deleteHook: (projectId: number, hookId: number) =>
       single<undefined>("DELETE", `projects/${projectId}/hooks/${hookId}`),
+
+    branch: (projectId: number, name: string) =>
+      single<{ name: string; protected: boolean; default: boolean }>(
+        "GET",
+        `projects/${projectId}/repository/branches/${id(name)}`,
+      ),
+    mergeRequest: (projectId: number, iid: number) =>
+      single<GitlabMergeRequest>("GET", mr(projectId, iid)),
+    compare: (projectId: number, from: string, to: string) =>
+      single<{ diffs: GitlabDiff[] }>(
+        "GET",
+        `projects/${projectId}/repository/compare?from=${id(from)}&to=${id(to)}&straight=true`,
+      ),
+    discussions: (projectId: number, iid: number) =>
+      all<GitlabDiscussion>(`${mr(projectId, iid)}/discussions`),
+    createDiscussion: (
+      projectId: number,
+      iid: number,
+      body: string,
+      position?: Position,
+    ) =>
+      single<GitlabDiscussion>("POST", `${mr(projectId, iid)}/discussions`, {
+        body,
+        position,
+      }),
+    notes: (projectId: number, iid: number) =>
+      all<GitlabNote>(`${mr(projectId, iid)}/notes?sort=asc`),
+    note: (projectId: number, iid: number, noteId: number) =>
+      single<GitlabNote>("GET", `${mr(projectId, iid)}/notes/${noteId}`),
+    createNote: (projectId: number, iid: number, body: string) =>
+      single<GitlabNote>("POST", `${mr(projectId, iid)}/notes`, { body }),
+    editNote: (projectId: number, iid: number, noteId: number, body: string) =>
+      single<GitlabNote>("PUT", `${mr(projectId, iid)}/notes/${noteId}`, {
+        body,
+      }),
+    draftNotes: (projectId: number, iid: number) =>
+      all<GitlabDraftNote>(`${mr(projectId, iid)}/draft_notes`),
+    createDraftNote: (
+      projectId: number,
+      iid: number,
+      note: string,
+      position?: Position,
+    ) =>
+      single<GitlabDraftNote>("POST", `${mr(projectId, iid)}/draft_notes`, {
+        note,
+        position,
+      }),
+    deleteDraftNote: (projectId: number, iid: number, draftId: number) =>
+      single<undefined>(
+        "DELETE",
+        `${mr(projectId, iid)}/draft_notes/${draftId}`,
+      ),
+    bulkPublish: (
+      projectId: number,
+      iid: number,
+      reviewerState: ReviewerState | undefined,
+    ) =>
+      single<undefined>(
+        "POST",
+        `${mr(projectId, iid)}/draft_notes/bulk_publish`,
+        reviewerState ? { reviewer_state: reviewerState } : {},
+      ),
+    reviewers: (projectId: number, iid: number) =>
+      single<{ user: { id: number }; state: string }[]>(
+        "GET",
+        `${mr(projectId, iid)}/reviewers`,
+      ),
   };
 }
 
