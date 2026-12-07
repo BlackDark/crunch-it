@@ -59,7 +59,7 @@ JSON lines over the control socket, with a versioned schema in `packages/core`.
 
 ## Roles
 
-One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, publishing), `runner` (the supervisor, no database), `builder` (Pi Profile builds, the only role with egress to npm and GitHub), or `all` for development, where the runner is a plain child process. Migrations run through an explicit `crunch-it migrate` command under a Postgres advisory lock (as a Kubernetes init Job or a deploy step), and automatically only in `all`, so rolling replicas never race on DDL.
+One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, publishing), `runner` (the supervisor, no database), `builder` (Pi Profile builds, the only role with egress to npm and GitHub), or `all` for development, where the runner is a plain child process. Which settings each role needs: `api` the database and the webhook secrets; `worker` the database, the Forge credentials and the webhook master secret (it owns onboarding and webhook reconciliation), and no model keys; `runner` only model and extension keys, with no database, Forge or webhook secrets; `builder` only the database; `all` everything. Migrations run through an explicit `crunch-it migrate` command under a Postgres advisory lock (as a Kubernetes init Job or a deploy step), and automatically only in `all`, so rolling replicas never race on DDL.
 
 ## Resource efficiency rules
 
