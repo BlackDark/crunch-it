@@ -13,3 +13,4 @@ Topics deferred on purpose. Each says why it waits.
 - **HTTP admin API for the Pi Profile**: the first version is a CLI. An API needs its own port and credential.
 - **Kubernetes Job per Run, or micro-VM**: if the runner container is not enough isolation (`docs/deployment-options.md`).
 - **Helm chart and Kubernetes manifests**: the first release ships the image and its roles; manifests, NetworkPolicy and Pod Security settings follow once the runner container layout is proven.
+- **Submodule and LFS content in the export**: never exported now, because `.gitmodules` URLs and filters from a merge request are untrusted. Reviewing them would need an explicit allow-list and the worker doing the fetch.
