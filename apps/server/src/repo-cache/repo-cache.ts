@@ -120,7 +120,7 @@ function contextDestination(entry: TreeEntry) {
   return undefined;
 }
 
-async function makeRunDirectory(runDir: string) {
+export async function makeRunDirectory(runDir: string) {
   await mkdir(runDir, { recursive: true });
   const dir = join(runDir, randomUUID());
   await mkdir(dir, { mode: directoryMode });

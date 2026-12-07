@@ -32,5 +32,5 @@ pnpm vitest run --config vitest.gitlab.config.ts
 """
 
 [tasks."test:isolation"]
-description = "Runner isolation tests in containers (docs/testing.md)"
-run = "echo 'test:isolation: no tests yet'"
+description = "Runner container isolation tests (docs/testing.md)"
+run = "pnpm vitest run --config vitest.isolation.config.ts"

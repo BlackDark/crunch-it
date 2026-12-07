@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { RunSnapshot } from "@crunch-it/core";
 import { writeSnapshot } from "../engine/snapshot.ts";
+import { makeRunDirectory } from "../repo-cache/repo-cache.ts";
 
 export function writeFile(path: string, content: string) {
   mkdirSync(dirname(path), { recursive: true });
@@ -60,12 +61,7 @@ export const sampleSnapshot: RunSnapshot = {
   config: { language: "English", suggestionMaxLines: 3 },
 };
 
-/** A Run directory laid out the way the repo cache prepares one, without git. */
-export function makeRunDir(
-  snapshot: RunSnapshot = sampleSnapshot,
-  root = tmpdir(),
-) {
-  const dir = realpathSync(mkdtempSync(join(root, "engine-run-")));
+function populateRunDir(dir: string, snapshot: RunSnapshot) {
   const paths = {
     dir,
     repo: join(dir, "repo"),
@@ -82,4 +78,23 @@ export function makeRunDir(
   writeFile(join(paths.context, "AGENTS.md"), "Context Ref AGENTS.md");
   writeSnapshot(paths.snapshot, snapshot);
   return paths;
+}
+
+/** A Run directory laid out the way the repo cache prepares one, without git. */
+export function makeRunDir(
+  snapshot: RunSnapshot = sampleSnapshot,
+  root = tmpdir(),
+) {
+  return populateRunDir(
+    realpathSync(mkdtempSync(join(root, "engine-run-"))),
+    snapshot,
+  );
+}
+
+/** Like `makeRunDir`, with the repo cache's modes for a runner in the shared group. */
+export async function makeSharedRunDir(
+  root: string,
+  snapshot: RunSnapshot = sampleSnapshot,
+) {
+  return populateRunDir(await makeRunDirectory(root), snapshot);
 }

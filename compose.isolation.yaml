@@ -1,0 +1,78 @@
+# A worker pod for `mise run test:isolation` (docs/testing.md): the runner
+# sidecar, a worker container that only relays to the control socket, and
+# Postgres. The test harness sets RUNS (a host directory) and FS_GROUP.
+name: crunch-it-isolation
+
+x-pod-container: &pod-container
+  image: crunch-it:isolation
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  group_add: ["${FS_GROUP:?}"]
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: crunch
+      POSTGRES_PASSWORD: crunch
+      POSTGRES_DB: crunch
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "crunch", "-d", "crunch"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  runner:
+    <<: *pod-container
+    command: ["runner"]
+    user: "1000:1000"
+    environment:
+      CRUNCH_IT_RUNNER_SOCKET: /ipc/runner.sock
+      CRUNCH_IT_RUN_DIR: ${RUNS:?}
+      CRUNCH_IT_RUNNER_WATCHDOG_SECONDS: "20"
+      CRUNCH_IT_SCENARIO_KEY: scenario
+      OTHER_MODEL_KEY: sk-other-model
+      EXTENSION_SECRET: extension-secret
+    volumes:
+      - ${RUNS:?}:${RUNS:?}
+      - ipc:/ipc
+      - ./apps/server/src/test-support/pi-profile:/profile/base:ro
+      - ./apps/server/src/test-support/probe-profile:/profile/probe:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8082/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    <<: *pod-container
+    entrypoint: ["node", "-e", "setInterval(() => {}, 1 << 30)"]
+    user: "1001:1001"
+    environment:
+      DATABASE_URL: postgres://crunch:crunch@postgres:5432/crunch
+      GITLAB_BOT_TOKEN: glpat-worker-only
+    volumes:
+      - ipc:/ipc
+      - repos:/repos
+      - ./apps/server/src/test-support/isolation/service-account-token:/var/run/secrets/kubernetes.io/serviceaccount/token:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  ipc:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "mode=2770,gid=${FS_GROUP:?}"
+  repos:

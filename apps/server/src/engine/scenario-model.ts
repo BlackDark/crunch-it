@@ -117,7 +117,16 @@ export type ScenarioRequest = {
  * An OpenAI-compatible chat completions endpoint that replays a scenario, so a
  * Run is deterministic and free. Host-only: Runs against it are simulated.
  */
-export async function startScenarioModel(scenario: Scenario) {
+/** `listen` and `advertise` let a runner container reach a model on the host. */
+export type ScenarioModelAddress = { listen: string; advertise: string };
+
+export async function startScenarioModel(
+  scenario: Scenario,
+  address: ScenarioModelAddress = {
+    listen: "127.0.0.1",
+    advertise: "127.0.0.1",
+  },
+) {
   const queue = [...scenarioSchema.parse(scenario).replies];
   const requests: ScenarioRequest[] = [];
   const server = http.createServer(async (req, res) => {
@@ -160,9 +169,9 @@ export async function startScenarioModel(scenario: Scenario) {
     res.end("data: [DONE]\n\n");
   });
   await new Promise<void>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve()),
+    server.listen(0, address.listen, () => resolve()),
   );
-  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  const baseUrl = `http://${address.advertise}:${(server.address() as AddressInfo).port}/v1`;
   const model = (role: ModelRole): EngineModel => ({
     baseUrl,
     model: `scenario-${role}`,
