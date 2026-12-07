@@ -3,6 +3,7 @@ import { connect } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { loadHostConfig } from "./host-config.ts";
 import { runWebhookCommand } from "./onboarding/webhook-command.ts";
+import { runProfileCommand } from "./profile/profile-command.ts";
 import { startRole, stopOnSignals } from "./roles.ts";
 
 function fail(error: string): never {
@@ -26,13 +27,12 @@ if (
   if (!migrated.ok) fail(migrated.error);
 }
 
-if (config.command === "webhook") {
+if (config.command === "webhook" || config.command === "profile") {
   const sql = await connect(config.databaseUrl ?? "", 1);
   if (!sql.ok) fail(sql.error);
-  const result = await runWebhookCommand(
-    { sql: sql.value, config, env: process.env },
-    args,
-  );
+  const run =
+    config.command === "webhook" ? runWebhookCommand : runProfileCommand;
+  const result = await run({ sql: sql.value, config, env: process.env }, args);
   await sql.value.end();
   if (!result.ok) fail(result.error);
   if (result.value) console.log(result.value);

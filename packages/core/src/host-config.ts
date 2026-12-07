@@ -6,7 +6,7 @@ import { profileSpecSchema } from "./profile-spec.ts";
 import { engineModelSchema, priceSchema } from "./run-protocol.ts";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
-export const commands = [...roles, "migrate", "webhook"] as const;
+export const commands = [...roles, "migrate", "webhook", "profile"] as const;
 export type Role = (typeof roles)[number];
 export type Command = (typeof commands)[number];
 
