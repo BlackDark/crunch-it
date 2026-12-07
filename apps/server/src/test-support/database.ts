@@ -11,7 +11,7 @@ function adminUrl() {
 }
 
 export async function createTestDatabase() {
-  const name = `test_${randomBytes(6).toString("hex")}`;
+  const name = `test_${Date.now()}_${randomBytes(6).toString("hex")}`;
   const admin = postgres(adminUrl(), { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database ${name}`);
   await admin.end();
