@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { hostConfigSchema } from "./index.ts";
+
+const databaseUrl = "postgres://crunch:crunch@localhost:5432/crunch";
+
+function issuesFor(input: unknown) {
+  const result = hostConfigSchema.safeParse(input);
+  return result.success
+    ? []
+    : result.error.issues.map((issue) => issue.path.join("."));
+}
+
+describe("host config per role", () => {
+  it.each(["api", "worker", "builder", "all", "migrate"])(
+    "%s requires databaseUrl",
+    (command) => {
+      expect(issuesFor({ command })).toEqual(["databaseUrl"]);
+      expect(issuesFor({ command, databaseUrl })).toEqual([]);
+    },
+  );
+
+  it("runner starts without databaseUrl", () => {
+    expect(issuesFor({ command: "runner" })).toEqual([]);
+  });
+
+  it("runner rejects databaseUrl in production mode, the default", () => {
+    expect(issuesFor({ command: "runner", databaseUrl })).toEqual([
+      "databaseUrl",
+    ]);
+    expect(
+      issuesFor({ command: "runner", databaseUrl, mode: "production" }),
+    ).toEqual(["databaseUrl"]);
+  });
+
+  it("runner accepts databaseUrl in development mode", () => {
+    expect(
+      issuesFor({ command: "runner", databaseUrl, mode: "development" }),
+    ).toEqual([]);
+  });
+
+  it("rejects unknown keys", () => {
+    expect(issuesFor({ command: "runner", databseUrl: databaseUrl })).toEqual([
+      "",
+    ]);
+  });
+});

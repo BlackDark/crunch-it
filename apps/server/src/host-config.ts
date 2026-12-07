@@ -1,0 +1,63 @@
+import { readFile } from "node:fs/promises";
+import { type HostConfig, hostConfigSchema } from "@crunch-it/core";
+import { parse } from "yaml";
+import type { z } from "zod";
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+const keysByEnvName = {
+  DATABASE_URL: "databaseUrl",
+  CRUNCH_IT_MODE: "mode",
+  CRUNCH_IT_PORT: "port",
+} as const;
+
+function fromEnv(env: NodeJS.ProcessEnv) {
+  return Object.fromEntries(
+    Object.entries(keysByEnvName)
+      .filter(([name]) => env[name] !== undefined)
+      .map(([name, key]) => [key, env[name]]),
+  );
+}
+
+async function readConfigFile(path: string): Promise<Result<object>> {
+  try {
+    const content: unknown = parse(await readFile(path, "utf8"));
+    if (content === null || content === undefined)
+      return { ok: true, value: {} };
+    if (typeof content !== "object" || Array.isArray(content)) {
+      return { ok: false, error: `host config ${path} must be a YAML mapping` };
+    }
+    return { ok: true, value: content };
+  } catch (error) {
+    return {
+      ok: false,
+      error: `cannot read host config ${path}: ${(error as Error).message}`,
+    };
+  }
+}
+
+function describeIssues(error: z.ZodError) {
+  const lines = error.issues.map(
+    (issue) => `  ${issue.path.join(".") || "(root)"}: ${issue.message}`,
+  );
+  return ["invalid host config:", ...lines].join("\n");
+}
+
+export async function loadHostConfig(
+  command: string,
+  env: NodeJS.ProcessEnv,
+): Promise<Result<HostConfig>> {
+  const path = env.CRUNCH_IT_CONFIG;
+  const file = path
+    ? await readConfigFile(path)
+    : { ok: true as const, value: {} };
+  if (!file.ok) return file;
+  const parsed = hostConfigSchema.safeParse({
+    ...file.value,
+    ...fromEnv(env),
+    command,
+  });
+  return parsed.success
+    ? { ok: true, value: parsed.data }
+    : { ok: false, error: describeIssues(parsed.error) };
+}

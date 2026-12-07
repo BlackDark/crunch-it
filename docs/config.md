@@ -5,12 +5,24 @@ Schema lives in `packages/core` as Zod, with a generated JSON Schema for editor 
 ## Layers, lowest to highest
 
 1. Built-in defaults.
-2. Host config (file and environment), with the host schema and loader in the first slice. Secrets come from environment or Kubernetes Secrets.
+2. Host config (file and environment, see Host config below). Secrets come from environment or Kubernetes Secrets.
 3. Group settings Project: a Project named `crunch-it-settings` in the Forge group an allow-list entry names, with `.crunch-it.yml` read from its default branch through the repository files API. A project in a subgroup looks in its own group, then each parent group up to the allow-list entry, and the nearest one wins. Reading it may need a separate credential (see Onboarding).
 4. Project file, read from the config ref (ADR 0003): the target branch when it is protected or the default branch, otherwise the default branch. Never the merge request head.
 5. Per-command overrides: only `@<bot> review` and `@<bot> full review` accept them, as `key=value` pairs after the command, limited to keys the host marks overridable (for example `minSeverity`).
 
 Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode. Lower layers may only tighten these, never loosen them. `context.ref` is host-permitted and applies only to `AGENTS.md` and skills.
+
+## Host config
+
+`hostConfigSchema` in `packages/core` validates it, and `apps/server/src/host-config.ts` loads it. The YAML file named by `CRUNCH_IT_CONFIG` is read first, then environment variables override its keys. An invalid value stops the process at start with a message naming the key.
+
+| Key | Environment | Values |
+| --- | --- | --- |
+| `mode` | `CRUNCH_IT_MODE` | `production` (default) or `development` |
+| `databaseUrl` | `DATABASE_URL` | `postgres://` or `postgresql://` URL |
+| `port` | `CRUNCH_IT_PORT` | Listen port; defaults per role (`docs/deployment-options.md`) |
+
+Unknown keys are rejected. `databaseUrl` is required for `api`, `worker`, `builder`, `all` and `crunch-it migrate`. The `runner` rejects it in production mode.
 
 ## Onboarding
 
