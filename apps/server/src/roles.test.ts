@@ -7,6 +7,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
@@ -38,6 +39,25 @@ function listeningPort(child: ChildProcess): Promise<number> {
   });
 }
 
+function exchange(socketPath: string, message: string): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    let received = "";
+    const socket = connect(socketPath, () => socket.write(message));
+    socket.on("data", (chunk) => {
+      received += chunk;
+    });
+    socket.on("error", reject);
+    socket.on("close", () =>
+      resolve(
+        received
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line)),
+      ),
+    );
+  });
+}
+
 async function startRole(role: string, env: Record<string, string>) {
   const child = startCli([role], { CRUNCH_IT_PORT: "0", ...env });
   running.push(child);
@@ -48,10 +68,16 @@ async function startRole(role: string, env: Record<string, string>) {
 
 describe("role health endpoint", () => {
   it("runner starts without any database setting", async () => {
-    expect(await startRole("runner", {})).toEqual({
+    const root = await mkdtemp(join(tmpdir(), "crunch-it-ipc-"));
+    expect(
+      await startRole("runner", {
+        CRUNCH_IT_RUNNER_SOCKET: join(root, "runner.sock"),
+      }),
+    ).toEqual({
       status: 200,
       body: { status: "ok", role: "runner" },
     });
+    await rm(root, { recursive: true, force: true });
   });
 
   it.each(["api", "worker", "builder"])(
@@ -154,6 +180,26 @@ describe("api role webhook ingress", () => {
       { deliveryId: "msg_1" },
     ]);
     await sql.end();
+  });
+});
+
+describe("runner control socket", () => {
+  it("answers a start message it cannot accept with an error end event", async () => {
+    const root = await mkdtemp(join(tmpdir(), "crunch-it-ipc-"));
+    const socketPath = join(root, "runner.sock");
+    await startRole("runner", { CRUNCH_IT_RUNNER_SOCKET: socketPath });
+
+    const replies = await exchange(socketPath, '{"type":"start"}\n');
+
+    expect(replies).toEqual([
+      {
+        version: 1,
+        type: "end",
+        stopReason: "error",
+        message: expect.stringContaining("invalid start message"),
+      },
+    ]);
+    await rm(root, { recursive: true, force: true });
   });
 });
 

@@ -12,7 +12,12 @@ import type {
   RunExecution,
   RunOutcome,
 } from "../scheduling/worker.ts";
-import { type RunReport, runEngine } from "./client.ts";
+import {
+  childProcess,
+  type RunReport,
+  runEngine,
+  runnerSocket,
+} from "./client.ts";
 
 export type PreparedRun = {
   runDir: string;
@@ -32,7 +37,10 @@ export type EngineExecutionDeps = {
   /** Opens the Run directory and writes its snapshot. */
   prepare(run: ClaimedRun, signal: AbortSignal): Promise<Result<PreparedRun>>;
   models: EngineStart["models"];
+  /** Values for the child-process engine of development mode. */
   env: Record<string, string | undefined>;
+  /** The runner's control socket; without it the engine runs as a child process. */
+  runnerSocket?: string;
   caps: EngineStart["caps"];
   profile: EngineStart["profile"];
   simulated: boolean;
@@ -46,20 +54,24 @@ const outcomes: Record<StopReason, RunEndState> = {
 };
 
 /**
- * Executes claimed Runs with the engine as a plain child process. Development
- * only: production needs the runner container (#17), which isolates the
- * engine from the worker's credentials.
+ * Executes claimed Runs through the runner's control socket, or with the
+ * engine as a plain child process in development mode, which lacks the
+ * isolation of the runner container (ADR 0002).
  */
 export function engineExecution(
   deps: EngineExecutionDeps,
 ): Result<RunExecution> {
-  if (deps.mode === "production") {
+  if (deps.runnerSocket === undefined && deps.mode === "production") {
     return {
       ok: false,
       error:
-        "the engine runs as a plain child process only in development mode",
+        "the engine runs as a plain child process only in development mode; set runnerSocket",
     };
   }
+  const connect =
+    deps.runnerSocket === undefined
+      ? childProcess(deps.env)
+      : runnerSocket(deps.runnerSocket);
   return {
     ok: true,
     value: async (run, lease, control) => {
@@ -79,7 +91,7 @@ export function engineExecution(
             discussionIds: prepared.value.discussionIds,
             simulated: deps.simulated,
           },
-          env: deps.env,
+          connect,
           signal: control.signal,
         });
         if (!result.ok) return { state: "failed", error: result.error };

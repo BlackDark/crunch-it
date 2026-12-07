@@ -21,6 +21,8 @@ const keysByEnvName = {
   CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES: "repoCacheSweepMinutes",
   CRUNCH_IT_RUN_DIR: "runDir",
   CRUNCH_IT_SCENARIO_FILE: "scenarioFile",
+  CRUNCH_IT_RUNNER_SOCKET: "runnerSocket",
+  CRUNCH_IT_RUNNER_WATCHDOG_SECONDS: "runnerWatchdogSeconds",
 } as const;
 
 function fromEnv(env: NodeJS.ProcessEnv) {

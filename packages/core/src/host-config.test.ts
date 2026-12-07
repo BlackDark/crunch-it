@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hostConfigSchema } from "./index.ts";
 
 const databaseUrl = "postgres://crunch:crunch@localhost:5432/crunch";
+const runner = { command: "runner", runnerSocket: "/ipc/runner.sock" };
 
 function issuesFor(input: unknown) {
   const result = hostConfigSchema.safeParse(input);
@@ -20,28 +21,31 @@ describe("host config per role", () => {
   );
 
   it("runner starts without databaseUrl", () => {
-    expect(issuesFor({ command: "runner" })).toEqual([]);
+    expect(issuesFor({ ...runner })).toEqual([]);
+  });
+
+  it("runner requires its control socket path", () => {
+    expect(issuesFor({ command: "runner" })).toEqual(["runnerSocket"]);
+    expect(issuesFor({ ...runner, runnerSocket: "runner.sock" })).toEqual([
+      "runnerSocket",
+    ]);
   });
 
   it("runner rejects databaseUrl in production mode, the default", () => {
-    expect(issuesFor({ command: "runner", databaseUrl })).toEqual([
+    expect(issuesFor({ ...runner, databaseUrl })).toEqual(["databaseUrl"]);
+    expect(issuesFor({ ...runner, databaseUrl, mode: "production" })).toEqual([
       "databaseUrl",
     ]);
-    expect(
-      issuesFor({ command: "runner", databaseUrl, mode: "production" }),
-    ).toEqual(["databaseUrl"]);
   });
 
   it("runner accepts databaseUrl in development mode", () => {
-    expect(
-      issuesFor({ command: "runner", databaseUrl, mode: "development" }),
-    ).toEqual([]);
+    expect(issuesFor({ ...runner, databaseUrl, mode: "development" })).toEqual(
+      [],
+    );
   });
 
   it("rejects unknown keys", () => {
-    expect(issuesFor({ command: "runner", databseUrl: databaseUrl })).toEqual([
-      "",
-    ]);
+    expect(issuesFor({ ...runner, databseUrl: databaseUrl })).toEqual([""]);
   });
 });
 
@@ -147,8 +151,6 @@ describe("host config allow-list", () => {
 });
 
 describe("host config repo cache", () => {
-  const runner = { command: "runner" };
-
   it("defaults to a 7 day and 20 GB limit with separate directories", () => {
     const config = hostConfigSchema.parse(runner);
     expect(config).toMatchObject({

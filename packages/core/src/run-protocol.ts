@@ -52,6 +52,13 @@ export const engineStartSchema = z.strictObject({
 });
 export type EngineStart = z.input<typeof engineStartSchema>;
 
+/** Worker to runner after `start`: kill the Run's engine now. */
+export const engineCancelSchema = z.strictObject({
+  version: z.literal(runProtocolVersion),
+  type: z.literal("cancel"),
+});
+export type EngineCancel = z.infer<typeof engineCancelSchema>;
+
 export const severities = ["critical", "high", "medium", "low", "nit"] as const;
 export const sides = ["old", "new"] as const;
 

@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { Readable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import {
+  type EngineCancel,
   type EngineEvent,
   type EngineStart,
   engineEventSchema,
@@ -32,17 +34,30 @@ export type RunReport = {
   usage: Usage[];
 };
 
+/** A live engine for one Run: its event lines, and a way to stop it. */
+export type EngineConnection = {
+  events: Readable;
+  kill(): void;
+  /** Settles once the engine is gone, with what is known about why. */
+  closed: Promise<string>;
+};
+
+export type Connect = (start: EngineStart) => Result<EngineConnection>;
+
 export type EngineRun = {
   start: EngineStart;
-  /** Values of the variables the Run's models name; nothing else reaches the child. */
-  env: Record<string, string | undefined>;
+  connect: Connect;
   signal?: AbortSignal;
   /** Called for every event as it arrives, before the Run ends. */
   onEvent?: (event: EngineEvent) => void;
 };
 
-function childEnv(run: EngineRun): Result<Record<string, string>> {
-  const dir = run.start.runDir;
+/** The child's whole environment; `source` only supplies the values. */
+function childEnv(
+  start: EngineStart,
+  source: Record<string, string | undefined>,
+): Result<Record<string, string>> {
+  const dir = start.runDir;
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: join(dir, "tmp"),
@@ -50,8 +65,8 @@ function childEnv(run: EngineRun): Result<Record<string, string>> {
     PI_CODING_AGENT_DIR: join(dir, "agent"),
     PI_OFFLINE: "1",
   };
-  for (const model of Object.values(run.start.models)) {
-    const value = run.env[model.apiKeyEnv];
+  for (const model of Object.values(start.models)) {
+    const value = source[model.apiKeyEnv];
     if (value === undefined)
       return { ok: false, error: `${model.apiKeyEnv} is not set` };
     env[model.apiKeyEnv] = value;
@@ -68,13 +83,96 @@ function tail(stream: Readable) {
 }
 
 /**
- * Runs the engine as a plain child process (development only; #17 moves it
- * into the runner container) and collects its events into a report. An abort
- * kills the child; the usage it streamed until then stays in the report.
+ * Starts the engine as a child process with only the environment `childEnv`
+ * builds from `source`. Used directly in development and by the runner's
+ * supervisor.
+ */
+export function spawnEngine(
+  start: EngineStart,
+  source: Record<string, string | undefined>,
+): Result<EngineConnection> {
+  const env = childEnv(start, source);
+  if (!env.ok) return env;
+  const child = spawn(process.execPath, [enginePath], {
+    cwd: join(start.runDir, "tmp"),
+    env: env.value,
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
+  });
+  const stderr = tail(child.stderr);
+  tail(child.stdout);
+  const exited = new Promise<string>((resolve) =>
+    child.on("close", (code, signal) =>
+      resolve(`engine exited with ${code ?? signal}: ${stderr()}`),
+    ),
+  );
+  const failed = new Promise<string>((resolve) =>
+    child.on("error", (error) => resolve(error.message)),
+  );
+  child.stdin.on("error", () => {});
+  child.stdin.end(`${JSON.stringify(start)}\n`);
+  return {
+    ok: true,
+    value: {
+      events: child.stdio[eventFd] as Readable,
+      kill() {
+        if (child.exitCode === null && child.signalCode === null)
+          child.kill("SIGKILL");
+      },
+      closed: Promise.race([exited, failed]),
+    },
+  };
+}
+
+export const childProcess =
+  (source: Record<string, string | undefined>): Connect =>
+  (start) =>
+    spawnEngine(start, source);
+
+/** Speaks the worker side of the protocol to the supervisor. */
+export function streamConnection(
+  streams: { input: Readable; output: Writable },
+  start: EngineStart,
+): EngineConnection {
+  const { input, output } = streams;
+  let error = "";
+  const remember = (e: Error) => {
+    error ||= e.message;
+  };
+  input.on("error", remember);
+  output.on("error", remember);
+  const closed = new Promise<string>((resolve) =>
+    input.on("close", () =>
+      resolve(error || "the runner closed the connection"),
+    ),
+  );
+  output.write(`${JSON.stringify(start)}\n`);
+  return {
+    events: input,
+    kill() {
+      if (output.destroyed || output.writableEnded) return;
+      const cancel: EngineCancel = { version: 1, type: "cancel" };
+      output.end(`${JSON.stringify(cancel)}\n`);
+    },
+    closed,
+  };
+}
+
+export const runnerSocket =
+  (socketPath: string): Connect =>
+  (start) => {
+    const socket = createConnection(socketPath);
+    return {
+      ok: true,
+      value: streamConnection({ input: socket, output: socket }, start),
+    };
+  };
+
+/**
+ * Runs the engine through `run.connect` and collects its events into a
+ * report. An abort kills the engine; the usage it streamed until then stays in
+ * the report.
  */
 export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
-  const env = childEnv(run);
-  if (!env.ok) return env;
   if (run.signal?.aborted) return { ok: false, error: "aborted before start" };
 
   const report: RunReport = {
@@ -86,20 +184,16 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
     replies: [],
     usage: [],
   };
-  const child = spawn(process.execPath, [enginePath], {
-    cwd: join(run.start.runDir, "tmp"),
-    env: env.value,
-    stdio: ["pipe", "pipe", "pipe", "pipe"],
-  });
-  const stderr = tail(child.stderr);
-  tail(child.stdout);
+  const connected = run.connect(run.start);
+  if (!connected.ok) return connected;
+  const engine = connected.value;
   let ended = false;
   let failure: string | undefined;
   const kill = (reason: StopReason, message: string) => {
     if (ended || failure !== undefined) return;
     report.stopReason = reason;
     failure = message;
-    child.kill("SIGKILL");
+    engine.kill();
   };
   const onAbort = () => kill("cancelled", "cancelled");
   run.signal?.addEventListener("abort", onAbort, { once: true });
@@ -136,14 +230,7 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
     }
   };
 
-  const events = createInterface({ input: child.stdio[eventFd] as Readable });
-  const exited = new Promise<number | null>((resolve) =>
-    child.on("close", (code) => resolve(code)),
-  );
-  const spawnError = new Promise<string>((resolve) =>
-    child.on("error", (error) => resolve(error.message)),
-  );
-  child.stdin.end(`${JSON.stringify(run.start)}\n`);
+  const events = createInterface({ input: engine.events });
 
   try {
     for await (const line of events) {
@@ -163,14 +250,13 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
       }
       apply(parsed.data);
     }
-    const code = await Promise.race([exited, spawnError]);
+    const closed = await engine.closed;
     if (failure !== undefined) report.message = failure;
     else if (!ended)
-      report.message = `engine exited with ${code} before it ended the Run: ${stderr()}`;
+      report.message = `the engine stopped before it ended the Run: ${closed}`;
     return { ok: true, value: report };
   } finally {
     run.signal?.removeEventListener("abort", onAbort);
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill("SIGKILL");
+    engine.kill();
   }
 }

@@ -10,6 +10,7 @@ import { syncAllowList } from "./onboarding/onboarding.ts";
 import { gitlabLiveState } from "./publishing/forge-context.ts";
 import { reviewExecution } from "./publishing/review-execution.ts";
 import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
+import { startSupervisor } from "./runner/supervisor.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
 import { type RunExecution, startWorker } from "./scheduling/worker.ts";
 
@@ -84,6 +85,7 @@ async function runExecution(
         forge: { env: process.env },
         host: config,
         mode: config.mode,
+        runnerSocket: config.runnerSocket,
         caps: engineCaps,
         profile: { packageDirs: [] },
         ...models.value,
@@ -153,6 +155,17 @@ export async function startRole(
     },
   };
   if (role === "runner") {
+    // The worker runs as another user and reaches the socket and the Run
+    // directory only through the shared group (the pod's fsGroup).
+    process.umask(0o007);
+    const supervisor = await startSupervisor({
+      socketPath: config.runnerSocket ?? "",
+      runDir: config.runDir,
+      env: process.env,
+      watchdogMs: config.runnerWatchdogSeconds * 1000,
+    });
+    if (!supervisor.ok) return supervisor;
+    stops.push(() => supervisor.value.close());
     listen(healthApp(role), port);
     return started;
   }

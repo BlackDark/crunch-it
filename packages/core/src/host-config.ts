@@ -84,6 +84,8 @@ export const hostConfigSchema = z
       })
       .partial()
       .default({}),
+    runnerSocket: absolutePath.optional(),
+    runnerWatchdogSeconds: positive.default(1800),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -98,6 +100,10 @@ export const hostConfigSchema = z
       config.mode === "production"
     ) {
       issue(["databaseUrl"], "must not be set for runner in production mode");
+    }
+
+    if (config.command === "runner" && config.runnerSocket === undefined) {
+      issue(["runnerSocket"], "required for runner");
     }
 
     if (config.scenarioFile !== undefined && config.mode !== "development") {

@@ -9,7 +9,7 @@ import {
   skill,
   writeFile,
 } from "../test-support/run-dir.ts";
-import { runEngine } from "./client.ts";
+import { childProcess, runEngine } from "./client.ts";
 import {
   type Scenario,
   type ScenarioModel,
@@ -85,7 +85,10 @@ describe("engine", () => {
       ],
     });
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -194,7 +197,10 @@ describe("engine confinement", () => {
     symlinkSync(run.tmp, join(run.repo, "link-tmp"));
     symlinkSync(run.snapshot, join(run.repo, "link-snapshot"));
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -251,7 +257,10 @@ describe("engine confinement", () => {
       skill("evil-skill", "LEAK"),
     );
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -283,7 +292,7 @@ describe("engine confinement", () => {
     rmSync(join(run.context, "AGENTS.md"));
     symlinkSync(join(run.tmp, "planted.md"), join(run.context, "AGENTS.md"));
 
-    await runEngine({ start: request, env });
+    await runEngine({ start: request, connect: childProcess(env) });
 
     expect(systemPrompt(model)).not.toContain("LEAK");
   });
@@ -302,7 +311,7 @@ describe("engine run control", () => {
 
     const running = runEngine({
       start: request,
-      env,
+      connect: childProcess(env),
       signal: controller.signal,
       onEvent: (event) => streamed.push(event.type),
     });
@@ -330,7 +339,10 @@ describe("engine run control", () => {
       { caps: { maxTurns: 2, maxTokens: 1_000_000 } },
     );
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -355,7 +367,10 @@ describe("engine run control", () => {
       },
     );
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({ ok: true });
     const lastUserText = (index: number) =>
@@ -394,7 +409,10 @@ describe("engine run control", () => {
       ],
     });
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -439,7 +457,10 @@ describe("engine run control", () => {
       ],
     });
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,
@@ -477,7 +498,10 @@ describe("engine run control", () => {
       { kind: "reply", discussionIds: ["d-1"] },
     );
 
-    const result = await runEngine({ start: request, env });
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
 
     expect(result).toMatchObject({
       ok: true,

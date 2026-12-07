@@ -61,8 +61,11 @@ export const sampleSnapshot: RunSnapshot = {
 };
 
 /** A Run directory laid out the way the repo cache prepares one, without git. */
-export function makeRunDir(snapshot: RunSnapshot = sampleSnapshot) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "engine-run-")));
+export function makeRunDir(
+  snapshot: RunSnapshot = sampleSnapshot,
+  root = tmpdir(),
+) {
+  const dir = realpathSync(mkdtempSync(join(root, "engine-run-")));
   const paths = {
     dir,
     repo: join(dir, "repo"),

@@ -13,7 +13,13 @@ import {
 } from "./index.ts";
 
 const host = (input: object) =>
-  hostLayer(hostConfigSchema.parse({ command: "runner", ...input }));
+  hostLayer(
+    hostConfigSchema.parse({
+      command: "runner",
+      runnerSocket: "/ipc/runner.sock",
+      ...input,
+    }),
+  );
 
 describe("resolveReviewConfig", () => {
   it("uses the built-in defaults without layers", () => {
@@ -137,6 +143,7 @@ describe("hostLayer", () => {
     expect(
       hostConfigSchema.safeParse({
         command: "runner",
+        runnerSocket: "/ipc/runner.sock",
         review: { minSeverity: "urgent" },
       }).success,
     ).toBe(false);
