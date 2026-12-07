@@ -30,6 +30,63 @@ export type RunScheduler = Scheduler & {
   scheduleRun(tx: postgres.TransactionSql, request: RunRequest): Promise<void>;
 };
 
+type InheritedRun = {
+  kind: RunKind;
+  explicit: boolean;
+  overrides: Overrides;
+};
+
+// A newer review Run takes over what a cancelled or superseded one was asked
+// for, so a push never downgrades an explicit full review. Runs authorised for
+// one head never pass this on and never receive it.
+async function inherit(
+  tx: postgres.TransactionSql,
+  changeRequestId: number,
+  from: InheritedRun[],
+) {
+  for (const run of from) {
+    await tx`
+      update run set
+        kind = case when ${run.kind} = 'full_review' then 'full_review' else kind end,
+        explicit = explicit or ${run.explicit},
+        overrides = ${tx.json(run.overrides)} || overrides
+      where change_request_id = ${changeRequestId} and kind_class = 'review'
+        and state = 'queued' and authorised_head_sha is null`;
+  }
+}
+
+async function supersedeRetries(
+  tx: postgres.TransactionSql,
+  request: RunRequest,
+) {
+  const incomingAuthorised = request.authorisedHeadSha ?? null;
+  const superseded = await tx<(InheritedRun & { inherits: boolean })[]>`
+    update run set state = 'superseded', finished_at = now()
+    where change_request_id = ${request.changeRequestId}
+      and kind_class = 'review' and state = 'retry_wait'
+      and (authorised_head_sha is null or ${incomingAuthorised}::text is not null)
+    returning kind, explicit, overrides,
+      authorised_head_sha is null as "inherits"`;
+  if (incomingAuthorised !== null) return;
+  await inherit(
+    tx,
+    request.changeRequestId,
+    superseded.filter((run) => run.inherits),
+  );
+}
+
+async function cancelRunningReviews(
+  tx: postgres.TransactionSql,
+  changeRequestId: number,
+) {
+  return tx<InheritedRun[]>`
+    update run set cancel_requested_at = now()
+    where change_request_id = ${changeRequestId} and kind_class = 'review'
+      and state = 'running' and cancel_requested_at is null
+      and authorised_head_sha is null
+    returning kind, explicit, overrides`;
+}
+
 export function createScheduler(
   timing: SchedulerTiming = defaultSchedulerTiming,
 ): RunScheduler {
@@ -63,28 +120,32 @@ export function createScheduler(
             then least(run.not_before, excluded.not_before)
           else least(excluded.not_before, run.max_wait_at) end
       where run.authorised_head_sha is null or excluded.authorised_head_sha is not null`;
+    if (request.kind === "review" || request.kind === "full_review")
+      await supersedeRetries(tx, request);
     await tx`select pg_notify(${runChannel}, ${String(request.changeRequestId)})`;
   }
 
   return {
     scheduleRun,
     async mergeRequestEventStored(tx, event) {
-      await scheduleRun(
-        tx,
-        event.trigger === "cleanup"
-          ? {
-              changeRequestId: event.changeRequestId,
-              kind: "cleanup",
-              window: "command",
-              explicit: false,
-            }
-          : {
-              changeRequestId: event.changeRequestId,
-              kind: "review",
-              window: "push",
-              explicit: false,
-            },
-      );
+      const { changeRequestId } = event;
+      if (event.trigger === "cleanup") {
+        await scheduleRun(tx, {
+          changeRequestId,
+          kind: "cleanup",
+          window: "command",
+          explicit: false,
+        });
+        return;
+      }
+      const cancelled = await cancelRunningReviews(tx, changeRequestId);
+      await scheduleRun(tx, {
+        changeRequestId,
+        kind: "review",
+        window: "push",
+        explicit: false,
+      });
+      await inherit(tx, changeRequestId, cancelled);
     },
   };
 }

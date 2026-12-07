@@ -60,6 +60,9 @@ export type RunOutcome =
   | { state: "publish_retry"; error: string; retryAfterMs?: number };
 
 export type RunControl = {
+  // Aborts when the lease is lost, cancellation was requested or the worker
+  // shuts down: stop the runner and return.
+  signal: AbortSignal;
   // Moves the Run to publishing and stores its plan. False once the lease is
   // lost or cancellation was requested: the Run must not publish anything.
   startPublishing(plan: unknown): Promise<boolean>;
@@ -163,8 +166,9 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
       headSha: claim.run.headSha,
       baseSha: claim.run.baseSha,
     });
-    if (next.state !== "retry_wait") await releaseLease(tx, claim.key);
-    return next;
+    const notifies = next.state === "retry_wait" && ending.state !== "shutdown";
+    if (!notifies) await releaseLease(tx, claim.key);
+    return notifies ? next : undefined;
   });
   if (settled?.state !== "retry_wait") return;
   await notify(deps, {
@@ -175,65 +179,111 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
   await release(deps.sql, claim.key);
 }
 
-function runControl(sql: Sql, claim: Claim): RunControl {
+type ActiveRun = {
+  claim: Claim;
+  stop: AbortController;
+  signal: AbortSignal;
+  shuttingDown: boolean;
+  moving: Promise<boolean> | undefined;
+};
+
+function runControl(sql: Sql, active: ActiveRun): RunControl {
+  const { claim } = active;
+  async function move(plan: unknown) {
+    const [moved] = await sql`
+      update run set state = 'publishing', plan = ${sql.json(plan as never)},
+        publish_attempts = 1
+      from change_request cr
+      where run.id = ${claim.run.id} and cr.id = run.change_request_id
+        and run.state = 'running' and run.cancel_requested_at is null
+        and cr.lease_owner = ${claim.key.owner}
+        and cr.lease_epoch = ${claim.key.epoch} and cr.lease_expires_at > now()
+      returning run.id`;
+    if (moved) claim.run.state = "publishing";
+    return moved !== undefined;
+  }
   return {
-    async startPublishing(plan) {
-      const [moved] = await sql`
-        update run set state = 'publishing', plan = ${sql.json(plan as never)},
-          publish_attempts = 1
-        from change_request cr
-        where run.id = ${claim.run.id} and cr.id = run.change_request_id
-          and run.state = 'running' and run.cancel_requested_at is null
-          and cr.lease_owner = ${claim.key.owner}
-          and cr.lease_epoch = ${claim.key.epoch} and cr.lease_expires_at > now()
-        returning run.id`;
-      if (moved) claim.run.state = "publishing";
-      return moved !== undefined;
+    signal: active.signal,
+    startPublishing(plan) {
+      if (active.shuttingDown || active.signal.aborted)
+        return Promise.resolve(false);
+      active.moving = move(plan);
+      return active.moving;
     },
   };
 }
 
-async function execute(deps: WorkerDeps, claim: Claim, lease: Lease) {
+async function execute(deps: WorkerDeps, active: ActiveRun, lease: Lease) {
   try {
-    return await deps.execute(claim.run, lease, runControl(deps.sql, claim));
+    return await deps.execute(
+      active.claim.run,
+      lease,
+      runControl(deps.sql, active),
+    );
   } catch (error) {
     return { state: "failed", error: (error as Error).message } as const;
   }
 }
 
+async function checkCancellation(sql: Sql, active: ActiveRun) {
+  if (active.claim.run.state !== "running" || active.stop.signal.aborted)
+    return;
+  try {
+    const [row] = await sql<{ cancelRequested: boolean }[]>`
+      select cancel_requested_at is not null as "cancelRequested"
+      from run where id = ${active.claim.run.id}`;
+    if (row?.cancelRequested && active.claim.run.state === "running")
+      active.stop.abort("cancelled");
+  } catch {
+    // The next poll or notification tries again.
+  }
+}
+
+async function shutDown(active: ActiveRun) {
+  active.shuttingDown = true;
+  await active.moving;
+  if (active.claim.run.state === "running") active.stop.abort("shutdown");
+}
+
 async function processClaim(
   deps: WorkerDeps,
   timing: WorkerTiming,
-  claim: Claim,
+  active: ActiveRun,
+  lease: Lease,
 ) {
-  const held = holdLease(deps.sql, claim.key, timing, claim.claimedAt);
+  const { claim } = active;
+  const lost = () => lease.signal.aborted;
+  const shutdown = () => active.stop.signal.reason === "shutdown";
+  if (claim.run.state === "publishing") {
+    const ending = await execute(deps, active, lease);
+    if (!lost()) await endRun(deps, claim, ending);
+    return;
+  }
+  const live = await deps.readLiveState(claim.changeRequest, active.signal);
+  if (lost()) return;
+  if (shutdown()) return endRun(deps, claim, { state: "shutdown" });
+  if (!live.ok) {
+    await endRun(deps, claim, { state: "failed", error: live.error });
+    return;
+  }
+  claim.run.headSha = live.value.headSha;
+  claim.run.baseSha = live.value.baseSha;
+  const skipped = skipReason(claim, live.value);
+  if (skipped) {
+    await endRun(deps, claim, { state: "skipped", stopReason: skipped });
+    return;
+  }
+  const poll = setInterval(
+    () => checkCancellation(deps.sql, active),
+    timing.pollMs,
+  );
   try {
-    if (claim.run.state === "publishing") {
-      const ending = await execute(deps, claim, held.lease);
-      if (!held.lease.signal.aborted) await endRun(deps, claim, ending);
-      return;
-    }
-    const live = await deps.readLiveState(
-      claim.changeRequest,
-      held.lease.signal,
-    );
-    if (held.lease.signal.aborted) return;
-    if (!live.ok) {
-      await endRun(deps, claim, { state: "failed", error: live.error });
-      return;
-    }
-    claim.run.headSha = live.value.headSha;
-    claim.run.baseSha = live.value.baseSha;
-    const skipped = skipReason(claim, live.value);
-    if (skipped) {
-      await endRun(deps, claim, { state: "skipped", stopReason: skipped });
-      return;
-    }
-    const ending = await execute(deps, claim, held.lease);
-    if (held.lease.signal.aborted) return;
-    await endRun(deps, claim, ending);
+    const ending = await execute(deps, active, lease);
+    if (lost()) return;
+    const released = shutdown() && claim.run.state === "running";
+    await endRun(deps, claim, released ? { state: "shutdown" } : ending);
   } finally {
-    held.stop();
+    clearInterval(poll);
   }
 }
 
@@ -241,7 +291,12 @@ export function startWorker(deps: WorkerDeps) {
   const timing = deps.timing ?? defaultWorkerTiming;
   let stopped = false;
   let wake: (() => void) | undefined;
-  const listening = deps.sql.listen(runChannel, () => wake?.());
+  let active: ActiveRun | undefined;
+  const listening = deps.sql.listen(runChannel, (changeRequestId) => {
+    if (active && String(active.claim.key.changeRequestId) === changeRequestId)
+      void checkCancellation(deps.sql, active);
+    wake?.();
+  });
 
   function idle() {
     return new Promise<void>((resolve) => {
@@ -255,6 +310,24 @@ export function startWorker(deps: WorkerDeps) {
     });
   }
 
+  async function run(claim: Claim) {
+    const held = holdLease(deps.sql, claim.key, timing, claim.claimedAt);
+    const stop = new AbortController();
+    active = {
+      claim,
+      stop,
+      signal: AbortSignal.any([held.lease.signal, stop.signal]),
+      shuttingDown: false,
+      moving: undefined,
+    };
+    try {
+      await processClaim(deps, timing, active, held.lease);
+    } finally {
+      active = undefined;
+      held.stop();
+    }
+  }
+
   const loop = (async () => {
     while (!stopped) {
       let claimed: Awaited<ReturnType<typeof claimNext>>;
@@ -262,8 +335,7 @@ export function startWorker(deps: WorkerDeps) {
         claimed = await claimNext(deps.sql, deps.owner, timing.leaseMs);
         if (claimed?.kind === "reaped")
           await settleReaped(deps, claimed.reaped);
-        if (claimed?.kind === "run")
-          await processClaim(deps, timing, claimed.claim);
+        if (claimed?.kind === "run") await run(claimed.claim);
       } catch (error) {
         console.error(`worker: ${(error as Error).message}`);
       }
@@ -272,9 +344,12 @@ export function startWorker(deps: WorkerDeps) {
   })();
 
   return {
+    // Stops claiming, lets a publishing Run finish and releases any other
+    // active Run to retry_wait without using an attempt.
     async stop() {
       stopped = true;
       wake?.();
+      if (active) await shutDown(active);
       await loop;
       await (await listening).unlisten();
     },

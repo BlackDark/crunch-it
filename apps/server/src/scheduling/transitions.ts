@@ -80,16 +80,22 @@ export type Ending =
       stopReason?: string;
       error?: string;
     }
-  | { state: "publish_retry"; error: string; retryAfterMs?: number };
+  | { state: "publish_retry"; error: string; retryAfterMs?: number }
+  | { state: "shutdown" };
 
 export function afterEnding(run: SettlingRun, ending: Ending): Transition {
   if (run.state === "publishing") {
     if (ending.state === "completed") return stay(run, "completed");
+    if (ending.state === "shutdown")
+      return { ...stay(run, "publishing"), delayMs: 0 };
     return afterPublishError(
       run,
       ending.state === "publish_retry" ? ending.retryAfterMs : 0,
     );
   }
+  if (run.cancelRequested) return stay(run, "cancelled");
+  if (ending.state === "shutdown")
+    return { ...stay(run, "retry_wait"), delayMs: 0 };
   if (ending.state === "failed" || ending.state === "publish_retry")
     return afterFailure(run);
   return stay(run, ending.state);

@@ -54,9 +54,9 @@ export function engineExecution(
   }
   return {
     ok: true,
-    value: async (run, lease) => {
+    value: async (run, _lease, control) => {
       if (run.kind === "cleanup") return { state: "completed" };
-      const prepared = await deps.prepare(run, lease.signal);
+      const prepared = await deps.prepare(run, control.signal);
       if (!prepared.ok) return { state: "failed", error: prepared.error };
       try {
         const result = await runEngine({
@@ -72,7 +72,7 @@ export function engineExecution(
             simulated: deps.simulated,
           },
           env: deps.env,
-          signal: lease.signal,
+          signal: control.signal,
         });
         if (!result.ok) return { state: "failed", error: result.error };
         await deps.onReport(run, result.value);
