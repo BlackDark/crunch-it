@@ -6,6 +6,7 @@ import {
   defaultBudgets,
   type Finding,
   noteMarker,
+  type Price,
   statusMarker,
 } from "@crunch-it/core";
 import postgres from "postgres";
@@ -230,6 +231,7 @@ export type WorkerOptions = {
   owner?: string;
   fetch?: typeof fetch;
   host?: Partial<RunConfigHost>;
+  prices?: Record<string, Price>;
   /** Replaces the scenario model's roles. */
   models?: (scenario: RoleModels) => RoleModels;
 };
@@ -260,6 +262,7 @@ export async function startRunWorker(
       fallback: model.fallback,
     },
     env: model.env,
+    prices: options.prices,
     caps: {
       review: { maxTurns: 10, maxTokens: 100_000 },
       reply: { maxTurns: 10, maxTokens: 100_000 },

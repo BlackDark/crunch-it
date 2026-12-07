@@ -1,4 +1,5 @@
 import {
+  type Budgets,
   isIgnoredPath,
   noteMarker,
   type Result,
@@ -7,13 +8,21 @@ import {
 import { type RunConfig, snapshotConfig } from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
 import { writeSnapshot } from "../engine/snapshot.ts";
-import type {
-  DiffRefs,
-  GitlabDiff,
-  GitlabDiscussion,
+import {
+  type DiffRefs,
+  diffTooLarge,
+  type GitlabDiff,
+  type GitlabDiscussion,
 } from "../forge/gitlab.ts";
 import type { RepoCache, RunWorkspace } from "../repo-cache/repo-cache.ts";
 import type { ClaimedRun } from "../scheduling/worker.ts";
+import {
+  type BudgetSkip,
+  diffCeilingNotice,
+  forgeLimitNotice,
+  isOverForgeLimit,
+  sizeCap,
+} from "./budgets.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { readMergeRequest } from "./publish-review.ts";
 import type { ReviewScope } from "./review-scope.ts";
@@ -26,10 +35,12 @@ export type RunPreparation = {
   diffs: GitlabDiff[];
   /** The files of the diff the agent was given. */
   touchedPaths: string[];
+  notices: string[];
 };
 
 export type PrepareError =
   | { kind: "superseded" }
+  | ({ kind: "skipped" } & BudgetSkip)
   | { kind: "failed"; error: string };
 
 const findingMarkerPattern = /^crunch-it:finding:(\d+)$/;
@@ -78,7 +89,40 @@ export type PrepareDeps = {
   sql: Sql;
   repoCache: Pick<RepoCache, "openRun">;
   diffRefsRetryMs: number;
+  budgets: Budgets;
 };
+
+type ReviewedDiff = {
+  oldPath: string | null;
+  newPath: string | null;
+  patch: string;
+};
+
+/**
+ * The diff the agent reads: the Review's scope without ignored files and
+ * without files GitLab gave no diff for, each of those with a notice.
+ */
+function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
+  const notices: string[] = [];
+  const diff: ReviewedDiff[] = [];
+  for (const file of diffs) {
+    if (
+      isIgnoredPath(runConfig.config, file.new_path) &&
+      isIgnoredPath(runConfig.config, file.old_path)
+    )
+      continue;
+    if (isOverForgeLimit(file)) {
+      notices.push(forgeLimitNotice(file.new_path));
+      continue;
+    }
+    diff.push({
+      oldPath: file.new_file ? null : file.old_path,
+      newPath: file.deleted_file ? null : file.new_path,
+      patch: file.diff,
+    });
+  }
+  return { diff, notices };
+}
 
 /**
  * Reads what a review Run needs from the Forge and opens its Run directory:
@@ -94,6 +138,8 @@ export async function prepareRun(
 ): Promise<Result<RunPreparation, PrepareError>> {
   const fail = (error: string) =>
     ({ ok: false, error: { kind: "failed", error } }) as const;
+  const skip = (skipped: BudgetSkip) =>
+    ({ ok: false, error: { kind: "skipped", ...skipped } }) as const;
   const mergeRequest = await readMergeRequest(context, deps.diffRefsRetryMs);
   if (!mergeRequest.ok) return fail(mergeRequest.error);
   const { headSha } = scope;
@@ -102,8 +148,25 @@ export async function prepareRun(
     context.projectId,
     refs.base_sha,
     headSha,
+    true,
+    deps.budgets.rawDiffMaxBytes,
   );
+  if (!compared.ok && compared.status === diffTooLarge)
+    return skip(diffCeilingNotice(deps.budgets));
   if (!compared.ok) return fail(compared.error);
+  const diffs = compared.value.diffs;
+  const { diff, notices } = reviewedDiff(
+    runConfig,
+    scope.kind === "incremental" ? scope.diffs : diffs,
+  );
+  const overCap =
+    run.kind !== "review"
+      ? undefined
+      : sizeCap(
+          deps.budgets,
+          diff.map((file) => file.patch),
+        );
+  if (overCap) return skip(overCap);
   const discussions = await context.forge.discussions(
     context.projectId,
     context.iid,
@@ -132,18 +195,6 @@ export async function prepareRun(
         : `${opened.error.kind}: ${opened.error.sha}`,
     );
   }
-  const diffs = compared.value.diffs;
-  const diff = (scope.kind === "incremental" ? scope.diffs : diffs)
-    .filter(
-      (diff) =>
-        !isIgnoredPath(runConfig.config, diff.new_path) ||
-        !isIgnoredPath(runConfig.config, diff.old_path),
-    )
-    .map((diff) => ({
-      oldPath: diff.new_file ? null : diff.old_path,
-      newPath: diff.deleted_file ? null : diff.new_path,
-      patch: diff.diff,
-    }));
   const touchedPaths = [
     ...new Set(
       diff.flatMap((file) =>
@@ -173,6 +224,7 @@ export async function prepareRun(
       refs,
       diffs,
       touchedPaths,
+      notices,
     },
   };
 }

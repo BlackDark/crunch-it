@@ -59,6 +59,8 @@ export type EngineExecutionDeps = {
   /** The runner's control socket; without it the engine runs as a child process. */
   runnerSocket?: string;
   caps: Record<"review" | "reply", EngineStart["caps"]>;
+  /** The worker prices usage, so it stops the engine at the cost cap. */
+  maxCostUsd?: number;
   profiles: ProfileSource;
   simulated: boolean;
 };
@@ -102,11 +104,18 @@ function modelsFor(run: ClaimedRun, models: RoleModels) {
   };
 }
 
-function usageRecorder(deps: EngineExecutionDeps, run: ClaimedRun) {
+function usageRecorder(
+  deps: EngineExecutionDeps,
+  run: ClaimedRun,
+  overCap: () => void,
+) {
   const writes: Promise<unknown>[] = [];
+  let spent = 0;
   return {
     record(usage: Usage, role: string) {
       const cost = callCost(usage, deps.prices?.[usage.model]);
+      spent += cost ?? 0;
+      if (deps.maxCostUsd !== undefined && spent > deps.maxCostUsd) overCap();
       writes.push(
         deps.sql`
           insert into model_call (run_id, role, model, input_tokens, output_tokens,
@@ -151,7 +160,8 @@ export function engineExecution(
     const prepared = await deps.prepare(run, control.signal);
     if (!prepared.ok) return { state: "failed", error: prepared.error };
     const { models, role } = modelsFor(run, deps.models);
-    const usage = usageRecorder(deps, run);
+    const costCap = new AbortController();
+    const usage = usageRecorder(deps, run, () => costCap.abort());
     try {
       const result = await runEngine({
         start: {
@@ -167,7 +177,7 @@ export function engineExecution(
           simulated: deps.simulated,
         },
         connect,
-        signal: control.signal,
+        signal: AbortSignal.any([control.signal, costCap.signal]),
         onEvent: (event) => {
           if (event.type === "usage")
             usage.record(event.usage, role ?? event.usage.role);
@@ -175,6 +185,11 @@ export function engineExecution(
       });
       await usage.settled();
       if (!result.ok) return { state: "failed", error: result.error };
+      if (costCap.signal.aborted && !control.signal.aborted)
+        Object.assign(result.value, {
+          stopReason: "budget_exceeded",
+          message: `cost cap of $${deps.maxCostUsd} exceeded`,
+        });
       const finished = await prepared.value.finish(
         result.value,
         lease,

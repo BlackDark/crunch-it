@@ -39,6 +39,9 @@ export type GitlabDiff = {
   diff: string;
   new_file: boolean;
   deleted_file: boolean;
+  /** GitLab left the diff out because the file is over its size limits. */
+  collapsed?: boolean;
+  too_large?: boolean;
 };
 
 export type Position = {
@@ -79,6 +82,26 @@ export type GitlabClientOptions = {
   fetch?: typeof fetch;
 };
 
+export const diffTooLarge = 413;
+
+async function boundedText(response: Response, maxBytes: number) {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 const hookEvents = {
   merge_requests_events: true,
   note_events: true,
@@ -101,6 +124,7 @@ export function gitlabClient(
     path: string,
     body?: object,
     raw = false,
+    maxBytes?: number,
   ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
     let response: Response;
     try {
@@ -126,6 +150,19 @@ export function gitlabClient(
         ok: false,
         status: response.status,
         error: `${method} ${path}: ${response.status} ${text.slice(0, 200)}`,
+      };
+    }
+    if (maxBytes !== undefined) {
+      const text = await boundedText(response, maxBytes);
+      if (text === undefined)
+        return {
+          ok: false,
+          status: diffTooLarge,
+          error: `${method} ${path}: the response exceeds ${maxBytes} bytes`,
+        };
+      return {
+        ok: true,
+        value: { data: JSON.parse(text) as T, nextPage: null },
       };
     }
     const data =
@@ -221,12 +258,26 @@ export function gitlabClient(
     },
     mergeRequest: (projectId: number, iid: number) =>
       single<GitlabMergeRequest>("GET", mr(projectId, iid)),
-    /** `straight: false` diffs from the merge base of `from` and `to`. */
-    compare: (projectId: number, from: string, to: string, straight = true) =>
-      single<{ diffs: GitlabDiff[] }>(
+    /**
+     * `straight: false` diffs from the merge base of `from` and `to`. A body
+     * over `maxBytes` fails with `diffTooLarge` without being held in memory.
+     */
+    compare: async (
+      projectId: number,
+      from: string,
+      to: string,
+      straight: boolean,
+      maxBytes: number,
+    ): Promise<GitlabResult<{ diffs: GitlabDiff[] }>> => {
+      const read = await request<{ diffs: GitlabDiff[] }>(
         "GET",
         `projects/${projectId}/repository/compare?from=${id(from)}&to=${id(to)}&straight=${straight}`,
-      ),
+        undefined,
+        false,
+        maxBytes,
+      );
+      return read.ok ? { ok: true, value: read.value.data } : read;
+    },
     mergeBase: (projectId: number, refs: string[]) =>
       single<{ id: string }>(
         "GET",

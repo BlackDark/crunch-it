@@ -18,6 +18,7 @@ import {
   engineExecution,
   type PreparedRun,
 } from "../engine/execution.ts";
+import { diffTooLarge, type GitlabResult } from "../forge/gitlab.ts";
 import type {
   ClaimedRun,
   Lease,
@@ -25,6 +26,7 @@ import type {
   RunExecution,
   RunOutcome,
 } from "../scheduling/worker.ts";
+import { diffCeilingNotice, spendingCap } from "./budgets.ts";
 import { fingerprintFindings } from "./fingerprint.ts";
 import {
   type ForgeAccess,
@@ -55,7 +57,7 @@ import {
 import { syncThreads } from "./thread-state.ts";
 
 export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
-  Omit<PrepareDeps, "diffRefsRetryMs"> & {
+  Omit<PrepareDeps, "diffRefsRetryMs" | "budgets"> & {
     forge: ForgeAccess;
     host: RunConfigHost;
     diffRefsRetryMs?: number;
@@ -166,7 +168,8 @@ type ActiveRun = {
   configured: Configured;
   scope: ReviewScope;
   view: RunState;
-  superseded: boolean;
+  /** Set when preparing ended the Run without the engine. */
+  stopped?: RunOutcome;
   /** The Threads a reply Run answers. */
   discussionIds: string[];
 };
@@ -185,22 +188,27 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
     if (!entry)
       return { ok: false, error: `run ${run.id} has no Forge context` };
     const prepared = await prepareRun(
-      { ...deps, diffRefsRetryMs: deps.diffRefsRetryMs ?? 1000 },
+      {
+        ...deps,
+        budgets: deps.host.budgets,
+        diffRefsRetryMs: deps.diffRefsRetryMs ?? 1000,
+      },
       entry.context,
       run,
       entry.configured.runConfig,
       entry.scope,
     );
     if (!prepared.ok) {
-      entry.superseded = prepared.error.kind === "superseded";
-      return {
-        ok: false,
-        error:
-          prepared.error.kind === "failed"
-            ? prepared.error.error
-            : "superseded",
-      };
+      const { error } = prepared;
+      if (error.kind === "failed") return { ok: false, error: error.error };
+      if (error.kind === "skipped") entry.view.notices.push(error.notice);
+      entry.stopped =
+        error.kind === "skipped"
+          ? { state: "skipped", stopReason: error.stopReason }
+          : { state: "superseded" };
+      return { ok: false, error: error.kind };
     }
+    entry.view.notices.push(...prepared.value.notices);
     return {
       ok: true,
       value: {
@@ -376,6 +384,25 @@ async function review(
   const replies = run.kind === "reply";
   const writeStatus = !replies;
   view.notices.push(...runConfig.notices);
+  const capped = await spendingCap(deps.sql, deps.host.budgets, {
+    id: run.id,
+    changeRequestId: run.changeRequestId,
+    projectRowId: context.projectRowId,
+  });
+  if (!capped.ok) return early({ state: "failed", error: capped.error });
+  if (capped.value) {
+    view.notices.push(capped.value.notice);
+    const skipped = { state: "skipped", stopReason: capped.value.stopReason };
+    const written = await updateStatus(
+      deps,
+      context,
+      run,
+      { state: skipped.state, create: true },
+      view,
+    );
+    if (!written.ok) console.error(`status comment: ${written.error}`);
+    return early({ state: "skipped", stopReason: capped.value.stopReason });
+  }
   if (!replies) {
     const downgraded = await reviewerStateNotice(
       deps.sql,
@@ -403,7 +430,7 @@ async function review(
     targetBranch: head.value.target_branch,
     baseSha: head.value.diff_refs.base_sha,
   };
-  const scope: Result<ReviewScope> = replies
+  const scope: GitlabResult<ReviewScope> = replies
     ? {
         ok: true,
         value: {
@@ -412,7 +439,21 @@ async function review(
           targetBranch: current.targetBranch,
         },
       }
-    : await reviewScope(deps.sql, context, run, current);
+    : await reviewScope(
+        deps.sql,
+        context,
+        run,
+        current,
+        deps.host.budgets.rawDiffMaxBytes,
+      );
+  if (!scope.ok && scope.status === diffTooLarge) {
+    const skipped = diffCeilingNotice(deps.host.budgets);
+    view.notices.push(skipped.notice);
+    return {
+      outcome: { state: "skipped", stopReason: skipped.stopReason },
+      writeStatus,
+    };
+  }
   if (!scope.ok) return { outcome: failed(scope.error), writeStatus };
   if ("notice" in scope.value && scope.value.notice)
     view.notices.push(scope.value.notice);
@@ -429,14 +470,13 @@ async function review(
     configured: configured.value.configured,
     scope: scope.value,
     view,
-    superseded: false,
     discussionIds: replies ? await triggeredDiscussions(deps.sql, run.id) : [],
   };
   active.set(run.id, entry);
   try {
     const ran = await engine(run, lease, control);
     return {
-      outcome: entry.superseded ? { state: "superseded" } : ran,
+      outcome: entry.stopped ?? ran,
       writeStatus,
     };
   } finally {
@@ -453,7 +493,11 @@ export function reviewExecution(
   deps: ReviewExecutionDeps,
 ): Result<RunExecution> {
   const active = new Map<number, ActiveRun>();
-  const engine = engineExecution({ ...deps, prepare: preparer(deps, active) });
+  const engine = engineExecution({
+    ...deps,
+    maxCostUsd: deps.host.budgets.maxCostUsd,
+    prepare: preparer(deps, active),
+  });
   if (!engine.ok) return engine;
   return {
     ok: true,

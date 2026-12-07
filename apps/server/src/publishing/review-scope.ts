@@ -73,6 +73,7 @@ export async function reviewScope(
   target: MergeRequestTarget,
   run: ClaimedRun,
   head: MergeRequestHead,
+  maxDiffBytes: number,
 ): Promise<GitlabResult<ReviewScope>> {
   const { forge, projectId } = target;
   const headSha = run.headSha ?? head.sha;
@@ -108,9 +109,21 @@ export async function reviewScope(
     return full(
       `The last reviewed commit \`${lastSha.slice(0, 8)}\` is no longer part of the source branch, so this is a Full Review.`,
     );
-  const current = await forge.compare(projectId, head.baseSha, headSha);
+  const current = await forge.compare(
+    projectId,
+    head.baseSha,
+    headSha,
+    true,
+    maxDiffBytes,
+  );
   if (!current.ok) return current;
-  const reviewed = await forge.compare(projectId, head.baseSha, lastSha, false);
+  const reviewed = await forge.compare(
+    projectId,
+    head.baseSha,
+    lastSha,
+    false,
+    maxDiffBytes,
+  );
   if (!reviewed.ok) return reviewed;
   const diffs = incrementalDiffs(current.value.diffs, reviewed.value.diffs);
   if (diffs.length === 0) return unchanged;
