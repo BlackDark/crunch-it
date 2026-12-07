@@ -84,6 +84,7 @@ export const changeRequest = pgTable(
     draft: boolean("draft"),
     isFork: boolean("is_fork"),
     paused: boolean("paused").notNull().default(false),
+    statusCommentId: bigint("status_comment_id", { mode: "number" }),
     leaseOwner: text("lease_owner"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     leaseHeartbeatAt: timestamp("lease_heartbeat_at", { withTimezone: true }),
@@ -174,6 +175,7 @@ export const run = pgTable(
     baseSha: text("base_sha"),
     headSha: text("head_sha"),
     plan: jsonb("plan"),
+    bulkPublishedAt: timestamp("bulk_published_at", { withTimezone: true }),
     stopReason: text("stop_reason"),
     error: text("error"),
     createdAt: createdAt(),
@@ -189,4 +191,39 @@ export const run = pgTable(
       .where(sql`state in ('running', 'publishing')`),
     index("run_due").on(table.state, table.notBefore),
   ],
+);
+
+export const findingState = pgEnum("finding_state", [
+  "pending",
+  "open",
+  "fixed",
+  "dismissed",
+  "retired",
+]);
+
+export const finding = pgTable(
+  "finding",
+  {
+    id: id(),
+    changeRequestId: bigint("change_request_id", { mode: "number" })
+      .notNull()
+      .references(() => changeRequest.id),
+    firstRunId: bigint("first_run_id", { mode: "number" })
+      .notNull()
+      .references(() => run.id),
+    severity: text("severity").notNull(),
+    category: text("category").notNull(),
+    message: text("message").notNull(),
+    suggestion: text("suggestion"),
+    path: text("path").notNull(),
+    startLine: integer("start_line").notNull(),
+    endLine: integer("end_line").notNull(),
+    side: text("side").notNull(),
+    state: findingState("state").notNull().default("pending"),
+    lastSeenHeadSha: text("last_seen_head_sha"),
+    discussionId: text("discussion_id"),
+    noteId: bigint("note_id", { mode: "number" }),
+    createdAt: createdAt(),
+  },
+  (table) => [index("finding_change_request").on(table.changeRequestId)],
 );
