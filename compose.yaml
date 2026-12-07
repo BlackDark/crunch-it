@@ -1,0 +1,18 @@
+name: crunch-it
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: crunch
+      POSTGRES_PASSWORD: crunch
+      POSTGRES_DB: crunch
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "crunch", "-d", "crunch"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

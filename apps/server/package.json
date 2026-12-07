@@ -1,0 +1,23 @@
+{
+  "name": "@crunch-it/server",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "crunch-it": "./src/main.ts"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@crunch-it/core": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "postgres": "4.2.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.11"
+  }
+}

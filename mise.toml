@@ -1,0 +1,22 @@
+[tools]
+actionlint = "1.7.12"
+node = "26.14.0"
+pnpm = "12.26.0"
+
+[env]
+TEST_DATABASE_URL = "postgres://crunch:crunch@127.0.0.1:55432/crunch"
+
+[tasks."db:up"]
+description = "Start the local Postgres container"
+run = "docker compose up --detach --wait postgres"
+
+[tasks."db:down"]
+description = "Stop the local Postgres container and drop its data"
+run = "docker compose down"
+
+[tasks.check]
+description = "Everything CI checks"
+shell = "bash -c"
+depends = ["db:up"]
+run = "pnpm check"
+
