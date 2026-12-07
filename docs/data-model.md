@@ -16,7 +16,7 @@ PostgreSQL, Drizzle. Names follow `GLOSSARY.md`. This is a sketch to guide the f
 | `review` | What a Run published | run, head sha, verdict, posted at |
 | `finding` | An issue a Review raised | change request, fingerprint, severity, category, message, path, start and end line, side, anchor, hunk hash, state (pending, open, fixed, dismissed, retired), first run, replaces finding, first review, last seen head sha, forge discussion and note ids |
 | `thread` | A Forge discussion | change request, Forge discussion id, finding (null for human threads), resolved by |
-| `model_call` | One model request in a Run | run, role, model, input, output and cached tokens, cost, priced flag |
+| `model_call` | One model request in a Run | run, role (`review`, `summary` or `fallback`), model, uncached input, output, cached and cache-write tokens, cost (null when unpriced) |
 | `profile_spec` | A version of the Pi Profile spec | claimed by, claim epoch and claim expiry while building (heartbeat, so a restarted builder reclaims it, and a new claim bumps the epoch), hash, packages with exact pins, resolved integrity hashes, status (pending, building, ready, failed), build error, active, author, created at |
 | `profile_artifact` | Metadata of a built profile | profile spec id, sha256, size in bytes |
 | `profile_artifact_chunk` | The tarball, in pieces | profile spec id, chunk index, data (`bytea`, about 4 MB each), deleted with its artifact |

@@ -35,7 +35,8 @@ A group settings file or project file that sets a host-only key (any host config
 | `repoCacheMaxSizeGb` | `CRUNCH_IT_REPO_CACHE_MAX_SIZE_GB` | Remove the least recently used clones while the cache is larger, default 20 |
 | `repoCacheSweepMinutes` | `CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES` | Interval of the cache and Run directory sweep, default 60 |
 | `runDir` | `CRUNCH_IT_RUN_DIR` | Absolute path under which each Run gets its directory, default `<tmpdir>/crunch-it/runs` |
-| `models` | (file only) | `review` and `summary`, each `{ baseUrl, model, apiKeyEnv }` plus optional `contextWindow`, `maxTokens` and `cost`; `apiKeyEnv` names the variable holding the key |
+| `models` | (file only) | `review`, `summary` and optional `fallback`, see Models; `apiKeyEnv` names the variable holding the key |
+| `prices` | (file only) | Price table keyed by model name: `{ input, output, cacheRead, cacheWrite }` in USD per million tokens. A model missing from it is unpriced |
 | `scenarioFile` | `CRUNCH_IT_SCENARIO_FILE` | Absolute path of a scenario file; `development` mode only. The worker replays it as the model and every Review is marked simulated |
 | `language`, `instructions`, `review`, `autoReview`, `context` | (file only) | The host's review layer, the same keys as `.crunch-it.yml` |
 | `allowedContextRefs` | (file only) | Which `context.ref` values lower layers may use besides `target`: `head`, `branch` (a named branch). Default none |
@@ -80,7 +81,9 @@ A credential names the environment variable that holds the token, and `forge_cre
 
 ## Models
 
-Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. Each takes any OpenAI-compatible endpoint or a named provider. Per-Project overrides stay inside host-set limits. The runner writes pi's `models.json` per Run; no model state persists between Runs. The `summary` role also writes the Status Comment walkthrough after the `review` Run finishes.
+Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback` (both roles on a Run's last attempt). Each takes either an OpenAI-compatible endpoint, `{ baseUrl, model, apiKeyEnv }` plus optional `contextWindow` and `maxTokens`, or a provider pi knows by name, `{ provider, model, apiKeyEnv }` plus an optional `baseUrl` (for example `{ provider: deepseek, model: deepseek-flash, apiKeyEnv: DEEPSEEK_API_KEY }`). Roles on the same named provider must use the same `apiKeyEnv` and `baseUrl`, because pi holds one key per provider. Per-Project overrides stay inside host-set limits. The runner writes pi's `models.json` per Run; no model state persists between Runs. The `summary` role also writes the Status Comment walkthrough after the `review` Run finishes.
+
+The worker stores every model call as it streams in (`model_call`: role, model, uncached input, output, cached and cache-write tokens) and prices it from `prices` by the model name the endpoint reported. pi's own prices are not used. A call whose model has no price stores no cost and shows `n/a` in the Status Comment, and every total that includes it shows as a lower bound (`>= $…`). The Status Comment shows the current Run's tokens and cost, the Change Request's total cost, the Run's model calls and a collapsed Run history with each Run's cost.
 
 ## Context Ref
 
@@ -99,7 +102,7 @@ Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. E
 - Caps per Change Request per hour, as a number of Runs and an amount of cost, so repeated pushes cannot drain the budget. Daily and hourly caps count reply Runs too, so a stream of questions cannot bypass them. Only Runs that entered `running` count, so skipped and cancelled Runs never extend a lockout.
 - A Change Request over the size cap is skipped with a notice. `full review` overrides the size cap but never the hard byte ceiling.
 - Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
-- A permanent failure shows an alert in the Status Comment and leaves the previous Verdict untouched.
+- A failed attempt that is not the last shows the error in the Status Comment and says the Run tries again. A permanent failure shows a caution alert with the error and leaves the previous Verdict untouched.
 
 ## Review output
 
