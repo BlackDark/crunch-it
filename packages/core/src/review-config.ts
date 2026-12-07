@@ -8,6 +8,7 @@ import {
   configLayerShape,
 } from "./config-layer.ts";
 import { type HostConfig, hostConfigSchema } from "./host-config.ts";
+import type { Result } from "./result.ts";
 import { type Finding, severities } from "./run-protocol.ts";
 
 export type ReviewConfig = {
@@ -208,4 +209,34 @@ export function effectiveWebTools(
   host: Pick<HostConfig, "webAllowed" | "webTools">,
 ): string[] {
   return config.web.enabled && host.webAllowed ? host.webTools : [];
+}
+
+/**
+ * The per-command layer from `key=value` pairs, limited to the keys the host
+ * marks overridable and checked against the config schema.
+ */
+export function commandOverrideLayer(
+  allowed: readonly string[],
+  pairs: Record<string, string>,
+): Result<ConfigLayer> {
+  const layer: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(pairs)) {
+    if (!allowed.includes(key))
+      return {
+        ok: false,
+        error: `\`${key}\` cannot be overridden by a command`,
+      };
+    const [head = key, leaf] = key.split(".");
+    const value: unknown = parse(raw);
+    if (leaf === undefined) layer[head] = value;
+    else
+      layer[head] = {
+        ...(layer[head] as Record<string, unknown>),
+        [leaf]: value,
+      };
+  }
+  const parsed = configLayerSchema.safeParse(layer);
+  return parsed.success
+    ? { ok: true, value: parsed.data }
+    : { ok: false, error: describeIssues(parsed.error) };
 }

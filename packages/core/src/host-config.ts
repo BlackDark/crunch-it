@@ -63,6 +63,26 @@ const forgeSchema = z.strictObject({
 
 export type ForgeConfig = z.infer<typeof forgeSchema>;
 
+export const accessLevels = {
+  guest: 10,
+  reporter: 20,
+  developer: 30,
+  maintainer: 40,
+  owner: 50,
+} as const;
+const memberRoles = Object.keys(accessLevels) as (keyof typeof accessLevels)[];
+
+/** Layer keys a host may let `review` and `full review` override. */
+export const overridableKeys = [
+  "language",
+  "instructions",
+  "review.minSeverity",
+  "review.maxFindings",
+  "review.suggestionMaxLines",
+  "context.ref",
+  "web.enabled",
+] as const;
+
 const needsDatabase = (command: Command) => command !== "runner";
 const onboards = (command: Command) =>
   command === "worker" || command === "all" || command === "webhook";
@@ -111,6 +131,10 @@ export const hostConfigSchema = z
     profileMaxUnpackedMb: positive.default(1000),
     webAllowed: z.boolean().default(false),
     webTools: z.array(z.string().min(1)).default(["web_search"]),
+    commandOverrides: z
+      .array(z.enum(overridableKeys))
+      .default(["review.minSeverity"]),
+    replyMinRole: z.enum(memberRoles).default("developer"),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>

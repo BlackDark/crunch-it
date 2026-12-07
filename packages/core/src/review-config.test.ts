@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  commandOverrideLayer,
   configJsonSchema,
   type Finding,
   hostConfigSchema,
@@ -222,5 +223,45 @@ describe("selectFindings", () => {
         finding("critical"),
       ]).map((f) => f.message),
     ).toEqual(["critical in src/app.ts", "high in src/app.ts"]);
+  });
+});
+
+describe("commandOverrideLayer", () => {
+  const allowed = ["review.minSeverity", "review.maxFindings"];
+
+  it("turns host-allowed key=value pairs into the top config layer", () => {
+    expect(
+      commandOverrideLayer(allowed, {
+        "review.minSeverity": "high",
+        "review.maxFindings": "5",
+      }),
+    ).toEqual({
+      ok: true,
+      value: { review: { minSeverity: "high", maxFindings: 5 } },
+    });
+  });
+
+  it("rejects a key the host does not allow, naming it", () => {
+    expect(commandOverrideLayer(allowed, { language: "German" })).toEqual({
+      ok: false,
+      error: "`language` cannot be overridden by a command",
+    });
+  });
+
+  it("rejects a value the config schema rejects, naming the key", () => {
+    const layer = commandOverrideLayer(allowed, {
+      "review.minSeverity": "urgent",
+    });
+    expect(layer.ok).toBe(false);
+    expect(!layer.ok && layer.error).toMatch(/^`review\.minSeverity`: /);
+  });
+
+  it("defaults the overridable keys to review.minSeverity", () => {
+    const parsed = hostConfigSchema.parse({
+      command: "runner",
+      runnerSocket: "/ipc/runner.sock",
+    });
+    expect(parsed.commandOverrides).toEqual(["review.minSeverity"]);
+    expect(parsed.replyMinRole).toBe("developer");
   });
 });
