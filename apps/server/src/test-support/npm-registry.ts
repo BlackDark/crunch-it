@@ -52,7 +52,14 @@ function pack(pkg: FixturePackage) {
       type: "module",
       keywords: ["pi-package"],
       scripts: pkg.scripts,
-      pi: { extensions: ["./extension.js"] },
+      pi: {
+        extensions: ["./extension.js"],
+        ...(Object.keys(pkg.files).some((path) =>
+          path.startsWith("skills/"),
+        ) && {
+          skills: ["./skills"],
+        }),
+      },
     }),
   };
   for (const [path, content] of Object.entries(files)) {

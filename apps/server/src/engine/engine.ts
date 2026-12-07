@@ -1,5 +1,11 @@
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  copyFileSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
 import {
   type EngineEvent,
   engineStartSchema,
@@ -70,6 +76,8 @@ function writeAgentDir(agentDir: string, start: EngineStartParsed) {
     ]),
   );
   writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers }));
+  for (const file of start.profile.agentFiles)
+    copyFileSync(file, join(agentDir, basename(file)));
 }
 
 /**
@@ -232,7 +240,7 @@ async function createSession(start: EngineStartParsed) {
           settingsManager,
           resourceLoader,
           sessionManager: SessionManager.inMemory(repo),
-          tools: customTools.map((tool) => tool.name),
+          tools: [...customTools.map((tool) => tool.name), ...start.webTools],
           customTools,
         })
       ).session,

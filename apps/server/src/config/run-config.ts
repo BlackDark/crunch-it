@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   type ConfigLayer,
+  effectiveWebTools,
   type HostConfig,
   hostLayer,
   type ReadLayer,
@@ -20,7 +21,10 @@ import type { ForgeAccess, ForgeContext } from "../publishing/forge-context.ts";
 import type { ContextRef } from "../repo-cache/repo-cache.ts";
 
 export type RunConfigHost = ConfigLayer &
-  Pick<HostConfig, "forges" | "allowedContextRefs" | "prompts">;
+  Pick<
+    HostConfig,
+    "forges" | "allowedContextRefs" | "prompts" | "webAllowed" | "webTools"
+  >;
 
 type Prompts = NonNullable<RunSnapshot["config"]["prompts"]>;
 
@@ -32,6 +36,8 @@ export type RunConfig = {
   /** ADR 0003: the Run may neither approve nor request changes. */
   commentOnly: boolean;
   prompts: Prompts;
+  /** Web tools the Run may call. */
+  webTools: string[];
 };
 
 export type RunConfigDeps = {
@@ -243,6 +249,7 @@ export async function resolveRunConfig(
       contextRef: choice.contextRef,
       commentOnly: choice.commentOnly,
       prompts: prompts.value,
+      webTools: effectiveWebTools(config, deps.host),
     },
   };
 }

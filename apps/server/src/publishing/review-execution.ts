@@ -155,6 +155,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       value: {
         runDir: prepared.value.workspace.dir,
         discussionIds: [],
+        webTools: entry.runConfig.webTools,
         finish: (report, lease, control) =>
           publish(
             deps,

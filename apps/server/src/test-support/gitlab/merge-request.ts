@@ -6,6 +6,7 @@ import { type Finding, noteMarker, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { expect, onTestFinished } from "vitest";
 import { migrateDatabase } from "../../db/migrate.ts";
+import { noProfile } from "../../engine/execution.ts";
 import {
   type Scenario,
   startScenarioModel,
@@ -209,12 +210,18 @@ export async function startRunWorker(
       maxSizeBytes: 1 << 30,
     }),
     forge,
-    host: { forges: [], allowedContextRefs: [], prompts: {} },
+    host: {
+      forges: [],
+      allowedContextRefs: [],
+      webAllowed: false,
+      webTools: [],
+      prompts: {},
+    },
     mode: "development",
     models: { ...model.models, fallback: model.fallback },
     env: model.env,
     caps: { maxTurns: 10, maxTokens: 100_000 },
-    profile: { packageDirs: [] },
+    profiles: noProfile,
     simulated: true,
     diffRefsRetryMs: 200,
   });

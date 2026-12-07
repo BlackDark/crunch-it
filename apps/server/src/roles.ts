@@ -8,6 +8,10 @@ import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 import { startBuilder } from "./profile/builder.ts";
+import {
+  createProfileStore,
+  type ProfileStore,
+} from "./profile/profile-store.ts";
 import { gitlabLiveState } from "./publishing/forge-context.ts";
 import { reviewExecution } from "./publishing/review-execution.ts";
 import { cleanupExecution, runNotices } from "./publishing/run-notices.ts";
@@ -38,12 +42,28 @@ function repoCacheFor(config: HostConfig) {
   });
 }
 
-async function startSweeps(repoCache: RepoCache, config: HostConfig) {
+function profileLimits(config: HostConfig) {
+  return {
+    maxTarballBytes: config.profileMaxTarballMb * 1024 ** 2,
+    maxUnpackedBytes: config.profileMaxUnpackedMb * 1024 ** 2,
+  };
+}
+
+async function startSweeps(
+  repoCache: RepoCache,
+  profiles: ProfileStore,
+  config: HostConfig,
+) {
   const sweep = async () => {
     try {
       await repoCache.sweep();
     } catch (error) {
       console.error(`repo cache sweep: ${(error as Error).message}`);
+    }
+    try {
+      await profiles.sweep();
+    } catch (error) {
+      console.error(`profile sweep: ${(error as Error).message}`);
     }
   };
   await sweep();
@@ -82,6 +102,7 @@ async function runExecution(
   sql: Sql,
   config: HostConfig,
   repoCache: RepoCache,
+  profiles: ProfileStore,
 ): Promise<RunExecution> {
   const models = await engineModels(config);
   const execution = models.ok
@@ -94,7 +115,7 @@ async function runExecution(
         runnerSocket: config.runnerSocket,
         caps: engineCaps,
         prices: config.prices,
-        profile: { packageDirs: [] },
+        profiles,
         ...models.value,
       })
     : models;
@@ -183,7 +204,12 @@ export async function startRole(
   if (!sql.ok) return sql;
   if (role === "worker" || role === "all") {
     const repoCache = repoCacheFor(config);
-    await startSweeps(repoCache, config);
+    const profiles = createProfileStore({
+      sql: sql.value,
+      dir: config.profileDir,
+      limits: profileLimits(config),
+    });
+    await startSweeps(repoCache, profiles, config);
     startOnboarding(sql.value, config);
     const notices = {
       sql: sql.value,
@@ -194,7 +220,7 @@ export async function startRole(
       sql: sql.value,
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
       readLiveState: gitlabLiveState(sql.value, { env: process.env }),
-      execute: await runExecution(sql.value, config, repoCache),
+      execute: await runExecution(sql.value, config, repoCache, profiles),
       cleanup: cleanupExecution(notices),
       onRunNotice: runNotices(notices),
     });
@@ -206,10 +232,7 @@ export async function startRole(
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
       env: process.env,
       seed: config.profile,
-      limits: {
-        maxTarballBytes: config.profileMaxTarballMb * 1024 ** 2,
-        maxUnpackedBytes: config.profileMaxUnpackedMb * 1024 ** 2,
-      },
+      limits: profileLimits(config),
       keep: config.profileKeep,
       leaseMs: 60_000,
     });

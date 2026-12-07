@@ -8,6 +8,7 @@ import type {
   Usage,
 } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import type { AcquiredProfile } from "../profile/profile-store.ts";
 import type {
   ClaimedRun,
   Lease,
@@ -27,6 +28,8 @@ export type PreparedRun = {
   runDir: string;
   /** The Threads a reply Run answers. */
   discussionIds: string[];
+  /** Web tools the Run's config and the host allow. */
+  webTools: string[];
   /** Publishes the report; an outcome replaces the one from the stop reason. */
   finish(
     report: RunReport,
@@ -56,9 +59,20 @@ export type EngineExecutionDeps = {
   /** The runner's control socket; without it the engine runs as a child process. */
   runnerSocket?: string;
   caps: EngineStart["caps"];
-  profile: EngineStart["profile"];
+  profiles: ProfileSource;
   simulated: boolean;
 };
+
+export type ProfileSource = {
+  acquire(): Promise<Result<AcquiredProfile | undefined>>;
+};
+
+/** For Runs without a Pi Profile. */
+export const noProfile: ProfileSource = {
+  acquire: async () => ({ ok: true, value: undefined }),
+};
+
+const emptyProfile = { packageDirs: [], agentFiles: [] };
 
 const outcomes: Record<StopReason, RunEndState> = {
   completed: "completed",
@@ -127,50 +141,70 @@ export function engineExecution(
     deps.runnerSocket === undefined
       ? childProcess(deps.env)
       : runnerSocket(deps.runnerSocket);
+  const execute = async (
+    run: ClaimedRun,
+    kind: EngineStart["kind"],
+    lease: Lease,
+    control: RunControl,
+    profile: EngineStart["profile"] = emptyProfile,
+  ): Promise<RunOutcome> => {
+    const prepared = await deps.prepare(run, control.signal);
+    if (!prepared.ok) return { state: "failed", error: prepared.error };
+    const { models, role } = modelsFor(run, deps.models);
+    const usage = usageRecorder(deps, run);
+    try {
+      const result = await runEngine({
+        start: {
+          type: "start",
+          version: 1,
+          kind,
+          runDir: prepared.value.runDir,
+          models,
+          caps: deps.caps,
+          profile,
+          webTools: prepared.value.webTools,
+          discussionIds: prepared.value.discussionIds,
+          simulated: deps.simulated,
+        },
+        connect,
+        signal: control.signal,
+        onEvent: (event) => {
+          if (event.type === "usage")
+            usage.record(event.usage, role ?? event.usage.role);
+        },
+      });
+      await usage.settled();
+      if (!result.ok) return { state: "failed", error: result.error };
+      const finished = await prepared.value.finish(
+        result.value,
+        lease,
+        control,
+      );
+      if (finished) return finished;
+      const { stopReason, message } = result.value;
+      return {
+        state: outcomes[stopReason],
+        stopReason: stopReason === "completed" ? undefined : stopReason,
+        error: stopReason === "error" ? message : undefined,
+      };
+    } finally {
+      await prepared.value.release();
+    }
+  };
   return {
     ok: true,
     value: async (run, lease, control) => {
-      if (run.kind === "cleanup") return { state: "completed" };
-      const prepared = await deps.prepare(run, control.signal);
-      if (!prepared.ok) return { state: "failed", error: prepared.error };
-      const { models, role } = modelsFor(run, deps.models);
-      const usage = usageRecorder(deps, run);
+      const { kind } = run;
+      if (kind === "cleanup") return { state: "completed" };
+      const profile = await deps.profiles.acquire();
+      if (!profile.ok) return { state: "failed", error: profile.error };
       try {
-        const result = await runEngine({
-          start: {
-            type: "start",
-            version: 1,
-            kind: run.kind,
-            runDir: prepared.value.runDir,
-            models,
-            caps: deps.caps,
-            profile: deps.profile,
-            discussionIds: prepared.value.discussionIds,
-            simulated: deps.simulated,
-          },
-          connect,
-          signal: control.signal,
-          onEvent: (event) => {
-            if (event.type === "usage")
-              usage.record(event.usage, role ?? event.usage.role);
-          },
-        });
-        await usage.settled();
-        if (!result.ok) return { state: "failed", error: result.error };
-        const finished = await prepared.value.finish(
-          result.value,
-          lease,
-          control,
-        );
-        if (finished) return finished;
-        const { stopReason, message } = result.value;
-        return {
-          state: outcomes[stopReason],
-          stopReason: stopReason === "completed" ? undefined : stopReason,
-          error: stopReason === "error" ? message : undefined,
-        };
+        await deps.sql`
+          update run set profile_spec_id = ${profile.value?.specId ?? null}
+          where id = ${run.id}`;
+        return await execute(run, kind, lease, control, profile.value?.start);
       } finally {
-        await prepared.value.release();
+        profile.value?.release();
       }
     },
   };

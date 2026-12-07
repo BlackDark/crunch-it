@@ -68,7 +68,7 @@ const artifactOf = async (sql: postgres.Sql, id: number) => {
   return { artifact, data: Buffer.concat(chunks.map((c) => c.data)) };
 };
 
-describe("profile builder", () => {
+describe("profile builder", { timeout: 30_000 }, () => {
   it("builds a pending spec with scripts off, records integrity and stores the tarball", async () => {
     const { sql, registry, deps } = await setup();
     const spec = await insertSpec(

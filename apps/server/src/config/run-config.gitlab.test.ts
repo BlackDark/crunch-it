@@ -6,6 +6,7 @@ import { noteMarker, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { migrateDatabase } from "../db/migrate.ts";
+import { noProfile } from "../engine/execution.ts";
 import {
   type Scenario,
   type ScenarioModel,
@@ -234,6 +235,8 @@ async function setUp(options: Options = {}): Promise<Setup> {
         },
       ],
       allowedContextRefs: [],
+      webAllowed: false,
+      webTools: [],
       prompts: {},
     },
   };
@@ -289,7 +292,7 @@ async function startRunWorker(
     models: model.models,
     env: model.env,
     caps: { maxTurns: 10, maxTokens: 100_000 },
-    profile: { packageDirs: [] },
+    profiles: noProfile,
     simulated: true,
     diffRefsRetryMs: 200,
   });

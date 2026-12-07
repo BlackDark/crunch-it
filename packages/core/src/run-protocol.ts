@@ -59,7 +59,11 @@ export const engineStartSchema = z.strictObject({
     /** Package directories of the active Pi Profile, loaded by path. */
     packageDirs: z.array(z.string().min(1)),
     agentsMd: z.string().min(1).optional(),
+    /** Files copied into the Run's agent directory, such as an extension's config. */
+    agentFiles: z.array(z.string().min(1)).default([]),
   }),
+  /** Profile tools besides the engine's own that the Run may call: the web tools its config allows. */
+  webTools: z.array(z.string().min(1)).default([]),
   /** The Threads a reply Run answers, one reply each. */
   discussionIds: z.array(z.string().min(1)),
   simulated: z.boolean(),

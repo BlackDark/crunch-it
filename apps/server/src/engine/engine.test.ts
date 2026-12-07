@@ -558,3 +558,46 @@ describe("engine run control", () => {
     expect(toolResults(model, 1)[0]).toContain("not found");
   });
 });
+
+describe("web tools", () => {
+  const webProfile = fileURLToPath(
+    new URL("../test-support/web-profile", import.meta.url),
+  );
+  const config = join(webProfile, "web-search.json");
+  const calls: Scenario = {
+    replies: [
+      {
+        toolCalls: [
+          { name: "web_search", args: {} },
+          { name: "fetch_content", args: {} },
+        ],
+      },
+      { text: "done" },
+      { text: "walkthrough" },
+    ],
+  };
+
+  it("are callable only when the start message lists them", async () => {
+    const offSetup = await setup(calls, {
+      profile: { packageDirs: [webProfile], agentFiles: [config] },
+    });
+    const onSetup = await setup(calls, {
+      profile: { packageDirs: [webProfile], agentFiles: [config] },
+      webTools: ["web_search"],
+    });
+
+    for (const { request, env } of [offSetup, onSetup])
+      expect(
+        await runEngine({ start: request, connect: childProcess(env) }),
+      ).toMatchObject({ ok: true, value: { stopReason: "completed" } });
+
+    expect(sentTools(offSetup.model)).not.toContain("web_search");
+    for (const text of toolResults(offSetup.model, 1))
+      expect(text).toContain("not found");
+    expect(sentTools(onSetup.model)).toContain("web_search");
+    expect(sentTools(onSetup.model)).not.toContain("fetch_content");
+    const [search, fetch] = toolResults(onSetup.model, 1);
+    expect(search).toMatch(/web_search ran with .*githubClone.*enabled.*false/);
+    expect(fetch).toContain("not found");
+  });
+});

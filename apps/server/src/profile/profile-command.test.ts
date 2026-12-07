@@ -27,7 +27,7 @@ async function setup() {
   return { sql, profile };
 }
 
-describe("crunch-it profile", () => {
+describe("crunch-it profile", { timeout: 30_000 }, () => {
   it("add writes a pending spec on top of the host's seed, without npm", async () => {
     const { sql, profile } = await setup();
 

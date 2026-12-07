@@ -16,7 +16,11 @@ import { createTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import { makeRunDir, sampleSnapshot } from "../test-support/run-dir.ts";
 import type { RunReport } from "./client.ts";
-import { type EngineExecutionDeps, engineExecution } from "./execution.ts";
+import {
+  type EngineExecutionDeps,
+  engineExecution,
+  noProfile,
+} from "./execution.ts";
 import { type Scenario, startScenarioModel } from "./scenario-model.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -72,7 +76,7 @@ async function deps(
     prices: {},
     env: model.env,
     caps: { maxTurns: 10, maxTokens: 100_000 },
-    profile: { packageDirs: [] },
+    profiles: noProfile,
     simulated: true,
     async prepare(claimed) {
       const run = makeRunDir(sampleSnapshot, runRoot);
@@ -81,6 +85,7 @@ async function deps(
         value: {
           runDir: run.dir,
           discussionIds: [],
+          webTools: [],
           async finish(report) {
             reports.push([claimed, report]);
             return undefined;
