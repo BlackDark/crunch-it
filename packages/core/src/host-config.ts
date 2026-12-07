@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { configLayerShape } from "./config-layer.ts";
-import { engineModelSchema } from "./run-protocol.ts";
+import { engineModelSchema, priceSchema } from "./run-protocol.ts";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
 export const commands = [...roles, "migrate", "webhook"] as const;
@@ -71,8 +71,13 @@ export const hostConfigSchema = z
     repoCacheSweepMinutes: positive.default(60),
     runDir: absolutePath.default(join(tmpdir(), "crunch-it", "runs")),
     models: z
-      .strictObject({ review: engineModelSchema, summary: engineModelSchema })
+      .strictObject({
+        review: engineModelSchema,
+        summary: engineModelSchema,
+        fallback: engineModelSchema.optional(),
+      })
       .optional(),
+    prices: z.record(z.string().min(1), priceSchema).default({}),
     scenarioFile: absolutePath.optional(),
     ...z.strictObject(configLayerShape).partial().shape,
     allowedContextRefs: z.array(z.enum(["head", "branch"])).default([]),
@@ -104,6 +109,19 @@ export const hostConfigSchema = z
 
     if (config.command === "runner" && config.runnerSocket === undefined) {
       issue(["runnerSocket"], "required for runner");
+    }
+
+    const namedProviders = new Map<string, string>();
+    for (const [role, model] of Object.entries(config.models ?? {})) {
+      if (model === undefined || !("provider" in model)) continue;
+      const access = `${model.apiKeyEnv} ${model.baseUrl ?? ""}`;
+      const first = namedProviders.get(model.provider);
+      if (first === undefined) namedProviders.set(model.provider, access);
+      else if (first !== access)
+        issue(
+          ["models", role],
+          `roles on provider ${model.provider} need the same apiKeyEnv and baseUrl`,
+        );
     }
 
     if (config.scenarioFile !== undefined && config.mode !== "development") {

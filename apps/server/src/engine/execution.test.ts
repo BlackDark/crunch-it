@@ -17,44 +17,59 @@ import { seedProject } from "../test-support/project.ts";
 import { makeRunDir, sampleSnapshot } from "../test-support/run-dir.ts";
 import type { RunReport } from "./client.ts";
 import { type EngineExecutionDeps, engineExecution } from "./execution.ts";
-import { startScenarioModel } from "./scenario-model.ts";
+import { type Scenario, startScenarioModel } from "./scenario-model.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+const findingScenario: Scenario = {
+  replies: [
+    {
+      toolCalls: [
+        {
+          name: "submit_finding",
+          args: {
+            severity: "medium",
+            category: "correctness",
+            path: "src/app.ts",
+            startLine: 2,
+            endLine: 2,
+            side: "new",
+            message: "Off by one.",
+          },
+        },
+      ],
+    },
+    { text: "done" },
+    { text: "Adds a loop." },
+  ],
+};
+
+async function database() {
+  const databaseUrl = await createTestDatabase();
+  const migrated = await migrateDatabase(databaseUrl);
+  if (!migrated.ok) throw new Error(migrated.error);
+  const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
+  cleanups.push(() => sql.end());
+  return sql;
+}
+
 async function deps(
+  sql: postgres.Sql,
   overrides: Partial<EngineExecutionDeps> = {},
   runRoot = tmpdir(),
-): Promise<EngineExecutionDeps & { reports: [ClaimedRun, RunReport][] }> {
-  const model = await startScenarioModel({
-    replies: [
-      {
-        toolCalls: [
-          {
-            name: "submit_finding",
-            args: {
-              severity: "medium",
-              category: "correctness",
-              path: "src/app.ts",
-              startLine: 2,
-              endLine: 2,
-              side: "new",
-              message: "Off by one.",
-            },
-          },
-        ],
-      },
-      { text: "done" },
-      { text: "Adds a loop." },
-    ],
-  });
+  scenario = findingScenario,
+) {
+  const model = await startScenarioModel(scenario);
   cleanups.push(model.close);
   const reports: [ClaimedRun, RunReport][] = [];
-  return {
+  const setup: EngineExecutionDeps = {
+    sql,
     mode: "development",
     models: model.models,
+    prices: {},
     env: model.env,
     caps: { maxTurns: 10, maxTokens: 100_000 },
     profile: { packageDirs: [] },
@@ -75,32 +90,79 @@ async function deps(
         },
       };
     },
-    reports,
     ...overrides,
   };
+  return { setup, reports, model };
+}
+
+async function scheduleReview(sql: postgres.Sql) {
+  const { projectId } = await seedProject(sql, {});
+  const [row] = await sql<{ id: string }[]>`
+    insert into change_request (project_id, iid, target_branch, head_sha, state, draft)
+    values (${projectId}, 1, 'main', 'sha-1', 'opened', false) returning id`;
+  const changeRequestId = Number(row?.id);
+  await sql.begin((tx) =>
+    createScheduler().scheduleRun(tx, {
+      changeRequestId,
+      kind: "review",
+      window: "command",
+      explicit: true,
+    }),
+  );
+  return changeRequestId;
+}
+
+function work(sql: postgres.Sql, execute: RunExecution) {
+  const worker = startWorker({
+    sql,
+    owner: "w1",
+    readLiveState: rowLiveState(sql),
+    execute,
+    timing: { leaseMs: 5000, heartbeatMs: 500, marginMs: 1500, pollMs: 50 },
+  });
+  cleanups.push(() => worker.stop());
+}
+
+type RunRow = { id: string; state: string; attempt: number; error: string };
+
+const runRow = async (sql: postgres.Sql, changeRequestId: number) =>
+  (
+    await sql<RunRow[]>`
+      select id, state, attempt, error from run
+      where change_request_id = ${changeRequestId}`
+  )[0];
+
+async function completeReviewRun(sql: postgres.Sql, execute: RunExecution) {
+  const changeRequestId = await scheduleReview(sql);
+  work(sql, execute);
+  await expect
+    .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+    .toMatchObject({ state: "completed", error: null });
 }
 
 describe("engine execution in the worker loop", () => {
   it("refuses to run the engine as a plain child process in production mode", async () => {
-    const execution = engineExecution(await deps({ mode: "production" }));
-    expect(execution).toMatchObject({ ok: false });
+    const { setup } = await deps(await database(), { mode: "production" });
+    expect(engineExecution(setup)).toMatchObject({ ok: false });
   });
 
   it("a claimed review Run runs the engine and hands over its report", async () => {
-    const setup = await deps();
+    const sql = await database();
+    const { setup, reports } = await deps(sql);
     const execution = engineExecution(setup);
     if (!execution.ok) throw new Error(execution.error);
 
-    await completeReviewRun(execution.value);
+    await completeReviewRun(sql, execution.value);
 
-    expect(setup.reports).toEqual([expectedReport]);
+    expect(reports).toEqual([expectedReport]);
   });
 
   it("in production mode runs the engine through the runner's control socket, without the model key", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "crunch-it-runs-")));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const socketPath = join(root, "runner.sock");
-    const setup = await deps({}, root);
+    const sql = await database();
+    const { setup, reports } = await deps(sql, {}, root);
     const supervisor = await startSupervisor({
       socketPath,
       runDir: root,
@@ -117,10 +179,120 @@ describe("engine execution in the worker loop", () => {
     });
     if (!execution.ok) throw new Error(execution.error);
 
-    await completeReviewRun(execution.value);
+    await completeReviewRun(sql, execution.value);
 
-    expect(setup.reports).toEqual([expectedReport]);
+    expect(reports).toEqual([expectedReport]);
   });
+});
+
+describe("model calls and their cost", () => {
+  it("stores every model call with its tokens, priced from the host's table; an unpriced model has no cost", async () => {
+    const sql = await database();
+    const { setup } = await deps(
+      sql,
+      {
+        prices: {
+          "scenario-review": {
+            input: 3,
+            output: 15,
+            cacheRead: 0.3,
+            cacheWrite: 3.75,
+          },
+        },
+      },
+      tmpdir(),
+      {
+        replies: [
+          {
+            toolCalls: [{ name: "get_diff", args: {} }],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 200,
+              prompt_tokens_details: { cached_tokens: 400 },
+            },
+          },
+          {
+            text: "done",
+            usage: { prompt_tokens: 1500, completion_tokens: 100 },
+          },
+          {
+            text: "Walkthrough.",
+            usage: { prompt_tokens: 300, completion_tokens: 50 },
+          },
+        ],
+      },
+    );
+    const execution = engineExecution(setup);
+    if (!execution.ok) throw new Error(execution.error);
+
+    await completeReviewRun(sql, execution.value);
+
+    const calls = await sql`
+      select role, model, input_tokens as input, output_tokens as output,
+        cached_tokens as cached, cost::float8 as cost
+      from model_call order by id`;
+    expect(calls).toEqual([
+      {
+        role: "review",
+        model: "scenario-review",
+        input: 600,
+        output: 200,
+        cached: 400,
+        cost: 0.00492,
+      },
+      {
+        role: "review",
+        model: "scenario-review",
+        input: 1500,
+        output: 100,
+        cached: 0,
+        cost: 0.006,
+      },
+      {
+        role: "summary",
+        model: "scenario-summary",
+        input: 300,
+        output: 50,
+        cached: 0,
+        cost: null,
+      },
+    ]);
+  });
+
+  it("a broken endpoint gets exactly three attempts, the last on the fallback model", async () => {
+    const sql = await database();
+    const { setup, model } = await deps(sql, {}, tmpdir(), {
+      replies: [{ text: "done" }, { text: "Walkthrough." }],
+    });
+    const broken = { ...model.models.review, baseUrl: "http://127.0.0.1:9/v1" };
+    const execution = engineExecution({
+      ...setup,
+      models: { review: broken, summary: broken, fallback: model.fallback },
+    });
+    if (!execution.ok) throw new Error(execution.error);
+    const changeRequestId = await scheduleReview(sql);
+    work(sql, execution.value);
+
+    for (const attempt of [2, 3]) {
+      await expect
+        .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+        .toMatchObject({ state: "retry_wait", attempt });
+      await sql`update run set not_before = now() where change_request_id = ${changeRequestId}`;
+    }
+    await expect
+      .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+      .toMatchObject({ state: "completed", attempt: 3 });
+
+    expect(model.requests.map((request) => request.model)).toEqual([
+      "scenario-fallback",
+      "scenario-fallback",
+    ]);
+    const roles = await sql`select role, model from model_call order by id`;
+    expect(roles.slice(-2)).toEqual([
+      { role: "fallback", model: "scenario-fallback" },
+      { role: "fallback", model: "scenario-fallback" },
+    ]);
+  }, 30_000);
 });
 
 const expectedReport = [
@@ -132,43 +304,3 @@ const expectedReport = [
     walkthrough: "Adds a loop.",
   }),
 ];
-
-async function completeReviewRun(execute: RunExecution) {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
-  const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
-  cleanups.push(() => sql.end());
-  const { projectId } = await seedProject(sql, {});
-  const [row] = await sql<{ id: string }[]>`
-    insert into change_request (project_id, iid, target_branch, head_sha, state, draft)
-    values (${projectId}, 1, 'main', 'sha-1', 'opened', false) returning id`;
-  const changeRequestId = Number(row?.id);
-  await sql.begin((tx) =>
-    createScheduler().scheduleRun(tx, {
-      changeRequestId,
-      kind: "review",
-      window: "command",
-      explicit: true,
-    }),
-  );
-  const worker = startWorker({
-    sql,
-    owner: "w1",
-    readLiveState: rowLiveState(sql),
-    execute,
-    timing: { leaseMs: 5000, heartbeatMs: 500, marginMs: 1500, pollMs: 50 },
-  });
-  cleanups.push(() => worker.stop());
-
-  await expect
-    .poll(
-      async () =>
-        (
-          await sql<{ state: string; error: string | null }[]>`
-            select state, error from run where change_request_id = ${changeRequestId}`
-        )[0],
-      { timeout: 10_000 },
-    )
-    .toEqual({ state: "completed", error: null });
-}

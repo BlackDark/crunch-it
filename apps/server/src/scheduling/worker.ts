@@ -36,6 +36,7 @@ export type ClaimedRun = {
   overrides: Overrides;
   authorisedHeadSha: string | null;
   attempt: number;
+  maxAttempts: number;
   // "publishing": resume from `plan`; the Run was already reviewed.
   state: "running" | "publishing";
   plan: unknown;

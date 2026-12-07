@@ -66,6 +66,49 @@ describe("host config models", () => {
     ).toEqual([]);
   });
 
+  it("accepts a fallback role and a named provider", () => {
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        models: {
+          review: { provider: "anthropic", model: "claude", apiKeyEnv: "AK" },
+          summary: model,
+          fallback: { provider: "deepseek", model: "d", apiKeyEnv: "DK" },
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("rejects roles that give one named provider different keys or URLs", () => {
+    const named = { provider: "deepseek", model: "d", apiKeyEnv: "DK" };
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        models: {
+          review: named,
+          summary: { ...named, apiKeyEnv: "OTHER" },
+          fallback: { ...named, baseUrl: "https://proxy.example.com/v1" },
+        },
+      }),
+    ).toEqual(["models.summary", "models.fallback"]);
+  });
+
+  it("takes a price table keyed by model name, in USD per million tokens", () => {
+    const price = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+    expect(
+      issuesFor({ command: "worker", databaseUrl, prices: { m: price } }),
+    ).toEqual([]);
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        prices: { m: { ...price, input: -1 } },
+      }),
+    ).toEqual(["prices.m.input"]);
+  });
+
   it("allows a scenario file in development mode only", () => {
     const scenarioFile = "/srv/scenario.yaml";
     expect(issuesFor({ command: "all", databaseUrl, scenarioFile })).toEqual([

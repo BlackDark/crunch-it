@@ -327,6 +327,37 @@ describe("engine run control", () => {
     await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true));
   });
 
+  it("sends a role on a named provider to that provider's model through its baseUrl", async () => {
+    const { model, request, env } = await setup({
+      replies: [{ text: "done" }, { text: "Walkthrough." }],
+    });
+    const named = {
+      provider: "deepseek",
+      model: "deepseek-flash",
+      apiKeyEnv: model.models.review.apiKeyEnv,
+      baseUrl: model.baseUrl,
+    };
+
+    const result = await runEngine({
+      start: { ...request, models: { ...model.models, summary: named } },
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed", walkthrough: "Walkthrough." },
+    });
+    expect(model.requests.map((r) => r.model)).toEqual([
+      "scenario-review",
+      "deepseek-flash",
+    ]);
+    if (result.ok)
+      expect(result.value.usage.map((u) => [u.role, u.model])).toEqual([
+        ["review", "scenario-review"],
+        ["summary", "deepseek-flash"],
+      ]);
+  });
+
   it("stops at the turn cap with every usage event streamed", async () => {
     const { model, request, env } = await setup(
       {

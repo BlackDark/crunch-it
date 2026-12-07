@@ -1,9 +1,13 @@
 import type {
+  EngineModel,
   EngineStart,
   HostConfig,
+  Price,
   Result,
   StopReason,
+  Usage,
 } from "@crunch-it/core";
+import type { Sql } from "../db/client.ts";
 import type {
   ClaimedRun,
   Lease,
@@ -32,11 +36,21 @@ export type PreparedRun = {
   release(): Promise<void>;
 };
 
+export type RoleModels = {
+  review: EngineModel;
+  summary: EngineModel;
+  /** Takes both roles on a Run's last attempt. */
+  fallback?: EngineModel;
+};
+
 export type EngineExecutionDeps = {
+  sql: Sql;
   mode: HostConfig["mode"];
   /** Opens the Run directory and writes its snapshot. */
   prepare(run: ClaimedRun, signal: AbortSignal): Promise<Result<PreparedRun>>;
-  models: EngineStart["models"];
+  models: RoleModels;
+  /** Keyed by model name. */
+  prices?: Record<string, Price>;
   /** Values for the child-process engine of development mode. */
   env: Record<string, string | undefined>;
   /** The runner's control socket; without it the engine runs as a child process. */
@@ -52,6 +66,47 @@ const outcomes: Record<StopReason, RunEndState> = {
   cancelled: "cancelled",
   error: "failed",
 };
+
+function callCost(usage: Usage, price: Price | undefined) {
+  if (price === undefined) return null;
+  return (
+    (usage.input * price.input +
+      usage.output * price.output +
+      usage.cachedTokens * price.cacheRead +
+      usage.cacheWriteTokens * price.cacheWrite) /
+    1_000_000
+  );
+}
+
+function modelsFor(run: ClaimedRun, models: RoleModels) {
+  const { fallback } = models;
+  if (fallback === undefined || run.attempt < run.maxAttempts)
+    return { models: { review: models.review, summary: models.summary } };
+  return {
+    models: { review: fallback, summary: fallback },
+    role: "fallback" as const,
+  };
+}
+
+function usageRecorder(deps: EngineExecutionDeps, run: ClaimedRun) {
+  const writes: Promise<unknown>[] = [];
+  return {
+    record(usage: Usage, role: string) {
+      const cost = callCost(usage, deps.prices?.[usage.model]);
+      writes.push(
+        deps.sql`
+          insert into model_call (run_id, role, model, input_tokens, output_tokens,
+            cached_tokens, cache_write_tokens, cost)
+          values (${run.id}, ${role}, ${usage.model}, ${usage.input},
+            ${usage.output}, ${usage.cachedTokens}, ${usage.cacheWriteTokens},
+            ${cost})`.catch((error: Error) =>
+          console.error(`model call of run ${run.id}: ${error.message}`),
+        ),
+      );
+    },
+    settled: () => Promise.all(writes),
+  };
+}
 
 /**
  * Executes claimed Runs through the runner's control socket, or with the
@@ -78,6 +133,8 @@ export function engineExecution(
       if (run.kind === "cleanup") return { state: "completed" };
       const prepared = await deps.prepare(run, control.signal);
       if (!prepared.ok) return { state: "failed", error: prepared.error };
+      const { models, role } = modelsFor(run, deps.models);
+      const usage = usageRecorder(deps, run);
       try {
         const result = await runEngine({
           start: {
@@ -85,7 +142,7 @@ export function engineExecution(
             version: 1,
             kind: run.kind,
             runDir: prepared.value.runDir,
-            models: deps.models,
+            models,
             caps: deps.caps,
             profile: deps.profile,
             discussionIds: prepared.value.discussionIds,
@@ -93,7 +150,12 @@ export function engineExecution(
           },
           connect,
           signal: control.signal,
+          onEvent: (event) => {
+            if (event.type === "usage")
+              usage.record(event.usage, role ?? event.usage.role);
+          },
         });
+        await usage.settled();
         if (!result.ok) return { state: "failed", error: result.error };
         const finished = await prepared.value.finish(
           result.value,

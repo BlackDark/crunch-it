@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -227,4 +228,23 @@ export const finding = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("finding_change_request").on(table.changeRequestId)],
+);
+
+export const modelCall = pgTable(
+  "model_call",
+  {
+    id: id(),
+    runId: bigint("run_id", { mode: "number" })
+      .notNull()
+      .references(() => run.id),
+    role: text("role").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    cachedTokens: integer("cached_tokens").notNull(),
+    cacheWriteTokens: integer("cache_write_tokens").notNull(),
+    cost: numeric("cost", { precision: 20, scale: 10 }),
+    createdAt: createdAt(),
+  },
+  (table) => [index("model_call_run").on(table.runId)],
 );

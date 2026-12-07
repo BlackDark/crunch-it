@@ -172,7 +172,7 @@ export async function startScenarioModel(
     server.listen(0, address.listen, () => resolve()),
   );
   const baseUrl = `http://${address.advertise}:${(server.address() as AddressInfo).port}/v1`;
-  const model = (role: ModelRole): EngineModel => ({
+  const model = (role: ModelRole | "fallback"): EngineModel => ({
     baseUrl,
     model: `scenario-${role}`,
     apiKeyEnv: scenarioKeyEnv,
@@ -181,6 +181,7 @@ export async function startScenarioModel(
     baseUrl,
     requests,
     models: { review: model("review"), summary: model("summary") },
+    fallback: model("fallback"),
     env: { [scenarioKeyEnv]: "scenario" } as Record<string, string>,
     close: () =>
       new Promise<void>((resolve) => {

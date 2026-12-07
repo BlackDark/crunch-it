@@ -32,12 +32,31 @@ type AssistantMessage = {
     cacheRead: number;
     cacheWrite: number;
     totalTokens: number;
-    cost: { total: number };
   };
 };
 type EngineStartParsed = ReturnType<typeof engineStartSchema.parse>;
+type RoleModel = EngineStartParsed["models"][ModelRole];
 
-const providerFor = (role: ModelRole) => `crunch-${role}`;
+const providerFor = (role: ModelRole, spec: RoleModel) =>
+  "provider" in spec ? spec.provider : `crunch-${role}`;
+
+function providerEntry(spec: RoleModel) {
+  const apiKey = `$${spec.apiKeyEnv}`;
+  if ("provider" in spec)
+    return { ...(spec.baseUrl && { baseUrl: spec.baseUrl }), apiKey };
+  return {
+    baseUrl: spec.baseUrl,
+    api: "openai-completions",
+    apiKey,
+    models: [
+      {
+        id: spec.model,
+        contextWindow: spec.contextWindow,
+        maxTokens: spec.maxTokens,
+      },
+    ],
+  };
+}
 
 function writeAgentDir(agentDir: string, start: EngineStartParsed) {
   writeFileSync(
@@ -46,25 +65,8 @@ function writeAgentDir(agentDir: string, start: EngineStartParsed) {
   );
   const providers = Object.fromEntries(
     Object.entries(start.models).map(([role, spec]) => [
-      providerFor(role as ModelRole),
-      {
-        baseUrl: spec.baseUrl,
-        api: "openai-completions",
-        apiKey: `$${spec.apiKeyEnv}`,
-        models: [
-          {
-            id: spec.model,
-            contextWindow: spec.contextWindow,
-            maxTokens: spec.maxTokens,
-            cost: spec.cost ?? {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-            },
-          },
-        ],
-      },
+      providerFor(role as ModelRole, spec),
+      providerEntry(spec),
     ]),
   );
   writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers }));
@@ -157,7 +159,6 @@ function trackUsage(
         cachedTokens: usage.cacheRead,
         cacheWriteTokens: usage.cacheWrite,
         totalTokens: usage.totalTokens,
-        costUsd: usage.cost.total,
       },
     });
     turns += 1;
@@ -208,10 +209,8 @@ async function createSession(start: EngineStartParsed) {
     modelsPath: join(agentDir, "models.json"),
   });
   const model = (role: ModelRole) => {
-    const found = modelRuntime.getModel(
-      providerFor(role),
-      start.models[role].model,
-    );
+    const spec = start.models[role];
+    const found = modelRuntime.getModel(providerFor(role, spec), spec.model);
     if (!found) throw new Error(`model for role ${role} not found`);
     return found;
   };

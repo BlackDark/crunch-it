@@ -57,7 +57,11 @@ async function engineModels(config: HostConfig) {
     const model = await startScenarioModel(scenario.value);
     return {
       ok: true as const,
-      value: { models: model.models, env: model.env, simulated: true },
+      value: {
+        models: { ...model.models, fallback: model.fallback },
+        env: model.env,
+        simulated: true,
+      },
     };
   }
   if (config.models !== undefined) {
@@ -87,6 +91,7 @@ async function runExecution(
         mode: config.mode,
         runnerSocket: config.runnerSocket,
         caps: engineCaps,
+        prices: config.prices,
         profile: { packageDirs: [] },
         ...models.value,
       })

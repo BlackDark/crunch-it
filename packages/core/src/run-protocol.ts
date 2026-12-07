@@ -8,23 +8,37 @@ const lineNumber = z.number().int().positive();
 export const modelRoles = ["review", "summary"] as const;
 export type ModelRole = (typeof modelRoles)[number];
 
-export const engineModelSchema = z.strictObject({
+const endpointModelSchema = z.strictObject({
   baseUrl: z.url({ protocol: /^https?$/ }),
   model: z.string().min(1),
   /** Name of the environment variable that holds the key; never the key. */
   apiKeyEnv: envName,
   contextWindow: z.number().int().positive().default(128_000),
   maxTokens: z.number().int().positive().default(8_192),
-  cost: z
-    .strictObject({
-      input: z.number().nonnegative(),
-      output: z.number().nonnegative(),
-      cacheRead: z.number().nonnegative(),
-      cacheWrite: z.number().nonnegative(),
-    })
-    .optional(),
 });
+
+/** A provider pi knows by name, such as `anthropic`, with its own API. */
+const namedProviderModelSchema = z.strictObject({
+  provider: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  model: z.string().min(1),
+  apiKeyEnv: envName,
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+});
+
+export const engineModelSchema = z.union([
+  endpointModelSchema,
+  namedProviderModelSchema,
+]);
 export type EngineModel = z.input<typeof engineModelSchema>;
+
+export const priceSchema = z.strictObject({
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cacheRead: z.number().nonnegative(),
+  cacheWrite: z.number().nonnegative(),
+});
+/** USD per million tokens. */
+export type Price = z.infer<typeof priceSchema>;
 
 export const runKinds = ["review", "full_review", "reply"] as const;
 
@@ -89,7 +103,6 @@ export const usageSchema = z.strictObject({
   cachedTokens: z.number().int().nonnegative(),
   cacheWriteTokens: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(),
-  costUsd: z.number().nonnegative(),
 });
 export type Usage = z.infer<typeof usageSchema>;
 

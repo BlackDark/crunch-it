@@ -180,6 +180,7 @@ export async function claimNext(
           overrides: candidate.overrides,
           authorisedHeadSha: candidate.authorisedHeadSha,
           attempt: candidate.attempt,
+          maxAttempts: candidate.maxAttempts,
           state: resuming ? "publishing" : "running",
           plan: resuming ? candidate.plan : null,
           headSha: resuming ? candidate.headSha : null,

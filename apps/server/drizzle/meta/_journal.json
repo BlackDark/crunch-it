@@ -50,6 +50,13 @@
       "when": 1796649497376,
       "tag": "0006_run_config_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796650688543,
+      "tag": "0007_model_call",
+      "breakpoints": true
     }
   ]
 }
