@@ -43,16 +43,16 @@ The profile is mounted read-only into the runner container and read-write only w
 - The runner container has its own non-root user, no service account token, a read-only root filesystem, and only the Run directory, the IPC volume and the profile mounted. It cannot see the repo cache, other Projects' files or the worker's environment.
 - All model keys, and the secrets of non-Forge profile packages, are mounted only into the runner container. The worker passes the names of the variables a Run needs, never values. The worker never calls a model.
 - The worker prepares the Run directory. The export has no `.git` data, hooks, filters, LFS or submodules, and `export-ignore` does not hide files (the export reads trees and blobs directly, with `git ls-tree` and `git cat-file --batch`, never `git checkout-index` or `git archive`). Symlinks whose target leaves `repo/` are skipped, and every symlink is skipped in `context/`, because pi's loader reads those files directly and a link to `/proc/self/environ` would put the runner's keys into the prompt. The worker fetches every blob it needs under the per-project lock, with credentials in the environment of the command that fetches, so the runner never triggers a lazy fetch and a partial clone never makes an unauthenticated blob request.
-- Forge credentials reach `git` through environment variables (`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` for the header) or an askpass helper. Never on the command line, where other users can read it through `/proc/<pid>/cmdline`, and never in a clone's config.
+- Forge credentials reach `git` through environment variables (`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` for a header scoped to the Forge's origin, `http.<forge-origin>.extraHeader`, never the unscoped form, so a redirect cannot carry the token to another host) or an askpass helper. Never on the command line, where other users can read it through `/proc/<pid>/cmdline`, and never in a clone's config.
 - Agent tools are confined. `grep`, `find` and `ls` work on `repo/` only. `read` accepts paths whose real path is inside `repo/`, `context/skills/` or a skill root of the active profile (the directories pi's resource loader reports for installed packages, #16 question 6), and nothing else, so a prompt-injected agent cannot read `agent/`, `tmp/` or `snapshot/`. pi's built-in versions accept absolute paths and `..` with no containment, so they are replaced.
-- Reply and ask Runs run in the same runner, with the same limits. Their `tools` allowlist holds only the confined read tools (and web tools if the profile allows them), never `submit_finding` or `resolve_finding`.
+- Reply Runs run in the same runner, with the same limits. Their `tools` allowlist holds the confined read tools, `get_diff`, `list_threads` and web tools if the profile allows them, never `submit_finding` or `resolve_finding`.
 - The runner never connects to Postgres and holds no `DATABASE_URL`. It starts only its control socket and a liveness probe.
 
 ## How the worker and the runner talk
 
 JSON lines over the control socket, with a versioned schema in `packages/core`.
 
-- Worker to runner: run kind (review, full review, reply, ask), the Run directory, config and caps.
+- Worker to runner: run kind (review, full review, reply), the Run directory, config and caps.
 - Runner to worker: a `usage` event after every model message (role, model, input, output, cached tokens), `submit_finding`, `resolve_finding`, reply text per discussion id for reply Runs, the walkthrough, a stop reason (`budget_exceeded`, `cancelled`, `error`) and a final message.
 - The walkthrough is a second phase of the review Run, using the `summary` role, before the Run moves to `publishing`. If it fails, the Review publishes without one.
 - Because usage streams per message, a Run killed by a cap, a cancel or an OOM still has its cost recorded.
