@@ -1,16 +1,20 @@
 # Configuration
 
-Schema lives in `packages/core` as Zod, with a generated JSON Schema for editor completion. Format: YAML. File name `.crunch-it.yml`.
+Schema lives in `packages/core` as Zod (`configLayerSchema`), with a generated JSON Schema for editor completion in `packages/core/crunch-it.schema.json`. After changing the schema, regenerate it with `pnpm --filter @crunch-it/core schema`; a test fails while the file is stale. Format: YAML. File name `.crunch-it.yml`.
 
 ## Layers, lowest to highest
 
 1. Built-in defaults.
 2. Host config (file and environment, see Host config below). Secrets come from environment or Kubernetes Secrets.
-3. Group settings Project: a Project named `crunch-it-settings` in the Forge group an allow-list entry names, with `.crunch-it.yml` read from its default branch through the repository files API. A project in a subgroup looks in its own group, then each parent group up to the allow-list entry, and the nearest one wins. Reading it may need a separate credential (see Onboarding).
+3. Group settings Project: a Project named `crunch-it-settings` in the Forge group an allow-list entry names, with `.crunch-it.yml` read from its default branch through the repository files API. A project in a subgroup looks in its own group, then each parent group up to the allow-list entry, and the nearest `crunch-it-settings` Project wins, even when it has no `.crunch-it.yml`. The entry is the nearest `groups` entry that contains the project; a project reached only through a `projects` entry has no group layer. The read uses the entry's `discoveryCredential`, or its `credential` when none is set (see Onboarding).
 4. Project file, read from the config ref (ADR 0003): the target branch when it is protected or the default branch, otherwise the default branch. Never the merge request head.
 5. Per-command overrides: only `@<bot> review` and `@<bot> full review` accept them, as `key=value` pairs after the command, limited to keys the host marks overridable (for example `minSeverity`).
 
-Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode. Lower layers may only tighten these, never loosen them. `context.ref` is host-permitted and applies only to `AGENTS.md` and skills.
+Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode, prompt files. Lower layers may only tighten these, never loosen them. `context.ref` is host-permitted and applies only to `AGENTS.md` and skills.
+
+The worker resolves the layers when a Run starts, before it writes the Status Comment, and stores the sha256 of the effective config on the Run (`run.config_hash`). Layer keys merge as follows: `language`, `review.minSeverity`, `review.maxFindings`, `review.suggestionMaxLines` and `context.ref` take the highest layer's value; `instructions` and `review.pathInstructions` append; `review.ignoreGlobs`, `autoReview.ignoreAuthors` and `autoReview.ignoreLabels` add to the lists below them, so a project cannot remove the defaults or a group's entries.
+
+A group settings file or project file that sets a host-only key (any host config key that is not a layer key) loses that key, and the Status Comment says so; the rest of the file applies. A file that is not valid YAML, is not a mapping, has an unknown key or an invalid value is ignored whole, with a notice in the Status Comment naming the key, and the Run uses the layers below it. A 404 means the file is absent; any other failed read fails the Run for retry.
 
 ## Host config
 
@@ -33,6 +37,9 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 | `runDir` | `CRUNCH_IT_RUN_DIR` | Absolute path under which each Run gets its directory, default `<tmpdir>/crunch-it/runs` |
 | `models` | (file only) | `review` and `summary`, each `{ baseUrl, model, apiKeyEnv }` plus optional `contextWindow`, `maxTokens` and `cost`; `apiKeyEnv` names the variable holding the key |
 | `scenarioFile` | `CRUNCH_IT_SCENARIO_FILE` | Absolute path of a scenario file; `development` mode only. The worker replays it as the model and every Review is marked simulated |
+| `language`, `instructions`, `review`, `autoReview`, `context` | (file only) | The host's review layer, the same keys as `.crunch-it.yml` |
+| `allowedContextRefs` | (file only) | Which `context.ref` values lower layers may use besides `target`: `head`, `branch` (a named branch). Default none |
+| `prompts` | (file only) | `review`, `walkthrough` and `reply`, each the absolute path of a template that replaces the built-in prompt. The worker reads it at Run start; a missing file fails the Run |
 
 Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode until the runner container exists (#17), they start but fail every Run with the reason.
 
@@ -64,19 +71,23 @@ A credential names the environment variable that holds the token, and `forge_cre
 
 ## Prompts and tone
 
-- Internal prompts are versioned files in the package, not config.
-- Any layer may add free-text `instructions`, appended to the prompts. Tone goes there. The default prompts are concise and direct.
-- Only the host may replace a whole prompt file, by path. A full replacement could drop injection hardening or the output schema.
+- Internal prompts are versioned files in `apps/server/src/engine/prompts/`, not config.
+- Any layer may add free-text `instructions`, appended to every prompt (review, walkthrough, reply), including a host-replaced one. Tone goes there. The default prompts are concise and direct. Each `review.pathInstructions` entry (`{ path: <glob>, instructions }`) is appended the same way, as instructions for files matching the glob.
+- Only the host may replace a whole prompt file, by path (`prompts`). A full replacement could drop injection hardening or the output schema.
 - `language` sets the language of bot output. Default English.
 
 ## Models
 
 Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. Each takes any OpenAI-compatible endpoint or a named provider. Per-Project overrides stay inside host-set limits. The runner writes pi's `models.json` per Run; no model state persists between Runs. The `summary` role also writes the Status Comment walkthrough after the `review` Run finishes.
 
+## Context Ref
+
+`context.ref` chooses where `AGENTS.md` and skills come from (ADR 0003): `target` (default) is the config ref; `head` is the merge request head; any other value names a branch. `head` and a named branch need the host's `allowedContextRefs`, are ignored with a notice on a Change Request from a fork, and make the Run comment-only unless the named branch is the config ref. The project file itself always comes from the config ref. Whether the target branch is protected or the default comes from `GET /projects/:id/repository/branches/:branch`, so wildcard and group rules count; when that call fails the Run fails for retry. An unprotected non-default target reads the config, `AGENTS.md` and skills from the default branch, and the Run only comments, with a notice in the Status Comment.
+
 ## What gets reviewed
 
-- Default ignore globs cover lockfiles and generated or minified files (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `*.min.js`, `*.map`, and similar). Projects can add more. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
-- Automatic Runs (not explicit commands) skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). Change Requests from forks, or from authors below Developer role, get no automatic Run. A command from a Developer or above starts one.
+- Default ignore globs (`review.ignoreGlobs`) cover lockfiles and minified files: `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `Gemfile.lock`, `composer.lock`, `poetry.lock`, `uv.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.map`. A glob without `/` matches the file name in any directory; one with `/` matches the path from the repository root. Projects can add more. Ignored files are left out of the diff the model reads, and Findings on them are dropped. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
+- Automatic Runs (not explicit commands) skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). The author and label filters run after the config is resolved and skip silently, with stop reason `ignored_author` or `ignored_label`. Change Requests from forks, or from authors below Developer role, get no automatic Run. A command from a Developer or above starts one.
 
 ## Budgets and failures
 
@@ -90,7 +101,7 @@ Roles: `review` (agent loop), `summary` (walkthrough and replies), `fallback`. E
 
 ## Review output
 
-Findings carry a severity (critical, high, medium, low, nit) and a category, with at most `maxFindings` per Review (default 20, the highest severities first). A Finding names a start line, an end line and a side (`old` or `new`). It may carry a suggested replacement of up to 10 lines (configurable), posted as a committable suggestion; suggestions apply to the `new` side only. A Finding outside the diff is posted as a discussion without a position, which stays a resolvable thread. The Status Comment carries a walkthrough. Projects can add path instructions, ignore globs and a minimum severity.
+Findings carry a severity (critical, high, medium, low, nit) and a category, with at most `review.maxFindings` per Review (default 20, the highest severities first). Findings below `review.minSeverity` (default `nit`, so none) are dropped. A Finding names a start line, an end line and a side (`old` or `new`). It may carry a suggested replacement of up to 10 lines (`review.suggestionMaxLines`), posted as a committable suggestion; suggestions apply to the `new` side only. A Finding outside the diff is posted as a discussion without a position, which stays a resolvable thread. The Status Comment carries a walkthrough. Projects can add path instructions, ignore globs and a minimum severity.
 
 ## Commands and replies
 
