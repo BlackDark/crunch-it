@@ -27,6 +27,7 @@ export type ClaimedRun = {
   explicit: boolean;
   overrides: Overrides;
   authorisedHeadSha: string | null;
+  attempt: number;
   headSha: string | null;
   baseSha: string | null;
 };
@@ -58,6 +59,8 @@ export type WorkerDeps = {
   timing?: WorkerTiming;
 };
 
+export const retryDelaysMs = [15_000, 60_000];
+
 export const completeRun: RunExecution = async () => ({ state: "completed" });
 
 // Stands in for the live Forge read until the adapter exists (#7).
@@ -81,6 +84,7 @@ type ClaimRow = {
   explicit: boolean;
   overrides: Overrides;
   authorisedHeadSha: string | null;
+  attempt: number;
   projectId: string;
   iid: string;
   isFork: boolean | null;
@@ -104,16 +108,18 @@ async function claimRun(
   return sql.begin(async (tx) => {
     const [candidate] = await tx<Omit<ClaimRow, "epoch">[]>`
       select r.id, r.change_request_id as "changeRequestId", r.kind, r.explicit,
-             r.overrides, r.authorised_head_sha as "authorisedHeadSha",
+             r.overrides, r.authorised_head_sha as "authorisedHeadSha", r.attempt,
              cr.project_id as "projectId", cr.iid, cr.is_fork as "isFork", cr.paused
       from run r join change_request cr on cr.id = r.change_request_id
-      where r.state = 'queued' and r.not_before <= now()
+      where r.state in ('retry_wait', 'queued') and r.not_before <= now()
         and (cr.lease_owner is null or cr.lease_expires_at <= now())
         and not exists (
           select 1 from run active
           where active.change_request_id = r.change_request_id
-            and active.state in ('running', 'publishing', 'retry_wait'))
-      order by r.not_before, r.id
+            and active.state in ('running', 'publishing', 'retry_wait')
+            and active.id <> r.id
+            and (r.state = 'queued' or active.state <> 'retry_wait'))
+      order by r.state = 'queued', r.not_before, r.id
       limit 1
       for update of r, cr skip locked`;
     if (!candidate) return undefined;
@@ -139,6 +145,7 @@ async function claimRun(
         explicit: candidate.explicit,
         overrides: candidate.overrides,
         authorisedHeadSha: candidate.authorisedHeadSha,
+        attempt: candidate.attempt,
         headSha: null,
         baseSha: null,
       },
@@ -173,6 +180,34 @@ type Ending = Omit<RunOutcome, "state"> & {
   state: RunOutcome["state"] | "skipped";
 };
 
+type SettledRow = {
+  attempt: number;
+  maxAttempts: number;
+  cancelRequested: boolean;
+};
+
+type Transition = {
+  state: Ending["state"] | "retry_wait";
+  attempt: number;
+  delayMs: number | null;
+};
+
+function retryDelay(attempt: number) {
+  return retryDelaysMs[Math.min(attempt, retryDelaysMs.length) - 1] ?? 0;
+}
+
+function transition(row: SettledRow, ending: Ending): Transition {
+  const stay = { attempt: row.attempt, delayMs: null };
+  if (ending.state !== "failed") return { state: ending.state, ...stay };
+  if (row.cancelRequested) return { state: "cancelled", ...stay };
+  if (row.attempt >= row.maxAttempts) return { state: "failed", ...stay };
+  return {
+    state: "retry_wait",
+    attempt: row.attempt + 1,
+    delayMs: retryDelay(row.attempt),
+  };
+}
+
 async function endRun(
   sql: Sql,
   owner: string,
@@ -187,11 +222,21 @@ async function endRun(
         and lease_owner = ${owner} and lease_epoch = ${claim.epoch}
       returning id`;
     if (!released) return false;
+    const [row] = await tx<SettledRow[]>`
+      select attempt, max_attempts as "maxAttempts",
+             cancel_requested_at is not null as "cancelRequested"
+      from run where id = ${claim.run.id} for update`;
+    if (!row) return false;
+    const next = transition(row, ending);
     await tx`
       update run set
-        state = ${ending.state}, stop_reason = ${ending.stopReason ?? null},
+        state = ${next.state}, attempt = ${next.attempt},
+        not_before = case when ${next.delayMs}::int is null then not_before
+          else now() + ${next.delayMs}::int * interval '1 millisecond' end,
+        stop_reason = ${ending.stopReason ?? null},
         error = ${ending.error ?? null}, head_sha = ${claim.run.headSha},
-        base_sha = ${claim.run.baseSha}, finished_at = now()
+        base_sha = ${claim.run.baseSha},
+        finished_at = case when ${next.state} = 'retry_wait' then null else now() end
       where id = ${claim.run.id}`;
     await tx`select pg_notify(${runChannel}, ${String(claim.changeRequest.id)})`;
     return true;

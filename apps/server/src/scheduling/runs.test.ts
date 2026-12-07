@@ -145,7 +145,7 @@ describe("scheduling and claiming Runs", () => {
       const id = await changeRequest();
       const [active] = await sql<{ id: string }[]>`
         insert into run (change_request_id, kind, state, not_before, max_wait_at)
-        values (${id}, 'review', ${state}, now(), now())
+        values (${id}, 'review', ${state}, now() + interval '1 hour', now())
         returning id`;
       await schedule({ kind: "reply", window: "command", explicit: true }, id);
       worker("w1");
