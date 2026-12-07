@@ -1,0 +1,19 @@
+{
+  "name": "crunch-spike-profile-pkg",
+  "version": "1.0.0",
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.SPIKE_SCRIPT_MARKER, 'postinstall ran')\""
+  },
+  "pi": {
+    "extensions": [
+      "./extension.js"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  }
+}
