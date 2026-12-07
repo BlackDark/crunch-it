@@ -1,0 +1,149 @@
+import { z } from "zod";
+
+export const runProtocolVersion = 1;
+
+const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+const lineNumber = z.number().int().positive();
+
+export const modelRoles = ["review", "summary"] as const;
+export type ModelRole = (typeof modelRoles)[number];
+
+export const engineModelSchema = z.strictObject({
+  baseUrl: z.url({ protocol: /^https?$/ }),
+  model: z.string().min(1),
+  /** Name of the environment variable that holds the key; never the key. */
+  apiKeyEnv: envName,
+  contextWindow: z.number().int().positive().default(128_000),
+  maxTokens: z.number().int().positive().default(8_192),
+  cost: z
+    .strictObject({
+      input: z.number().nonnegative(),
+      output: z.number().nonnegative(),
+      cacheRead: z.number().nonnegative(),
+      cacheWrite: z.number().nonnegative(),
+    })
+    .optional(),
+});
+export type EngineModel = z.input<typeof engineModelSchema>;
+
+export const runKinds = ["review", "full_review", "reply"] as const;
+
+export const engineStartSchema = z.strictObject({
+  type: z.literal("start"),
+  version: z.literal(runProtocolVersion),
+  kind: z.enum(runKinds),
+  runDir: z.string().min(1),
+  models: z.strictObject({
+    review: engineModelSchema,
+    summary: engineModelSchema,
+  }),
+  caps: z.strictObject({
+    maxTurns: z.number().int().positive(),
+    maxTokens: z.number().int().positive(),
+  }),
+  profile: z.strictObject({
+    /** Package directories of the active Pi Profile, loaded by path. */
+    packageDirs: z.array(z.string().min(1)),
+    agentsMd: z.string().min(1).optional(),
+  }),
+  /** The Threads a reply Run answers, one reply each. */
+  discussionIds: z.array(z.string().min(1)),
+  simulated: z.boolean(),
+});
+export type EngineStart = z.input<typeof engineStartSchema>;
+
+export const severities = ["critical", "high", "medium", "low", "nit"] as const;
+export const sides = ["old", "new"] as const;
+
+export const findingSchema = z.strictObject({
+  severity: z.enum(severities),
+  category: z.string().min(1).max(64),
+  path: z.string().min(1),
+  startLine: lineNumber,
+  endLine: lineNumber,
+  side: z.enum(sides),
+  message: z.string().min(1),
+  suggestion: z.string().optional(),
+});
+export type Finding = z.infer<typeof findingSchema>;
+
+export const resolutionSchema = z.strictObject({
+  findingId: z.string().min(1),
+  status: z.enum(["open", "fixed"]),
+});
+export type Resolution = z.infer<typeof resolutionSchema>;
+
+export const usageSchema = z.strictObject({
+  role: z.enum(modelRoles),
+  model: z.string(),
+  /** Uncached prompt tokens. */
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cachedTokens: z.number().int().nonnegative(),
+  cacheWriteTokens: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+});
+export type Usage = z.infer<typeof usageSchema>;
+
+export const stopReasons = [
+  "completed",
+  "budget_exceeded",
+  "cancelled",
+  "error",
+] as const;
+export type StopReason = (typeof stopReasons)[number];
+
+const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
+  z.strictObject({
+    version: z.literal(runProtocolVersion),
+    type: z.literal(type),
+    ...shape,
+  });
+
+export const engineEventSchema = z.discriminatedUnion("type", [
+  event("usage", { usage: usageSchema }),
+  event("finding", { finding: findingSchema }),
+  event("resolution", { resolution: resolutionSchema }),
+  event("reply", { discussionId: z.string().min(1), text: z.string() }),
+  event("walkthrough", { text: z.string() }),
+  event("walkthrough_failed", { error: z.string() }),
+  event("end", {
+    stopReason: z.enum(stopReasons),
+    message: z.string(),
+  }),
+]);
+export type EngineEvent = z.infer<typeof engineEventSchema>;
+
+export const runSnapshotSchema = z.strictObject({
+  version: z.literal(1),
+  /** Written by the Change Request author: data for the model, never instructions. */
+  changeRequest: z.strictObject({
+    title: z.string(),
+    description: z.string(),
+  }),
+  diff: z.array(
+    z.strictObject({
+      oldPath: z.string().nullable(),
+      newPath: z.string().nullable(),
+      patch: z.string(),
+    }),
+  ),
+  threads: z.array(
+    z.strictObject({
+      discussionId: z.string(),
+      findingId: z.string().nullable(),
+      resolved: z.boolean(),
+      notes: z.array(z.strictObject({ author: z.string(), body: z.string() })),
+    }),
+  ),
+  openFindings: z.array(
+    findingSchema.omit({ suggestion: true }).extend({ id: z.string() }),
+  ),
+  config: z.strictObject({
+    language: z.string(),
+    instructions: z.string().optional(),
+    suggestionMaxLines: z.number().int().nonnegative(),
+  }),
+});
+export type RunSnapshot = z.infer<typeof runSnapshotSchema>;
