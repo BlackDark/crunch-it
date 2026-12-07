@@ -26,8 +26,13 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 | `webhookSecretVersion` | `CRUNCH_IT_WEBHOOK_SECRET_VERSION` | Key version of `webhookSecret`, default 1 |
 | `webhookPreviousSecret` | `CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET` | The master secret before the last rotation, valid as version `webhookSecretVersion - 1` |
 | `forges` | (file only) | The allow-list, see Onboarding |
+| `repoCacheDir` | `CRUNCH_IT_REPO_CACHE_DIR` | Absolute path of the repo cache, default `<tmpdir>/crunch-it/repos` |
+| `repoCacheMaxAgeDays` | `CRUNCH_IT_REPO_CACHE_MAX_AGE_DAYS` | Remove a clone unused for this many days, default 7 |
+| `repoCacheMaxSizeGb` | `CRUNCH_IT_REPO_CACHE_MAX_SIZE_GB` | Remove the least recently used clones while the cache is larger, default 20 |
+| `repoCacheSweepMinutes` | `CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES` | Interval of the cache and Run directory sweep, default 60 |
+| `runDir` | `CRUNCH_IT_RUN_DIR` | Absolute path under which each Run gets its directory, default `<tmpdir>/crunch-it/runs` |
 
-Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development.
 
 ## Onboarding
 

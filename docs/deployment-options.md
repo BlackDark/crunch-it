@@ -26,12 +26,12 @@ The runner container runs a small supervisor, not pi itself.
 
 ## The Run directory
 
-Created by the worker on a volume both containers mount, with group access through the pod's `fsGroup` (the containers run as different non-root users and cannot `chown`).
+Created by the worker on a volume both containers mount, with group access through the pod's `fsGroup` (the containers run as different non-root users and cannot `chown`). Every directory has the setgid bit, so new entries keep the volume's group. The Run directory itself and `repo/`, `context/` and `snapshot/` are `2750`, `agent/` and `tmp/` are `2770`, and exported files are `640` (`750` when executable). Each Run directory is named by a random UUID under `runDir` (`docs/config.md`).
 
 | Path | Content | Runner access |
 | --- | --- | --- |
 | `repo/` | Export of the head commit, no `.git` data | read |
-| `context/` | The Context Ref's `AGENTS.md` and skills | read |
+| `context/` | The Context Ref's `AGENTS.md`, and its `.agents/skills/` as `skills/` | read |
 | `snapshot/` | Diff, threads, open Findings, config, merge request title and description (marked untrusted) | read, not exposed to agent tools |
 | `agent/` | pi's agent directory for this Run (`settings.json`, `models.json`, links into the profile) | read and write, not exposed to agent tools |
 | `tmp/` | `TMPDIR` | read and write, not exposed to agent tools |
@@ -42,7 +42,7 @@ The profile is mounted read-only into the runner container and read-write only w
 
 - The runner container has its own non-root user, no service account token, a read-only root filesystem, and only the Run directory, the IPC volume and the profile mounted. It cannot see the repo cache, other Projects' files or the worker's environment.
 - All model keys, and the secrets of non-Forge profile packages, are mounted only into the runner container. The worker passes the names of the variables a Run needs, never values. The worker never calls a model.
-- The worker prepares the Run directory. The export has no `.git` data, hooks, filters, LFS or submodules, and `export-ignore` does not hide files (the export reads trees and blobs directly, with `git ls-tree` and `git cat-file --batch`, never `git checkout-index` or `git archive`). Symlinks whose target leaves `repo/` are skipped, and every symlink is skipped in `context/`, because pi's loader reads those files directly and a link to `/proc/self/environ` would put the runner's keys into the prompt. The worker fetches every blob it needs under the per-project lock, with credentials in the environment of the command that fetches, so the runner never triggers a lazy fetch and a partial clone never makes an unauthenticated blob request.
+- The worker prepares the Run directory. The export has no `.git` data, hooks, filters, LFS or submodules, and `export-ignore` does not hide files (the export reads trees and blobs directly, with `git ls-tree` and `git cat-file --batch`, never `git checkout-index` or `git archive`). Symlinks whose target leaves `repo/`, or points nowhere, are skipped, and every symlink is skipped in `context/`, because pi's loader reads those files directly and a link to `/proc/self/environ` would put the runner's keys into the prompt. The worker fetches every blob it needs under the per-project lock, with credentials in the environment of the command that fetches, so the runner never triggers a lazy fetch and a partial clone never makes an unauthenticated blob request. Those blobs are the head tree, the Context Ref's files, and the old side of the diffs from the base and the last reviewed commit to the head. Every `git` command runs with a minimal environment: no global or system config, hooks pointed at `/dev/null`, no credential helper, and `GIT_NO_LAZY_FETCH=1`, so only an explicit fetch talks to the Forge.
 - Forge credentials reach `git` through environment variables (`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` for a header scoped to the Forge's origin, `http.<forge-origin>.extraHeader`, never the unscoped form, so a redirect cannot carry the token to another host) or an askpass helper. Never on the command line, where other users can read it through `/proc/<pid>/cmdline`, and never in a clone's config.
 - Agent tools are confined. `grep`, `find` and `ls` work on `repo/` only. `read` accepts paths whose real path is inside `repo/`, `context/skills/` or a skill root of the active profile (each loaded skill's `baseDir`, `docs/pi-profile.md`), and nothing else, so a prompt-injected agent cannot read `agent/`, `tmp/` or `snapshot/`. pi's built-in versions accept absolute paths and `..` with no containment, so they are replaced.
 - Reply Runs run in the same runner, with the same limits. Their `tools` allowlist holds the confined read tools, `get_diff`, `list_threads` and web tools if the profile allows them, never `submit_finding` or `resolve_finding`.
@@ -78,7 +78,7 @@ The image starts a role from its first argument (`crunch-it api`, `crunch-it run
 - Incremental Reviews keep prompts small. A cached system prompt and repo guidance prefix lets providers reuse their prompt cache.
 - Pod and container memory limits sized for one Run.
 - Size, token and cost caps per Run abort work early instead of finishing it.
-- Cache cleanup by age and total size runs on a timer, never during a Run.
+- Cache cleanup by age and total size runs at worker start and then on a timer (`repoCacheSweepMinutes`). It never removes a clone that a Run is preparing or holds, so deleting the cache only slows the next Run, which clones again.
 
 ## Network policy
 
