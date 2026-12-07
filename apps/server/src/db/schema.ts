@@ -3,12 +3,14 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -179,6 +181,9 @@ export const run = pgTable(
     plan: jsonb("plan"),
     bulkPublishedAt: timestamp("bulk_published_at", { withTimezone: true }),
     configHash: text("config_hash"),
+    profileSpecId: bigint("profile_spec_id", { mode: "number" }).references(
+      (): AnyPgColumn => profileSpec.id,
+    ),
     stopReason: text("stop_reason"),
     error: text("error"),
     createdAt: createdAt(),
@@ -251,4 +256,59 @@ export const modelCall = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("model_call_run").on(table.runId)],
+);
+
+export const profileStatus = pgEnum("profile_status", [
+  "pending",
+  "building",
+  "ready",
+  "failed",
+  "pruned",
+]);
+
+export const profileSpec = pgTable(
+  "profile_spec",
+  {
+    id: id(),
+    hash: text("hash").notNull(),
+    spec: jsonb("spec").notNull(),
+    status: profileStatus("status").notNull().default("pending"),
+    buildError: text("build_error"),
+    active: boolean("active").notNull().default(false),
+    author: text("author").notNull(),
+    claimedBy: text("claimed_by"),
+    claimEpoch: bigint("claim_epoch", { mode: "number" }).notNull().default(0),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    builtAt: timestamp("built_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("profile_spec_one_active").on(table.active).where(sql`active`),
+    index("profile_spec_status").on(table.status),
+  ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+export const profileArtifact = pgTable("profile_artifact", {
+  profileSpecId: bigint("profile_spec_id", { mode: "number" })
+    .primaryKey()
+    .references(() => profileSpec.id, { onDelete: "cascade" }),
+  sha256: text("sha256").notNull(),
+  sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+  unpackedBytes: bigint("unpacked_bytes", { mode: "number" }).notNull(),
+  chunkCount: integer("chunk_count").notNull(),
+  createdAt: createdAt(),
+});
+
+export const profileArtifactChunk = pgTable(
+  "profile_artifact_chunk",
+  {
+    profileSpecId: bigint("profile_spec_id", { mode: "number" })
+      .notNull()
+      .references(() => profileArtifact.profileSpecId, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    data: bytea("data").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.profileSpecId, table.chunkIndex] })],
 );
