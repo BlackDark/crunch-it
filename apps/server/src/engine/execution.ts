@@ -6,8 +6,11 @@ import type {
 } from "@crunch-it/core";
 import type {
   ClaimedRun,
+  Lease,
+  RunControl,
   RunEndState,
   RunExecution,
+  RunOutcome,
 } from "../scheduling/worker.ts";
 import { type RunReport, runEngine } from "./client.ts";
 
@@ -15,6 +18,12 @@ export type PreparedRun = {
   runDir: string;
   /** The Threads a reply Run answers. */
   discussionIds: string[];
+  /** Publishes the report; an outcome replaces the one from the stop reason. */
+  finish(
+    report: RunReport,
+    lease: Lease,
+    control: RunControl,
+  ): Promise<RunOutcome | undefined>;
   release(): Promise<void>;
 };
 
@@ -27,7 +36,6 @@ export type EngineExecutionDeps = {
   caps: EngineStart["caps"];
   profile: EngineStart["profile"];
   simulated: boolean;
-  onReport(run: ClaimedRun, report: RunReport): Promise<void>;
 };
 
 const outcomes: Record<StopReason, RunEndState> = {
@@ -54,7 +62,7 @@ export function engineExecution(
   }
   return {
     ok: true,
-    value: async (run, _lease, control) => {
+    value: async (run, lease, control) => {
       if (run.kind === "cleanup") return { state: "completed" };
       const prepared = await deps.prepare(run, control.signal);
       if (!prepared.ok) return { state: "failed", error: prepared.error };
@@ -75,7 +83,12 @@ export function engineExecution(
           signal: control.signal,
         });
         if (!result.ok) return { state: "failed", error: result.error };
-        await deps.onReport(run, result.value);
+        const finished = await prepared.value.finish(
+          result.value,
+          lease,
+          control,
+        );
+        if (finished) return finished;
         const { stopReason, message } = result.value;
         return {
           state: outcomes[stopReason],

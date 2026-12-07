@@ -48,7 +48,8 @@ export type RunEndState =
   | "completed"
   | "failed"
   | "budget_exceeded"
-  | "cancelled";
+  | "cancelled"
+  | "superseded";
 
 export type RunOutcome =
   | {
@@ -106,7 +107,7 @@ export type WorkerDeps = {
 
 export const completeRun: RunExecution = async () => ({ state: "completed" });
 
-// Stands in for the live Forge read until the adapter exists (#7).
+// Reads the stored row, for tests that run without a Forge.
 export function rowLiveState(sql: Sql): LiveStateReader {
   return async (changeRequest) => {
     const [row] = await sql<
@@ -120,7 +121,14 @@ export function rowLiveState(sql: Sql): LiveStateReader {
   };
 }
 
-type SkipReason = "draft" | "paused" | "fork" | "authorised_head_moved";
+type SkipReason =
+  | "draft"
+  | "paused"
+  | "fork"
+  | "ignored_label"
+  | "authorised_head_moved";
+
+const ignoredLabel = "no-review";
 
 function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   const { run, changeRequest } = claim;
@@ -131,6 +139,7 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   if (live.draft === true) return "draft";
   if (changeRequest.paused) return "paused";
   if (changeRequest.isFork) return "fork";
+  if (live.labels.includes(ignoredLabel)) return "ignored_label";
   return undefined;
 }
 

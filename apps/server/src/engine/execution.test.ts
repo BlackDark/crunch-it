@@ -54,20 +54,21 @@ async function deps(
     caps: { maxTurns: 10, maxTokens: 100_000 },
     profile: { packageDirs: [] },
     simulated: true,
-    async prepare() {
+    async prepare(claimed) {
       const run = makeRunDir();
       return {
         ok: true,
         value: {
           runDir: run.dir,
           discussionIds: [],
+          async finish(report) {
+            reports.push([claimed, report]);
+            return undefined;
+          },
           release: async () =>
             rmSync(run.dir, { recursive: true, force: true }),
         },
       };
-    },
-    async onReport(run, report) {
-      reports.push([run, report]);
     },
     reports,
     ...overrides,

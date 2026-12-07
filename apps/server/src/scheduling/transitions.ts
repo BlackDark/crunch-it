@@ -76,7 +76,8 @@ export type Ending =
         | "skipped"
         | "failed"
         | "budget_exceeded"
-        | "cancelled";
+        | "cancelled"
+        | "superseded";
       stopReason?: string;
       error?: string;
     }
@@ -85,7 +86,8 @@ export type Ending =
 
 export function afterEnding(run: SettlingRun, ending: Ending): Transition {
   if (run.state === "publishing") {
-    if (ending.state === "completed") return stay(run, "completed");
+    if (ending.state === "completed" || ending.state === "superseded")
+      return stay(run, ending.state);
     if (ending.state === "shutdown")
       return { ...stay(run, "publishing"), delayMs: 0 };
     return afterPublishError(
