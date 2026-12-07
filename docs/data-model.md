@@ -84,6 +84,8 @@ A publish is many Forge calls followed by database writes, and `bulk_publish` do
 7. Resolve the discussions of fixed Findings, by discussion id, so a thread a human replied in resolves whole, and mark each Finding `fixed` in Postgres as soon as the Forge confirms it. A thread resolved by the Bot User is read back as `fixed`, never as a human dismissal.
 8. Approve or unapprove according to the Verdict. A conflict here skips approval and leaves the rest done.
 9. Update the Status Comment with the walkthrough from the plan, finding an existing one by its marker before creating a new one.
+
+Until Verdict policy exists (#13), a Review asks for changes when it has a `critical` or `high` Finding and is `reviewed` otherwise, and a comment-only Run (ADR 0003) sends no reviewer state. The neutraliser escapes a quick action as `\/command`, which GitLab 19.6.2 does not run (`apps/server/src/publishing/publish.gitlab.test.ts`).
 10. Advance `last_reviewed_sha` and `last_reviewed_target_branch` and mark the Run `completed`.
 
 A review command on a change request with no new commits still reads thread state, re-evaluates the Verdict and updates the reviewer state, so a human dismissing the last blocking Finding and asking for a review lifts the block.

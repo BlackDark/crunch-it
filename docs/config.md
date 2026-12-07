@@ -31,8 +31,10 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 | `repoCacheMaxSizeGb` | `CRUNCH_IT_REPO_CACHE_MAX_SIZE_GB` | Remove the least recently used clones while the cache is larger, default 20 |
 | `repoCacheSweepMinutes` | `CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES` | Interval of the cache and Run directory sweep, default 60 |
 | `runDir` | `CRUNCH_IT_RUN_DIR` | Absolute path under which each Run gets its directory, default `<tmpdir>/crunch-it/runs` |
+| `models` | (file only) | `review` and `summary`, each `{ baseUrl, model, apiKeyEnv }` plus optional `contextWindow`, `maxTokens` and `cost`; `apiKeyEnv` names the variable holding the key |
+| `scenarioFile` | `CRUNCH_IT_SCENARIO_FILE` | Absolute path of a scenario file; `development` mode only. The worker replays it as the model and every Review is marked simulated |
 
-Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode until the runner container exists (#17), they start but fail every Run with the reason.
 
 ## Onboarding
 
