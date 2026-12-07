@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { type HostConfig, hostConfigSchema } from "@crunch-it/core";
+import {
+  type HostConfig,
+  hostConfigSchema,
+  type Result,
+} from "@crunch-it/core";
 import { parse } from "yaml";
 import type { z } from "zod";
-
-export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const keysByEnvName = {
   DATABASE_URL: "databaseUrl",

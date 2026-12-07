@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
+import type { Result } from "@crunch-it/core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import type { Result } from "../host-config.ts";
 import { connect } from "./client.ts";
 
 const migrationsFolder = fileURLToPath(

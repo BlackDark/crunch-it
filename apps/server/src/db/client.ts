@@ -1,5 +1,5 @@
+import type { Result } from "@crunch-it/core";
 import postgres from "postgres";
-import type { Result } from "../host-config.ts";
 
 export type Sql = postgres.Sql;
 

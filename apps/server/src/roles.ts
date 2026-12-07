@@ -1,8 +1,7 @@
-import type { HostConfig, Role } from "@crunch-it/core";
+import type { HostConfig, Result, Role } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { connect, isReachable } from "./db/client.ts";
 import { healthApp } from "./health.ts";
-import type { Result } from "./host-config.ts";
 
 export const defaultPorts: Record<Role, number> = {
   api: 8080,
