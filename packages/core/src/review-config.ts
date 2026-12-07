@@ -8,7 +8,7 @@ import {
   configLayerShape,
 } from "./config-layer.ts";
 import { type HostConfig, hostConfigSchema } from "./host-config.ts";
-import type { severities } from "./run-protocol.ts";
+import { type Finding, severities } from "./run-protocol.ts";
 
 export type ReviewConfig = {
   language: string;
@@ -182,4 +182,18 @@ export function skipsAutomaticRun(
 
 export function configJsonSchema() {
   return configLayerSchema.toJSONSchema({ target: "draft-2020-12" });
+}
+
+const rank = (severity: Finding["severity"]) => severities.indexOf(severity);
+
+/** The Findings a Review publishes, highest severity first. */
+export function selectFindings<T extends Pick<Finding, "severity" | "path">>(
+  config: ReviewConfig,
+  findings: T[],
+): T[] {
+  const floor = rank(config.review.minSeverity);
+  return findings
+    .filter((f) => rank(f.severity) <= floor && !isIgnoredPath(config, f.path))
+    .sort((a, b) => rank(a.severity) - rank(b.severity))
+    .slice(0, config.review.maxFindings);
 }

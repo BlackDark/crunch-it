@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   configJsonSchema,
+  type Finding,
   hostConfigSchema,
   hostLayer,
   isIgnoredPath,
   readConfigLayer,
   resolveReviewConfig,
+  selectFindings,
   skipsAutomaticRun,
 } from "./index.ts";
 
@@ -186,5 +188,32 @@ describe("configJsonSchema", () => {
       "utf8",
     );
     expect(JSON.parse(file)).toEqual(configJsonSchema());
+  });
+});
+
+describe("selectFindings", () => {
+  const finding = (severity: Finding["severity"], path = "src/app.ts") => ({
+    severity,
+    category: "correctness",
+    path,
+    startLine: 1,
+    endLine: 1,
+    side: "new" as const,
+    message: `${severity} in ${path}`,
+  });
+
+  it("drops ignored paths and low severities, then keeps the highest first up to maxFindings", () => {
+    const { config } = resolveReviewConfig([
+      { review: { minSeverity: "medium", maxFindings: 2 } },
+    ]);
+    expect(
+      selectFindings(config, [
+        finding("medium"),
+        finding("low"),
+        finding("critical", "web/pnpm-lock.yaml"),
+        finding("high"),
+        finding("critical"),
+      ]).map((f) => f.message),
+    ).toEqual(["critical in src/app.ts", "high in src/app.ts"]);
   });
 });
