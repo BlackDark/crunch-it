@@ -21,6 +21,8 @@ const columns = (sql: Sql) => sql`
   id::int, hash, spec, status, active, author,
   build_error as "buildError", created_at as "createdAt"`;
 
+export const profileChannel = "crunch_it_profile_spec";
+
 const seedLockId = 7_319_840_311_046_002n;
 
 /** Integrity hashes of the packages still in `spec`, so a changed pin is not checked against its old hash. */
@@ -46,6 +48,7 @@ export async function insertSpec(
     values (${profileSpecHash(stored)}, ${sql.json(stored)}, ${author})
     returning ${columns(sql)}`;
   if (!row) throw new Error("insert into profile_spec returned no row");
+  await sql`select pg_notify(${profileChannel}, ${String(row.id)})`;
   return row;
 }
 

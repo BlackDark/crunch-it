@@ -7,6 +7,7 @@ import { loadScenario, startScenarioModel } from "./engine/scenario-model.ts";
 import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
+import { startBuilder } from "./profile/builder.ts";
 import { gitlabLiveState } from "./publishing/forge-context.ts";
 import { reviewExecution } from "./publishing/review-execution.ts";
 import { cleanupExecution, runNotices } from "./publishing/run-notices.ts";
@@ -198,6 +199,21 @@ export async function startRole(
       onRunNotice: runNotices(notices),
     });
     stops.push(() => worker.stop());
+  }
+  if (role === "builder" || role === "all") {
+    const builder = startBuilder({
+      sql: sql.value,
+      owner: `${hostname()}:${process.pid}:${randomUUID()}`,
+      env: process.env,
+      seed: config.profile,
+      limits: {
+        maxTarballBytes: config.profileMaxTarballMb * 1024 ** 2,
+        maxUnpackedBytes: config.profileMaxUnpackedMb * 1024 ** 2,
+      },
+      keep: config.profileKeep,
+      leaseMs: 60_000,
+    });
+    stops.push(() => builder.stop());
   }
   const app = healthApp(role, () => isReachable(sql.value));
   const keyring = webhookKeyring(config);

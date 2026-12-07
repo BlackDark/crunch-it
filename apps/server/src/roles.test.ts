@@ -16,6 +16,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { migrateDatabase } from "./db/migrate.ts";
 import { runCli, startCli } from "./test-support/cli.ts";
 import { createTestDatabase } from "./test-support/database.ts";
+import {
+  extensionPackage,
+  startNpmRegistry,
+} from "./test-support/npm-registry.ts";
+import { specRows } from "./test-support/profile.ts";
 import { seedProject } from "./test-support/project.ts";
 
 const running: ChildProcess[] = [];
@@ -181,6 +186,44 @@ describe("api role webhook ingress", () => {
     ]);
     await sql.end();
   });
+});
+
+describe("builder role", () => {
+  it("seeds the spec from the host config on first start and builds it", async () => {
+    const databaseUrl = await createTestDatabase();
+    const migrated = await migrateDatabase(databaseUrl);
+    if (!migrated.ok) throw new Error(migrated.error);
+    const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    const registry = await startNpmRegistry([
+      extensionPackage("crunch-tools", "1.0.0", "fixture_tool"),
+    ]);
+    const configPath = join(
+      await mkdtemp(join(tmpdir(), "crunch-it-")),
+      "host.yaml",
+    );
+    await writeFile(
+      configPath,
+      "profile:\n  packages: [npm:crunch-tools@1.0.0]\n",
+    );
+
+    await startRole("builder", {
+      CRUNCH_IT_CONFIG: configPath,
+      DATABASE_URL: databaseUrl,
+      npm_config_registry: registry.url,
+    });
+
+    await expect
+      .poll(() => specRows(sql), { timeout: 30_000 })
+      .toEqual([
+        expect.objectContaining({
+          status: "ready",
+          active: true,
+          author: "host config",
+        }),
+      ]);
+    await registry.close();
+    await sql.end();
+  }, 60_000);
 });
 
 describe("runner control socket", () => {
