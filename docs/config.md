@@ -21,17 +21,38 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 | `mode` | `CRUNCH_IT_MODE` | `production` (default) or `development` |
 | `databaseUrl` | `DATABASE_URL` | `postgres://` or `postgresql://` URL |
 | `port` | `CRUNCH_IT_PORT` | Listen port; defaults per role (`docs/deployment-options.md`) |
+| `publicUrl` | `CRUNCH_IT_PUBLIC_URL` | Base URL the Forge sends webhooks to |
+| `webhookSecret` | `CRUNCH_IT_WEBHOOK_SECRET` | Master secret for webhook signing tokens, at least 32 characters |
+| `webhookSecretVersion` | `CRUNCH_IT_WEBHOOK_SECRET_VERSION` | Key version of `webhookSecret`, default 1 |
+| `webhookPreviousSecret` | `CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET` | The master secret before the last rotation, valid as version `webhookSecretVersion - 1` |
+| `forges` | (file only) | The allow-list, see Onboarding |
 
-Unknown keys are rejected. `databaseUrl` is required for `api`, `worker`, `builder`, `all` and `crunch-it migrate`. The `runner` rejects it in production mode.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`.
 
 ## Onboarding
 
-A host allow-list names the Forge groups and Projects to review and which credential each uses. Archived projects are skipped. Subgroups are included only with `includeSubgroups: true` on the entry. The bot's own username is read from the credential's `GET /user`. The service creates `project` rows from it and checks webhook registration periodically.
+A host allow-list names the Forge groups and Projects to review and which credential each uses:
 
-- Webhooks carry a signing token in GitLab's `whsec_` plus base64 format (32 bytes). It is derived, not stored: HMAC of a host master secret over the forge instance, the project id and a key version. Each project's webhook URL includes its project id, and verification uses that project's derived token only. GitLab never returns a signing token after creation, so deriving it avoids storing one. Rotating the master secret keeps the previous one valid for verification: the receiver tries the current secret and version first, then the previous one, whatever version the project row holds. `crunch-it webhook sync` updates each registered hook in place (`PUT /projects/:id/hooks/:hook_id`, never delete and recreate) and records the version on the project, and for a project with `registerWebhook: false` the operator runs it after pasting the new token. Rotation is an operator command, not a background reconciler. The project id in the URL and in the HMAC input is the service's own project row id. `crunch-it webhook token <project>` prints a project's token for manual setup.
+```yaml
+publicUrl: https://crunch-it.example.com
+forges:
+  - baseUrl: https://gitlab.example.com
+    credentials:
+      bot: { tokenEnv: GITLAB_BOT_TOKEN }
+      reader: { tokenEnv: GITLAB_READ_TOKEN }
+    projects:
+      - { project: team/app, credential: bot }
+      - { project: team/legacy, credential: bot, registerWebhook: false }
+    groups:
+      - { group: platform, credential: bot, discoveryCredential: reader, includeSubgroups: true }
+```
+
+A credential names the environment variable that holds the token, and `forge_credential` stores only that name. Archived projects are skipped. Subgroups are included only with `includeSubgroups: true` on the entry. A Project named by a `projects` entry and also found through a group keeps the `projects` entry's settings. The `worker` (or `all`) runs onboarding at start and every 10 minutes, one replica at a time under a Postgres advisory lock. Each run stores the raw `GET /metadata` response and its version on `forge_instance` (#7 interprets it), reads the Bot User id and username from each credential's `GET /user`, creates or updates `project` rows, and registers a webhook again when it is gone from the Forge. If the allow-list cannot be read (a failed group or project lookup), the run disables nothing. Rotating a project access token keeps its Bot User on GitLab, so it needs only the new value in the environment variable.
+
+- Webhooks carry a signing token in GitLab's `whsec_` plus base64 format (32 bytes). It is derived, not stored: HMAC-SHA256 keyed with the host master secret over `<forge instance id>:<project id>:<key version>`, where both ids are the service's own row ids. `deriveSigningToken` and `verifyWebhook` in `packages/core` implement it. Verification follows Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) and rejects a timestamp more than 5 minutes off in either direction. The webhook URL is `<publicUrl>/webhooks/<project id>`, and the hook subscribes to merge request and comment events only. Verification uses that project's derived token only. GitLab never returns a signing token after creation, so deriving it avoids storing one. To rotate the master secret, move the old value to `webhookPreviousSecret`, set the new one with `webhookSecretVersion` one higher, roll it out, then run `crunch-it webhook sync`. The previous secret stays valid for verification: the receiver tries the current secret and version first, then the previous one, whatever version the project row holds. `crunch-it webhook sync` updates each registered hook in place (`PUT /projects/:id/hooks/:hook_id`, never delete and recreate) and records the version on the project, and for a project with `registerWebhook: false` the operator runs it after pasting the new token. Rotation is an operator command, not a background reconciler. `crunch-it webhook token <project>` prints a project's token under the current key version for manual setup, and exits with 1 for a project that is not onboarded.
 - A manually registered webhook uses the same signing token (`crunch-it webhook token <project>`). The legacy secret token header is not supported (`docs/backlog.md`).
 - Registering a webhook needs Maintainer role on GitLab. Reviewing needs only Developer. A `404` from the member lookup means the user is not a member. A failed fetch of `crunch-it-settings` or `.crunch-it.yml` (anything but a 404, which means the file is absent) fails the Run for retry, so a 502 never drops a tightening layer. A project can set `registerWebhook: false` so an operator registers the hook by hand and the Bot User keeps the lower role.
-- Group discovery and reading `crunch-it-settings` can use a separate read-only credential, because a project access token sees only its own project.
+- Group discovery and reading `crunch-it-settings` can use a separate read-only credential (`discoveryCredential` on a group entry), because a project access token sees only its own project.
 - A webhook for a Project not on the allow-list, for a disabled project, or whose payload names another project than its URL is rejected. Removing a project marks it disabled and stops its events. It deletes the webhook only when `registerWebhook` is true.
 
 ## Prompts and tone
