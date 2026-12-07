@@ -31,7 +31,11 @@ export type ClaimedRun = {
   baseSha: string | null;
 };
 
-export type RunOutcome = { state: "completed" };
+export type RunOutcome = {
+  state: "completed" | "failed" | "budget_exceeded" | "cancelled";
+  stopReason?: string;
+  error?: string;
+};
 export type RunExecution = (
   run: ClaimedRun,
   lease: Lease,
@@ -165,10 +169,8 @@ function skipReason(claim: Claim, live: LiveState): SkipReason | undefined {
   return undefined;
 }
 
-type Ending = {
-  state: "completed" | "skipped" | "failed";
-  stopReason?: string;
-  error?: string;
+type Ending = Omit<RunOutcome, "state"> & {
+  state: RunOutcome["state"] | "skipped";
 };
 
 async function endRun(
