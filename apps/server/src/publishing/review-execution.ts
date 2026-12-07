@@ -39,7 +39,9 @@ import {
   publishReview,
   type Thread,
 } from "./publish-review.ts";
+import { runCost, runTotals } from "./run-cost.ts";
 import {
+  type RunFailure,
   type RunLine,
   renderStatus,
   writeStatusComment,
@@ -193,14 +195,36 @@ async function history(sql: Sql, run: ClaimedRun): Promise<RunLine[]> {
     where change_request_id = ${run.changeRequestId} and id <> ${run.id}
       and state not in ('queued', 'skipped')
     order by id desc limit 5`;
-  return rows.map((row) => ({ ...row, id: Number(row.id) }));
+  const totals = await runTotals(
+    sql,
+    rows.map((row) => Number(row.id)),
+  );
+  return rows.map((row) => ({
+    ...row,
+    id: Number(row.id),
+    totals: totals.get(Number(row.id)),
+  }));
+}
+
+/** A failure that is not the last attempt goes to retry_wait. */
+function failureView(run: ClaimedRun, outcome: RunOutcome) {
+  if (outcome.state !== "failed") return {};
+  const failure = {
+    error: outcome.error ?? "unknown error",
+    attempt: run.attempt,
+    maxAttempts: run.maxAttempts,
+  };
+  return {
+    failure,
+    state: failure.attempt < failure.maxAttempts ? "retry_wait" : "failed",
+  };
 }
 
 async function updateStatus(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
   run: ClaimedRun,
-  current: { state: string; create: boolean },
+  current: { state: string; create: boolean; failure?: RunFailure },
   view: RunState,
 ): Promise<Result<void>> {
   const written = await writeStatusComment(context, {
@@ -217,6 +241,8 @@ async function updateStatus(
       walkthrough: view.walkthrough,
       notices: view.notices,
       simulated: deps.simulated,
+      cost: await runCost(deps.sql, run),
+      failure: current.failure,
     }),
   });
   if (!written.ok) return written;
@@ -378,11 +404,12 @@ export function reviewExecution(
         lease.signal,
       );
       if (closing.ok && !lease.signal.aborted) {
+        const { failure, state } = failureView(run, outcome);
         const ended = await updateStatus(
           deps,
           { ...closing.value, statusCommentId: entry.context.statusCommentId },
           run,
-          { state: outcome.state, create: false },
+          { state: state ?? outcome.state, create: false, failure },
           entry.view,
         );
         if (!ended.ok) console.error(`status comment: ${ended.error}`);

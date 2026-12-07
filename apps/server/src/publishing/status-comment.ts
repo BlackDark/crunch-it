@@ -1,16 +1,25 @@
 import {
+  codeBlock,
   noteMarker,
   type Result,
   renderNote,
   statusMarker,
 } from "@crunch-it/core";
 import type { MergeRequestTarget } from "./publish-review.ts";
+import type { RunCost, Tokens, Totals } from "./run-cost.ts";
 
 export type RunLine = {
   id: number;
   kind: string;
   state: string;
   headSha: string | null;
+  totals?: Totals;
+};
+
+export type RunFailure = {
+  error: string;
+  attempt: number;
+  maxAttempts: number;
 };
 
 export type StatusView = {
@@ -20,9 +29,15 @@ export type StatusView = {
   walkthrough?: string;
   notices: string[];
   simulated: boolean;
+  cost?: RunCost;
+  /** Set when the Run failed; the last attempt makes it permanent. */
+  failure?: RunFailure;
 };
 
+const errorLimit = 500;
+
 const headings: Record<string, string> = {
+  retry_wait: "Retrying after a failure",
   running: "Reviewing",
   publishing: "Publishing the Review",
   publish_retry: "Publishing again after a Forge error",
@@ -34,9 +49,50 @@ const headings: Record<string, string> = {
   skipped: "Skipped",
 };
 
+const count = (n: number) => n.toLocaleString("en-US");
+
+const tokens = (t: Tokens) =>
+  `${count(t.input)} input, ${count(t.output)} output, ${count(t.cached)} cached tokens`;
+
+const usd = (cost: number) => `$${cost.toFixed(4)}`;
+
+const total = (t: Totals) => `${t.unpriced ? ">= " : ""}${usd(t.cost)}`;
+
 function runLine(run: RunLine) {
   const head = run.headSha ? ` at \`${run.headSha.slice(0, 8)}\`` : "";
-  return `- Run ${run.id} (${run.kind}${head}): ${run.state}`;
+  const cost = run.totals?.calls ? ` · ${total(run.totals)}` : "";
+  return `- Run ${run.id} (${run.kind}${head}): ${run.state}${cost}`;
+}
+
+function details(summary: string, lines: string[]) {
+  return `<details><summary>${summary}</summary>\n\n${lines.join("\n")}\n\n</details>`;
+}
+
+function costSegments(cost: RunCost) {
+  if (cost.calls.length === 0) return [];
+  return [
+    `**Cost** · this Run: ${total(cost.run)} (${tokens(cost.run)}) · this Change Request: ${total(cost.changeRequest)}`,
+    details(
+      "Model calls",
+      cost.calls.map(
+        (call) =>
+          `- ${call.role} \`${call.model}\`: ${tokens(call)} · ${call.cost === null ? "n/a" : usd(call.cost)}`,
+      ),
+    ),
+  ];
+}
+
+function failureSegments(failure: RunFailure) {
+  const error = codeBlock(failure.error.slice(0, errorLimit));
+  if (failure.attempt < failure.maxAttempts)
+    return [
+      `Attempt ${failure.attempt} of ${failure.maxAttempts} failed; the Run tries again.`,
+      error,
+    ];
+  return [
+    `> [!caution]\n> The Review failed after ${failure.attempt} attempts. The previous Verdict stays.`,
+    error,
+  ];
 }
 
 export function renderStatus(view: StatusView) {
@@ -47,12 +103,13 @@ export function renderStatus(view: StatusView) {
     segments.push(
       "Simulated Review: a scenario model wrote it, not a real one.",
     );
+  if (view.failure) segments.push(...failureSegments(view.failure));
   segments.push(...view.notices);
   if (view.walkthrough) segments.push("**Walkthrough**", view.walkthrough);
-  segments.push(
-    "**Last Runs**",
-    [view.current, ...view.history].map(runLine).join("\n"),
-  );
+  if (view.cost) segments.push(...costSegments(view.cost));
+  segments.push(runLine(view.current));
+  if (view.history.length > 0)
+    segments.push(details("Run history", view.history.map(runLine)));
   return renderNote({ segments, marker: statusMarker });
 }
 
