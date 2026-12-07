@@ -29,7 +29,10 @@ describe("cancelling Runs on a newer push", () => {
       if (h.executions.length === 0) {
         void h.push(id, "sha-1");
         await aborted(control);
-        published.push(await control.startPublishing({ findings: 1 }));
+        published.push(
+          (await control.startPublishing(async () => ({ findings: 1 }))) !==
+            undefined,
+        );
       }
       return { state: "completed" };
     });
@@ -99,7 +102,10 @@ describe("cancelling Runs on a newer push", () => {
       if (run.kind === "reply") {
         await finish.opened;
         cancelled.push(control.signal.aborted);
-        cancelled.push(!(await control.startPublishing({ replies: 1 })));
+        cancelled.push(
+          (await control.startPublishing(async () => ({ replies: 1 }))) ===
+            undefined,
+        );
       }
       return { state: "completed" };
     });
@@ -128,7 +134,7 @@ describe("cancelling Runs on a newer push", () => {
     const signals: boolean[] = [];
     h.worker("w1", async (_run, _lease, control) => {
       if (h.executions.length > 0) return { state: "completed" };
-      await control.startPublishing({ findings: 1 });
+      await control.startPublishing(async () => ({ findings: 1 }));
       await finish.opened;
       signals.push(control.signal.aborted);
       return { state: "completed" };

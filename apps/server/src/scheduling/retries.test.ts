@@ -158,7 +158,9 @@ describe("resuming publishing Runs", () => {
     h.worker("w1", async (_run, _lease, control) => {
       calls += 1;
       if (calls > 1) return { state: "completed" };
-      expect(await control.startPublishing({ findings: 1 })).toBe(true);
+      expect(
+        await control.startPublishing(async () => ({ findings: 1 })),
+      ).toEqual({ findings: 1 });
       return { state: "publish_retry", error: "502", retryAfterMs: 30_000 };
     });
 

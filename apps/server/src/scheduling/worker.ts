@@ -1,4 +1,5 @@
 import type { Result } from "@crunch-it/core";
+import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import {
   applyTransition,
@@ -65,9 +66,12 @@ export type RunControl = {
   // Aborts when the lease is lost, cancellation was requested or the worker
   // shuts down: stop the runner and return.
   signal: AbortSignal;
-  // Moves the Run to publishing and stores its plan. False once the lease is
-  // lost or cancellation was requested: the Run must not publish anything.
-  startPublishing(plan: unknown): Promise<boolean>;
+  // Moves the Run to publishing and stores the plan that `stage` returns,
+  // with whatever `stage` writes, in one transaction. Undefined once the lease
+  // is lost or cancellation was requested: the Run must not publish anything.
+  startPublishing<P>(
+    stage: (tx: postgres.TransactionSql) => Promise<P>,
+  ): Promise<P | undefined>;
 };
 
 export type RunExecution = (
@@ -96,10 +100,10 @@ export type WorkerDeps = {
   owner: string;
   readLiveState: LiveStateReader;
   execute: RunExecution;
-  // Runs `cleanup` Runs, which skip rules, budgets and caps never stop (#19).
+  // Runs `cleanup` Runs, which skip rules, budgets and caps never stop.
   cleanup?: RunExecution;
   timing?: WorkerTiming;
-  // Called by the lease holder; #19 edits an existing Status Comment.
+  // Called by the lease holder before it releases the lease.
   onRunNotice?: (notice: RunNotice) => Promise<void>;
   // Runs on stop once the active Run is settled; #9 releases its Note event
   // claims here.
@@ -191,31 +195,37 @@ type ActiveRun = {
   stop: AbortController;
   signal: AbortSignal;
   shuttingDown: boolean;
-  moving: Promise<boolean> | undefined;
+  moving: Promise<unknown> | undefined;
 };
 
 function runControl(sql: Sql, active: ActiveRun): RunControl {
   const { claim } = active;
-  async function move(plan: unknown) {
-    const [moved] = await sql`
-      update run set state = 'publishing', plan = ${sql.json(plan as never)},
-        publish_attempts = 1
-      from change_request cr
-      where run.id = ${claim.run.id} and cr.id = run.change_request_id
-        and run.state = 'running' and run.cancel_requested_at is null
-        and cr.lease_owner = ${claim.key.owner}
-        and cr.lease_epoch = ${claim.key.epoch} and cr.lease_expires_at > now()
-      returning run.id`;
-    if (moved) claim.run.state = "publishing";
-    return moved !== undefined;
+  async function move<P>(stage: (tx: postgres.TransactionSql) => Promise<P>) {
+    const staged = await sql.begin(async (tx) => {
+      const [moved] = await tx`
+        update run set state = 'publishing', publish_attempts = 1
+        from change_request cr
+        where run.id = ${claim.run.id} and cr.id = run.change_request_id
+          and run.state = 'running' and run.cancel_requested_at is null
+          and cr.lease_owner = ${claim.key.owner}
+          and cr.lease_epoch = ${claim.key.epoch} and cr.lease_expires_at > now()
+        returning run.id`;
+      if (!moved) return undefined;
+      const plan = await stage(tx);
+      await tx`update run set plan = ${tx.json(plan as never)} where id = ${claim.run.id}`;
+      return { plan };
+    });
+    if (staged) claim.run.state = "publishing";
+    return staged?.plan;
   }
   return {
     signal: active.signal,
-    startPublishing(plan) {
+    startPublishing(stage) {
       if (active.shuttingDown || active.signal.aborted)
-        return Promise.resolve(false);
-      active.moving = move(plan);
-      return active.moving;
+        return Promise.resolve(undefined);
+      const moving = move(stage);
+      active.moving = moving;
+      return moving;
     },
   };
 }

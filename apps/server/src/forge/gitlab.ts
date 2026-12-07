@@ -237,6 +237,22 @@ export function gitlabClient(
         body,
         position,
       }),
+    replyToDiscussion: (
+      projectId: number,
+      iid: number,
+      discussionId: string,
+      body: string,
+    ) =>
+      single<GitlabNote>(
+        "POST",
+        `${mr(projectId, iid)}/discussions/${id(discussionId)}/notes`,
+        { body },
+      ),
+    resolveDiscussion: (projectId: number, iid: number, discussionId: string) =>
+      single<GitlabDiscussion>(
+        "PUT",
+        `${mr(projectId, iid)}/discussions/${id(discussionId)}?resolved=true`,
+      ),
     notes: (projectId: number, iid: number) =>
       all<GitlabNote>(`${mr(projectId, iid)}/notes?sort=asc`),
     note: (projectId: number, iid: number, noteId: number) =>

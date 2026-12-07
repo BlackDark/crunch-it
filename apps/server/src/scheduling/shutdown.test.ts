@@ -67,7 +67,7 @@ describe("graceful shutdown", () => {
     const finish = gate();
     const signals: boolean[] = [];
     const worker = h.worker("w1", async (_run, _lease, control) => {
-      await control.startPublishing({ findings: 1 });
+      await control.startPublishing(async () => ({ findings: 1 }));
       await finish.opened;
       signals.push(control.signal.aborted);
       return { state: "completed" };

@@ -1,5 +1,4 @@
 import {
-  type Finding,
   type Result,
   selectFindings,
   skipsAutomaticRun,
@@ -9,14 +8,12 @@ import {
   type RunConfigHost,
   resolveRunConfig,
 } from "../config/run-config.ts";
-import type { Sql } from "../db/client.ts";
 import type { RunReport } from "../engine/client.ts";
 import {
   type EngineExecutionDeps,
   engineExecution,
   type PreparedRun,
 } from "../engine/execution.ts";
-import type { ReviewerState } from "../forge/gitlab.ts";
 import type {
   ClaimedRun,
   Lease,
@@ -34,18 +31,10 @@ import {
   prepareRun,
   type RunPreparation,
 } from "./prepare-run.ts";
-import {
-  type PlannedFinding,
-  publishReview,
-  type Thread,
-} from "./publish-review.ts";
-import { runCost, runTotals } from "./run-cost.ts";
-import {
-  type RunFailure,
-  type RunLine,
-  renderStatus,
-  writeStatusComment,
-} from "./status-comment.ts";
+import { publishPlan, type RunPlan, stageReview } from "./publish-run.ts";
+import { reconcilePending } from "./reconcile.ts";
+import { runCost } from "./run-cost.ts";
+import { type RunFailure, updateStatusComment } from "./status-comment.ts";
 
 export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
   Omit<PrepareDeps, "diffRefsRetryMs"> & {
@@ -59,78 +48,6 @@ type RunState = {
   notices: string[];
 };
 
-const blocking = new Set<Finding["severity"]>(["critical", "high"]);
-
-function reviewerState(
-  findings: Finding[],
-  commentOnly: boolean,
-): ReviewerState | undefined {
-  if (commentOnly) return undefined;
-  return findings.some((f) => blocking.has(f.severity))
-    ? "requested_changes"
-    : "reviewed";
-}
-
-async function insertPending(
-  sql: Sql,
-  run: ClaimedRun,
-  headSha: string,
-  findings: Finding[],
-): Promise<PlannedFinding[]> {
-  return sql.begin(async (tx) => {
-    const planned: PlannedFinding[] = [];
-    for (const finding of findings) {
-      const [row] = await tx<{ id: string }[]>`
-        insert into finding (change_request_id, first_run_id, severity, category,
-          message, suggestion, path, start_line, end_line, side, last_seen_head_sha)
-        values (${run.changeRequestId}, ${run.id}, ${finding.severity},
-          ${finding.category}, ${finding.message}, ${finding.suggestion ?? null},
-          ${finding.path}, ${finding.startLine}, ${finding.endLine},
-          ${finding.side}, ${headSha})
-        returning id`;
-      planned.push({ id: String(row?.id), finding });
-    }
-    return planned;
-  });
-}
-
-const isTransient = (status: number) =>
-  status === 0 || status === 429 || status >= 500;
-
-async function recordThreads(
-  sql: Sql,
-  findings: PlannedFinding[],
-  threads: Map<string, Thread>,
-) {
-  await sql.begin(async (tx) => {
-    for (const { id } of findings) {
-      const thread = threads.get(id);
-      if (thread)
-        await tx`
-          update finding set state = 'open', discussion_id = ${thread.discussionId},
-            note_id = ${thread.noteId}
-          where id = ${id}`;
-      else await tx`delete from finding where id = ${id} and state = 'pending'`;
-    }
-  });
-}
-
-async function reviewerNotice(context: ForgeContext) {
-  const reviewers = await context.forge.reviewers(
-    context.projectId,
-    context.iid,
-  );
-  if (
-    !reviewers.ok ||
-    reviewers.value.some((r) => r.user.id === context.botUserId)
-  )
-    return undefined;
-  return context.capabilities.tier === "premium" ||
-    context.capabilities.tier === "ultimate"
-    ? "The Bot User is not a reviewer, so the Review carries no reviewer state."
-    : "A human reviewer holds the only reviewer slot, so the Review carries no reviewer state.";
-}
-
 async function publish(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
@@ -140,70 +57,31 @@ async function publish(
   report: RunReport,
   lease: Lease,
   control: RunControl,
-  state: RunState,
+  view: RunState,
 ): Promise<RunOutcome | undefined> {
-  state.walkthrough = report.walkthrough;
-  if (report.stopReason !== "completed" || run.kind === "reply")
-    return undefined;
-  const selected = selectFindings(runConfig.config, report.findings);
-  const findings = await insertPending(
-    deps.sql,
-    run,
-    prepared.headSha,
-    selected,
-  );
-  const plan = {
-    headSha: prepared.headSha,
-    diffs: prepared.diffs,
-    reviewerState: reviewerState(selected, runConfig.commentOnly),
-    walkthrough: report.walkthrough ?? null,
-    findings,
-  };
-  if (!(await control.startPublishing(plan))) {
-    await recordThreads(deps.sql, findings, new Map());
-    return { state: "cancelled", stopReason: "cancelled" };
-  }
-  const published = await publishReview(
-    { ...context, positionlessDrafts: context.capabilities.positionlessDrafts },
-    plan,
-    {
-      verify: () => lease.verify(),
-      bulkPublished: async () => {
-        await deps.sql`update run set bulk_published_at = now() where id = ${run.id}`;
-      },
-      diffRefsRetryMs: deps.diffRefsRetryMs,
-    },
-  );
-  if (!published.ok)
-    return isTransient(published.status)
-      ? { state: "publish_retry", error: published.error }
-      : { state: "failed", error: published.error };
-  const threads =
-    published.value.state === "published" ? published.value.threads : new Map();
-  await recordThreads(deps.sql, findings, threads);
-  if (published.value.state === "superseded") return { state: "superseded" };
-  const notice = plan.reviewerState && (await reviewerNotice(context));
-  if (notice) state.notices.push(notice);
-  return { state: "completed" };
-}
-
-async function history(sql: Sql, run: ClaimedRun): Promise<RunLine[]> {
-  const rows = await sql<
-    { id: string; kind: string; state: string; headSha: string | null }[]
-  >`
-    select id, kind, state, head_sha as "headSha" from run
-    where change_request_id = ${run.changeRequestId} and id <> ${run.id}
-      and state not in ('queued', 'skipped')
-    order by id desc limit 5`;
-  const totals = await runTotals(
-    sql,
-    rows.map((row) => Number(row.id)),
-  );
-  return rows.map((row) => ({
-    ...row,
-    id: Number(row.id),
-    totals: totals.get(Number(row.id)),
-  }));
+  view.walkthrough = report.walkthrough;
+  if (report.stopReason !== "completed") return undefined;
+  if (run.kind === "reply" && report.replies.length === 0) return undefined;
+  const plan: RunPlan | undefined =
+    run.kind === "reply"
+      ? await control.startPublishing(async () => ({
+          kind: "reply" as const,
+          replies: report.replies,
+        }))
+      : await control.startPublishing((tx) =>
+          stageReview(tx, run, {
+            headSha: prepared.headSha,
+            diffs: prepared.diffs,
+            commentOnly: runConfig.commentOnly,
+            findings: selectFindings(runConfig.config, report.findings),
+            resolutions: report.resolutions,
+            walkthrough: report.walkthrough,
+          }),
+        );
+  if (!plan) return { state: "cancelled", stopReason: "cancelled" };
+  const published = await publishPlan(deps, context, run, plan, lease);
+  if (published.notice) view.notices.push(published.notice);
+  return published.outcome;
 }
 
 /** A failure that is not the last attempt goes to retry_wait. */
@@ -227,35 +105,21 @@ async function updateStatus(
   current: { state: string; create: boolean; failure?: RunFailure },
   view: RunState,
 ): Promise<Result<void>> {
-  const written = await writeStatusComment(context, {
-    knownId: context.statusCommentId,
+  return updateStatusComment(deps.sql, context, {
+    changeRequestId: run.changeRequestId,
     create: current.create,
-    body: renderStatus({
-      current: {
-        id: run.id,
-        kind: run.kind,
-        state: current.state,
-        headSha: run.headSha,
-      },
-      history: await history(deps.sql, run),
-      walkthrough: view.walkthrough,
-      notices: view.notices,
-      simulated: deps.simulated,
-      cost: await runCost(deps.sql, run),
-      failure: current.failure,
-    }),
+    current: {
+      id: run.id,
+      kind: run.kind,
+      state: current.state,
+      headSha: run.headSha,
+    },
+    walkthrough: view.walkthrough,
+    notices: view.notices,
+    simulated: deps.simulated,
+    cost: await runCost(deps.sql, run),
+    failure: current.failure,
   });
-  if (!written.ok) return written;
-  if (
-    written.value !== undefined &&
-    written.value !== context.statusCommentId
-  ) {
-    context.statusCommentId = written.value;
-    await deps.sql`
-      update change_request set status_comment_id = ${written.value}
-      where id = ${run.changeRequestId}`;
-  }
-  return { ok: true, value: undefined };
 }
 
 type ActiveRun = {
@@ -340,6 +204,64 @@ async function configureRun(
   return { ok: true as const, value: { runConfig: resolved.value, skip } };
 }
 
+type Executed = { outcome: RunOutcome; writeStatus: boolean };
+
+async function resume(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: ClaimedRun,
+  lease: Lease,
+  view: RunState,
+): Promise<Executed> {
+  const plan = run.plan as RunPlan;
+  if (plan.kind === "review") view.walkthrough = plan.walkthrough ?? undefined;
+  const published = await publishPlan(deps, context, run, plan, lease);
+  if (published.notice) view.notices.push(published.notice);
+  return { outcome: published.outcome, writeStatus: true };
+}
+
+async function review(
+  deps: ReviewExecutionDeps,
+  engine: RunExecution,
+  active: Map<number, ActiveRun>,
+  context: ForgeContext,
+  run: ClaimedRun,
+  running: { lease: Lease; control: RunControl; view: RunState },
+): Promise<Executed> {
+  const { lease, control, view } = running;
+  const early = (outcome: RunOutcome) => ({ outcome, writeStatus: false });
+  const configured = await configureRun(deps, context, run, control.signal);
+  if (!configured.ok)
+    return early({ state: "failed", error: configured.error });
+  if (configured.value.skip)
+    return early({ state: "skipped", stopReason: configured.value.skip });
+  view.notices.push(...configured.value.runConfig.notices);
+  const entry: ActiveRun = {
+    context,
+    runConfig: configured.value.runConfig,
+    view,
+    superseded: false,
+  };
+  const started = await updateStatus(
+    deps,
+    context,
+    run,
+    { state: "running", create: true },
+    view,
+  );
+  if (!started.ok) return early({ state: "failed", error: started.error });
+  active.set(run.id, entry);
+  try {
+    const ran = await engine(run, lease, control);
+    return {
+      outcome: entry.superseded ? { state: "superseded" } : ran,
+      writeStatus: true,
+    };
+  } finally {
+    active.delete(run.id);
+  }
+}
+
 /**
  * Runs a review with the engine and publishes it on GitLab, with the Status
  * Comment written when the Run starts and when it ends. The worker calls it
@@ -354,11 +276,6 @@ export function reviewExecution(
   return {
     ok: true,
     value: async (run, lease, control) => {
-      if (run.state === "publishing")
-        return {
-          state: "failed",
-          error: "resuming a publishing Run from its plan is not supported yet",
-        };
       const context = await forgeContext(
         deps.sql,
         deps.forge,
@@ -366,37 +283,26 @@ export function reviewExecution(
         control.signal,
       );
       if (!context.ok) return { state: "failed", error: context.error };
-      const configured = await configureRun(
-        deps,
+      const reconciled = await reconcilePending(
+        deps.sql,
         context.value,
-        run,
-        control.signal,
+        run.changeRequestId,
       );
-      if (!configured.ok) return { state: "failed", error: configured.error };
-      if (configured.value.skip)
-        return { state: "skipped", stopReason: configured.value.skip };
-      const entry: ActiveRun = {
-        context: context.value,
-        runConfig: configured.value.runConfig,
-        view: { notices: [...configured.value.runConfig.notices] },
-        superseded: false,
-      };
-      const started = await updateStatus(
-        deps,
-        entry.context,
-        run,
-        { state: "running", create: true },
-        entry.view,
-      );
-      if (!started.ok) return { state: "failed", error: started.error };
-      active.set(run.id, entry);
-      let outcome: RunOutcome;
-      try {
-        const ran = await engine.value(run, lease, control);
-        outcome = entry.superseded ? { state: "superseded" } : ran;
-      } finally {
-        active.delete(run.id);
-      }
+      if (!reconciled.ok)
+        return {
+          state: "failed",
+          error: `pending Findings: ${reconciled.error}`,
+        };
+      const view: RunState = { notices: [] };
+      const executed =
+        run.state === "publishing"
+          ? await resume(deps, context.value, run, lease, view)
+          : await review(deps, engine.value, active, context.value, run, {
+              lease,
+              control,
+              view,
+            });
+      if (!executed.writeStatus) return executed.outcome;
       const closing = await forgeContext(
         deps.sql,
         deps.forge,
@@ -404,17 +310,17 @@ export function reviewExecution(
         lease.signal,
       );
       if (closing.ok && !lease.signal.aborted) {
-        const { failure, state } = failureView(run, outcome);
+        const { failure, state } = failureView(run, executed.outcome);
         const ended = await updateStatus(
           deps,
-          { ...closing.value, statusCommentId: entry.context.statusCommentId },
+          { ...closing.value, statusCommentId: context.value.statusCommentId },
           run,
-          { state: state ?? outcome.state, create: false, failure },
-          entry.view,
+          { state: state ?? executed.outcome.state, create: false, failure },
+          view,
         );
         if (!ended.ok) console.error(`status comment: ${ended.error}`);
       }
-      return outcome;
+      return executed.outcome;
     },
   };
 }

@@ -9,6 +9,7 @@ import { webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 import { gitlabLiveState } from "./publishing/forge-context.ts";
 import { reviewExecution } from "./publishing/review-execution.ts";
+import { cleanupExecution, runNotices } from "./publishing/run-notices.ts";
 import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
 import { startSupervisor } from "./runner/supervisor.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
@@ -183,11 +184,18 @@ export async function startRole(
     const repoCache = repoCacheFor(config);
     await startSweeps(repoCache, config);
     startOnboarding(sql.value, config);
+    const notices = {
+      sql: sql.value,
+      forge: { env: process.env },
+      simulated: config.scenarioFile !== undefined,
+    };
     const worker = startWorker({
       sql: sql.value,
       owner: `${hostname()}:${process.pid}:${randomUUID()}`,
       readLiveState: gitlabLiveState(sql.value, { env: process.env }),
       execute: await runExecution(sql.value, config, repoCache),
+      cleanup: cleanupExecution(notices),
+      onRunNotice: runNotices(notices),
     });
     stops.push(() => worker.stop());
   }

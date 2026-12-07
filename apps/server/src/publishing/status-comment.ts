@@ -5,8 +5,15 @@ import {
   renderNote,
   statusMarker,
 } from "@crunch-it/core";
+import type { Sql } from "../db/client.ts";
+import type { ForgeContext } from "./forge-context.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
-import type { RunCost, Tokens, Totals } from "./run-cost.ts";
+import {
+  type RunCost,
+  runTotals,
+  type Tokens,
+  type Totals,
+} from "./run-cost.ts";
 
 export type RunLine = {
   id: number;
@@ -47,6 +54,8 @@ const headings: Record<string, string> = {
   failed: "Review failed",
   budget_exceeded: "Stopped: budget exceeded",
   skipped: "Skipped",
+  merged: "Merge request merged",
+  closed: "Merge request closed",
 };
 
 const count = (n: number) => n.toLocaleString("en-US");
@@ -156,4 +165,73 @@ export async function writeStatusComment(
   if (!write.create) return { ok: true, value: undefined };
   const created = await forge.createNote(projectId, iid, write.body);
   return created.ok ? { ok: true, value: created.value.id } : created;
+}
+
+async function history(
+  sql: Sql,
+  changeRequestId: number,
+  runId: number,
+): Promise<RunLine[]> {
+  const rows = await sql<
+    { id: string; kind: string; state: string; headSha: string | null }[]
+  >`
+    select id, kind, state, head_sha as "headSha" from run
+    where change_request_id = ${changeRequestId} and id <> ${runId}
+      and state not in ('queued', 'skipped')
+    order by id desc limit 5`;
+  const totals = await runTotals(
+    sql,
+    rows.map((row) => Number(row.id)),
+  );
+  return rows.map((row) => ({
+    ...row,
+    id: Number(row.id),
+    totals: totals.get(Number(row.id)),
+  }));
+}
+
+/** The walkthrough of the newest Review that was published. */
+export async function latestWalkthrough(sql: Sql, changeRequestId: number) {
+  const [row] = await sql<{ walkthrough: string | null }[]>`
+    select plan->>'walkthrough' as walkthrough from run
+    where change_request_id = ${changeRequestId} and state = 'completed'
+      and plan->>'kind' = 'review'
+    order by id desc limit 1`;
+  return row?.walkthrough ?? undefined;
+}
+
+export type StatusUpdate = Omit<StatusView, "history"> & {
+  changeRequestId: number;
+  create: boolean;
+};
+
+/**
+ * Renders and writes the Status Comment, remembering its id on the Change
+ * Request (and in `context`) when it was created or found anew.
+ */
+export async function updateStatusComment(
+  sql: Sql,
+  context: ForgeContext,
+  update: StatusUpdate,
+): Promise<Result<void>> {
+  const { changeRequestId, create, ...view } = update;
+  const written = await writeStatusComment(context, {
+    knownId: context.statusCommentId,
+    create,
+    body: renderStatus({
+      ...view,
+      history: await history(sql, changeRequestId, view.current.id),
+    }),
+  });
+  if (!written.ok) return written;
+  if (
+    written.value !== undefined &&
+    written.value !== context.statusCommentId
+  ) {
+    context.statusCommentId = written.value;
+    await sql`
+      update change_request set status_comment_id = ${written.value}
+      where id = ${changeRequestId}`;
+  }
+  return { ok: true, value: undefined };
 }
