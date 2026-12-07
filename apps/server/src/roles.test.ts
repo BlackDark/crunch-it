@@ -188,7 +188,7 @@ describe("api role webhook ingress", () => {
   });
 });
 
-describe("builder role", () => {
+describe.each(["builder", "all"])("%s role", (role) => {
   it("seeds the spec from the host config on first start and builds it", async () => {
     const databaseUrl = await createTestDatabase();
     const migrated = await migrateDatabase(databaseUrl);
@@ -206,7 +206,8 @@ describe("builder role", () => {
       "profile:\n  packages: [npm:crunch-tools@1.0.0]\n",
     );
 
-    await startRole("builder", {
+    await startRole(role, {
+      CRUNCH_IT_MODE: "development",
       CRUNCH_IT_CONFIG: configPath,
       DATABASE_URL: databaseUrl,
       npm_config_registry: registry.url,

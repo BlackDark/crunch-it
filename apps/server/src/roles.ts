@@ -221,7 +221,11 @@ export async function startRole(
       limits: profileLimits(config),
     });
     await startSweeps(repoCache, profiles, config);
-    startOnboarding(sql.value, config);
+    // drizzle rewrites the JSON serializers of the client it wraps, which breaks sql.json on a shared one.
+    const onboardingSql = await connect(config.databaseUrl, 2);
+    if (!onboardingSql.ok) return onboardingSql;
+    stops.push(() => onboardingSql.value.end());
+    startOnboarding(onboardingSql.value, config);
     const notices = {
       sql: sql.value,
       forge: { env: process.env },
