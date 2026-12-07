@@ -16,6 +16,7 @@
     "packages/*/src",
     "apps/*/src",
     "apps/*/*.config.ts",
-    "*.config.ts"
+    "*.config.ts",
+    "spikes"
   ]
 }
