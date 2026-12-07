@@ -12,7 +12,8 @@ export async function dropStaleTestDatabases() {
     const cutoff = Date.now() - staleAfterMs;
     for (const { datname } of rows) {
       const created = Number(datname.split("_")[1]);
-      if (Number.isFinite(created) && created < cutoff) {
+      const legacyName = !Number.isFinite(created);
+      if (legacyName || created < cutoff) {
         await admin.unsafe(`drop database if exists ${datname} with (force)`);
       }
     }
