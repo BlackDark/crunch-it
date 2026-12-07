@@ -27,7 +27,7 @@ Keys with security or cost impact are host-only: model endpoints and keys, price
 | `webhookPreviousSecret` | `CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET` | The master secret before the last rotation, valid as version `webhookSecretVersion - 1` |
 | `forges` | (file only) | The allow-list, see Onboarding |
 
-Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route.
 
 ## Onboarding
 

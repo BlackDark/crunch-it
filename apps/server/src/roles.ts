@@ -1,7 +1,8 @@
-import type { HostConfig, Result, Role } from "@crunch-it/core";
+import type { HostConfig, Result, Role, WebhookKeyring } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { connect, isReachable, type Sql } from "./db/client.ts";
 import { healthApp } from "./health.ts";
+import { noopScheduler, webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 
 const onboardingIntervalMs = 10 * 60 * 1000;
@@ -22,6 +23,18 @@ export const defaultPorts: Record<Role, number> = {
   builder: 8083,
   all: 8080,
 };
+
+function webhookKeyring(config: HostConfig): WebhookKeyring | undefined {
+  if (config.webhookSecret === undefined) return undefined;
+  const version = config.webhookSecretVersion;
+  return {
+    current: { secret: config.webhookSecret, version },
+    previous:
+      config.webhookPreviousSecret === undefined
+        ? undefined
+        : { secret: config.webhookPreviousSecret, version: version - 1 },
+  };
+}
 
 function listen(app: ReturnType<typeof healthApp>, port: number) {
   serve({ fetch: app.fetch, port }, (info) => {
@@ -44,9 +57,14 @@ export async function startRole(
   const sql = await connect(config.databaseUrl);
   if (!sql.ok) return sql;
   if (role === "worker" || role === "all") startOnboarding(sql.value, config);
-  listen(
-    healthApp(role, () => isReachable(sql.value)),
-    port,
-  );
+  const app = healthApp(role, () => isReachable(sql.value));
+  const keyring = webhookKeyring(config);
+  if ((role === "api" || role === "all") && keyring !== undefined) {
+    app.route(
+      "/",
+      webhookApp({ sql: sql.value, keyring, scheduler: noopScheduler }),
+    );
+  }
+  listen(app, port);
   return { ok: true, value: undefined };
 }

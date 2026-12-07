@@ -1,7 +1,14 @@
 import type { ChildProcess } from "node:child_process";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deriveSigningToken, signWebhook } from "@crunch-it/core";
+import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
+import { migrateDatabase } from "./db/migrate.ts";
 import { runCli, startCli } from "./test-support/cli.ts";
 import { createTestDatabase } from "./test-support/database.ts";
+import { seedProject } from "./test-support/project.ts";
 
 const running: ChildProcess[] = [];
 
@@ -57,5 +64,72 @@ describe("role health endpoint", () => {
     });
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("cannot connect to Postgres");
+  });
+});
+
+describe("api role webhook ingress", () => {
+  it("stores a valid event with GitLab and the worker unreachable", async () => {
+    const databaseUrl = await createTestDatabase();
+    const migrated = await migrateDatabase(databaseUrl);
+    if (!migrated.ok) throw new Error(migrated.error);
+    const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    const { forgeInstanceId, projectId } = await seedProject(sql, {});
+    const configPath = join(
+      await mkdtemp(join(tmpdir(), "crunch-it-")),
+      "host.yaml",
+    );
+    await writeFile(
+      configPath,
+      [
+        "forges:",
+        "  - baseUrl: http://127.0.0.1:1",
+        "    credentials: { bot: { tokenEnv: BOT_TOKEN } }",
+        "    projects: [{ project: acme/app, credential: bot }]",
+      ].join("\n"),
+    );
+    const secret = "a-master-secret-of-at-least-32-chars";
+    const child = startCli(["api"], {
+      CRUNCH_IT_PORT: "0",
+      CRUNCH_IT_CONFIG: configPath,
+      DATABASE_URL: databaseUrl,
+      CRUNCH_IT_WEBHOOK_SECRET: secret,
+    });
+    running.push(child);
+    const port = await listeningPort(child);
+
+    const body = await readFile(
+      new URL(
+        "./test-support/gitlab/fixtures/merge-request-open.json",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const timestamp = Math.floor(Date.now() / 1000);
+    const token = deriveSigningToken(
+      { secret, version: 1 },
+      { forgeInstanceId, projectId },
+    );
+    const response = await fetch(
+      `http://127.0.0.1:${port}/webhooks/${projectId}`,
+      {
+        method: "POST",
+        headers: {
+          "webhook-id": "msg_1",
+          "webhook-timestamp": String(timestamp),
+          "webhook-signature": signWebhook(token, {
+            id: "msg_1",
+            timestamp,
+            body,
+          }),
+        },
+        body,
+      },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await sql`select delivery_id as "deliveryId" from event`).toEqual([
+      { deliveryId: "msg_1" },
+    ]);
+    await sql.end();
   });
 });
