@@ -473,3 +473,89 @@ describe("superseding a Run waiting to retry", () => {
       ]);
   });
 });
+
+describe("merging, closing and reopening", () => {
+  it("a merge during retry_wait cancels the Run at once and queues a cleanup Run that runs", async () => {
+    const h = await resilienceHarness();
+    const id = await h.deliver("merge-request-open", () => {});
+    await h.makeDue((await h.runRows(id))[0]?.id ?? 0);
+    const cleanups: number[] = [];
+    h.worker(
+      "w1",
+      async () => ({ state: "failed", error: "model timeout" }),
+      h.sql,
+      {
+        async cleanup(run) {
+          cleanups.push(run.id);
+          return { state: "completed" };
+        },
+      },
+    );
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "retry_wait" }),
+      ]);
+
+    await h.deliver("merge-request-merge", () => {});
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "cancelled" }),
+        expect.objectContaining({ kind: "cleanup", state: "completed" }),
+      ]);
+    expect(cleanups).toHaveLength(1);
+  });
+
+  it("a close cancels queued Runs, asks running ones to stop and cleans up after them", async () => {
+    const h = await resilienceHarness();
+    const id = await h.deliver("merge-request-open", () => {});
+    await h.schedule({ kind: "reply", window: "command", explicit: true }, id);
+    h.worker("w1", async (_run, _lease, control) => {
+      await aborted(control);
+      return { state: "completed" };
+    });
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "queued" }),
+        expect.objectContaining({ kind: "reply", state: "running" }),
+      ]);
+
+    await h.deliver("merge-request-close", () => {});
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "cancelled" }),
+        expect.objectContaining({ kind: "reply", state: "cancelled" }),
+        expect.objectContaining({ kind: "cleanup", state: "completed" }),
+      ]);
+  });
+
+  it("a reopen cancels a queued cleanup Run", async () => {
+    const h = await resilienceHarness();
+    const id = await h.deliver("merge-request-open", () => {});
+    await h.makeDue((await h.runRows(id))[0]?.id ?? 0);
+    const finish = gate();
+    h.worker("w1", async () => {
+      await finish.opened;
+      return { state: "completed" };
+    });
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ kind: "review", state: "running" })]);
+    await h.deliver("merge-request-close", () => {});
+    await h.deliver("merge-request-reopen", () => {});
+    finish.open();
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "cancelled" }),
+        expect.objectContaining({ kind: "cleanup", state: "cancelled" }),
+        expect.objectContaining({ kind: "review", state: "completed" }),
+      ]);
+  });
+});

@@ -120,7 +120,7 @@ describe("POST /webhooks/:project", () => {
   });
 
   it.each([
-    ["merge-request-reopen", "review"],
+    ["merge-request-reopen", "reopen"],
     ["merge-request-update-push", "review"],
     ["merge-request-update-draft-to-ready", "review"],
     ["merge-request-update-target-branch", "review"],

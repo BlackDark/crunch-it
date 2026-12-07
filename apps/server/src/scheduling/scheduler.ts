@@ -87,6 +87,32 @@ async function cancelRunningReviews(
     returning kind, explicit, overrides`;
 }
 
+// A merged or closed change request gets one cleanup Run; nothing else may
+// start or keep running on it.
+async function stopRunsForCleanup(
+  tx: postgres.TransactionSql,
+  changeRequestId: number,
+) {
+  await tx`
+    update run set state = 'cancelled', finished_at = now()
+    where change_request_id = ${changeRequestId}
+      and state in ('queued', 'retry_wait') and kind <> 'cleanup'`;
+  await tx`
+    update run set cancel_requested_at = now()
+    where change_request_id = ${changeRequestId} and state = 'running'
+      and kind <> 'cleanup' and cancel_requested_at is null`;
+}
+
+async function cancelQueuedCleanup(
+  tx: postgres.TransactionSql,
+  changeRequestId: number,
+) {
+  await tx`
+    update run set state = 'cancelled', finished_at = now()
+    where change_request_id = ${changeRequestId}
+      and kind = 'cleanup' and state = 'queued'`;
+}
+
 export function createScheduler(
   timing: SchedulerTiming = defaultSchedulerTiming,
 ): RunScheduler {
@@ -130,6 +156,7 @@ export function createScheduler(
     async mergeRequestEventStored(tx, event) {
       const { changeRequestId } = event;
       if (event.trigger === "cleanup") {
+        await stopRunsForCleanup(tx, changeRequestId);
         await scheduleRun(tx, {
           changeRequestId,
           kind: "cleanup",
@@ -138,6 +165,8 @@ export function createScheduler(
         });
         return;
       }
+      if (event.trigger === "reopen")
+        await cancelQueuedCleanup(tx, changeRequestId);
       const cancelled = await cancelRunningReviews(tx, changeRequestId);
       await scheduleRun(tx, {
         changeRequestId,

@@ -94,6 +94,8 @@ export type WorkerDeps = {
   owner: string;
   readLiveState: LiveStateReader;
   execute: RunExecution;
+  // Runs `cleanup` Runs, which skip rules, budgets and caps never stop (#19).
+  cleanup?: RunExecution;
   timing?: WorkerTiming;
   // Called by the lease holder; #19 edits an existing Status Comment.
   onRunNotice?: (notice: RunNotice) => Promise<void>;
@@ -214,12 +216,12 @@ function runControl(sql: Sql, active: ActiveRun): RunControl {
 }
 
 async function execute(deps: WorkerDeps, active: ActiveRun, lease: Lease) {
+  const body =
+    active.claim.run.kind === "cleanup"
+      ? (deps.cleanup ?? completeRun)
+      : deps.execute;
   try {
-    return await deps.execute(
-      active.claim.run,
-      lease,
-      runControl(deps.sql, active),
-    );
+    return await body(active.claim.run, lease, runControl(deps.sql, active));
   } catch (error) {
     return { state: "failed", error: (error as Error).message } as const;
   }

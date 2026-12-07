@@ -11,6 +11,7 @@ import {
 } from "../scheduling/scheduler.ts";
 import {
   type ClaimedRun,
+  completeRun,
   type RunExecution,
   rowLiveState,
   startWorker,
@@ -137,20 +138,24 @@ export async function harness() {
     connection: postgres.Sql = sql,
     deps: Partial<WorkerDeps> = {},
   ) {
+    const recorded =
+      (body: RunExecution): RunExecution =>
+      async (run, ...rest) => {
+        const start = Date.now();
+        try {
+          return await body(run, ...rest);
+        } finally {
+          executions.push({ ...run, owner, start, end: Date.now() });
+        }
+      };
     const started = startWorker({
       sql: connection,
       owner,
       readLiveState: rowLiveState(connection),
       timing: workerTiming,
       ...deps,
-      async execute(run, ...rest) {
-        const start = Date.now();
-        try {
-          return await execute(run, ...rest);
-        } finally {
-          executions.push({ ...run, owner, start, end: Date.now() });
-        }
-      },
+      execute: recorded(execute),
+      cleanup: recorded(deps.cleanup ?? completeRun),
     });
     cleanups.push(() => started.stop());
     return started;

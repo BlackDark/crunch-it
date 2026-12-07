@@ -55,7 +55,7 @@ export type ChangeRequestFields = {
   isFork: boolean | null;
 };
 
-export type Trigger = "review" | "cleanup";
+export type Trigger = "review" | "reopen" | "cleanup";
 
 export type IngressDecision =
   | { kind: "drop" }
@@ -86,8 +86,9 @@ function mergeRequestStore(
   const targetBranch = payload.changes?.target_branch;
   switch (attributes.action) {
     case "open":
-    case "reopen":
       return { outcome: "scheduled", trigger: "review" };
+    case "reopen":
+      return { outcome: "scheduled", trigger: "reopen" };
     case "merge":
     case "close":
       return { outcome: "scheduled", trigger: "cleanup" };
