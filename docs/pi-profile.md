@@ -13,14 +13,49 @@ The Pi Profile is the operator-managed pi setup every Run uses: installed packag
 
 ## How the runner constructs pi
 
-Checked against pi's source: the SDK path does not read `defaultProjectTrust`, `createAgentSession` has no trust option, `SettingsManager.create` defaults to a trusted project, and `AGENTS.md`/`CLAUDE.md` load from the working directory and its ancestors regardless of trust. CLI flags such as `--no-approve` do not exist in the SDK. So the runner must set these itself, and #16 verifies them:
+pi's SDK trusts the project by default and loads `AGENTS.md` and `CLAUDE.md` from the working directory and every parent, whatever the trust setting. CLI flags such as `--no-approve` do not exist in the SDK. The runner therefore builds every loader itself. This construction was checked against pi 1.8.0 in #16 (`spikes/pi/lib.mjs`, `createRunSession`):
 
-- `SettingsManager.create(cwd, agentDir, { projectTrusted: false })`, so a `.pi/` directory in the exported checkout is ignored.
-- A `DefaultResourceLoader` with `noContextFiles`, `noSkills` and `noPromptTemplates` on, supplying the Context Ref's `AGENTS.md` and skills through its override options. Project extensions never load.
-- `noExtensions` also drops extensions resolved from the agent directory's `packages`, so profile extensions are passed explicitly (`additionalExtensionPaths`) and everything else stays off. #16 confirms this.
-- An in-memory session manager. `PI_OFFLINE=1` and `PI_CODING_AGENT_DIR` in the child's environment. `PI_OFFLINE` stops pi.dev version checks and model catalog refreshes; it is not documented to block package installs, so the Run never installs anything.
-- An explicit `tools` allowlist. The built-in file tools are replaced by confined ones (ADR 0002). Anything not on the list is inactive, so adding a package never adds tools by accident.
-- Per-Run `settings.json` turns off pi's own `retry` (default on, 3 retries) and `cacheWarming` (default `idle`). Retries happen once, at the Run level (`docs/config.md`).
+```js
+const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+const resourceLoader = new DefaultResourceLoader({
+  cwd, // the Run's repo/
+  agentDir, // the Run's agent/
+  settingsManager,
+  noExtensions: true,
+  additionalExtensionPaths: profilePackageDirs, // e.g. <profile>/npm/node_modules/<name>
+  noSkills: true,
+  additionalSkillPaths: [join(contextDir, "skills")],
+  noPromptTemplates: true,
+  noThemes: true,
+  noContextFiles: true,
+  agentsFilesOverride: () => ({ agentsFiles: [contextAgentsMd /*, profile AGENTS.md */] }),
+});
+await resourceLoader.reload();
+const modelRuntime = await ModelRuntime.create({
+  authPath: join(agentDir, "auth.json"),
+  modelsPath: join(agentDir, "models.json"),
+});
+const { session } = await createAgentSession({
+  cwd,
+  agentDir,
+  model: modelRuntime.getModel(provider, modelId),
+  modelRuntime,
+  settingsManager,
+  resourceLoader,
+  sessionManager: SessionManager.inMemory(cwd),
+  tools: allowlist,
+  customTools,
+});
+```
+
+- `projectTrusted: false` keeps out the checkout's `.pi/settings.json`, `.pi/extensions`, `.pi/skills`, `.agents/skills`, `.pi/prompts`, `.pi/SYSTEM.md` and `.pi/APPEND_SYSTEM.md`. On its own it still loads `AGENTS.md` from the checkout and its parents, and skills from `$HOME/.agents/skills`. `noContextFiles` and `noSkills` close those, and the runner's child also gets a `HOME` inside the Run directory.
+- `noContextFiles` also drops `AGENTS.md` in the agent directory. The profile's global `AGENTS.md` therefore goes into `agentsFilesOverride` next to the Context Ref's. `SYSTEM.md` and `APPEND_SYSTEM.md` in the agent directory still load; the Run's `agent/` holds neither.
+- `noExtensions` and `noSkills` also drop the extensions and skills of packages listed in `settings.json`. `additionalExtensionPaths` with a package directory loads that package's extensions and its skills, despite `noSkills`. Profile packages can therefore be passed by path straight from the read-only profile mount, with no `packages` in the Run's `settings.json` and no link in `agent/`. Linking `agent/npm` to the profile, as Shape describes, also works (see Package builds), but its packages stay unloaded under `noExtensions` and `noSkills` and still have to be passed by path. #6 picks one.
+- Skill roots for the confined `read` tool come from `resourceLoader.getSkills().skills[].baseDir`: one directory per skill (`<package>/skills/<name>`), as given, so the runner compares real paths.
+- The `tools` allowlist is the whole tool set: the model request declares only those tools, a call to any other registered tool fails with `Tool <name> not found`, and `setActiveTools` from an extension cannot widen it. pi's built-in `read`, `grep`, `find` and `ls` read `/etc/passwd`, `../` and symlinks out of the checkout, so the confined replacements (ADR 0002) are required.
+- Per-Run `settings.json` with `retry.enabled: false` sends a failed request once instead of retrying it (default: 3 retries), and `cacheWarming: "off"` stops the re-send that the default `idle` mode makes before the prompt cache expires.
+- `models.json` resolves `apiKey: "$NAME"` from the environment, and pi writes the key nowhere in the Run directory. pi does create `auth.json` and `models-store.json` in `agent/`, without secrets. So `agent/` stays in the Run directory; it does not need a runner-private tmpfs.
+- Usage arrives on every `message_end` event of an assistant message as `usage`: `input` (uncached prompt tokens), `output`, `cacheRead` (the provider's `prompt_tokens_details.cached_tokens`, `prompt_cache_hit_tokens` or `cached_tokens`), `cacheWrite`, `reasoning`, `totalTokens`, and `cost` in USD from `models.json` prices. The runner's `usage` event maps `cacheRead` to cached tokens and keeps `input` uncached.
 
 ## Operator workflow
 
@@ -34,7 +69,7 @@ The operator installs and updates plugins without changing code or rebuilding th
 
 ## Updating pi itself
 
-The runner uses pi's SDK, whose API is versioned. The pi version is pinned in the service's `package.json` and updated with a service release, after CI runs the scenario tests. The operator updates plugins at runtime, not the pi core.
+The runner uses pi's SDK, whose API is versioned. The pi version is pinned in the service's `package.json` (`@earendil-works/pi-coding-agent` 1.8.0 in `apps/server`) and updated with a service release, after CI runs the scenario tests. The operator updates plugins at runtime, not the pi core.
 
 ## Risks
 
@@ -50,11 +85,14 @@ The runner uses pi's SDK, whose API is versioned. The pi version is pinned in th
 - When enabled, the default allowlist is `web_search` only. `fetch_content` reads arbitrary URLs and the package has no domain filter for it (it has an SSRF guard), so enabling it is a separate host decision and means open egress on port 443. `source_check` and `get_search_content` stay off unless the host lists them.
 - The package's `githubClone` feature defaults to on and clones repositories into the temp directory with `git` or `gh`. The profile sets `githubClone.enabled` to false.
 
-## Verified in #16 before #6 relies on it
+## Network at start
 
-- `projectTrusted: false` stops project `.pi/` resources from loading and still loads profile packages passed explicitly.
-- A start with `PI_OFFLINE=1` and pre-installed packages makes no network calls.
-- Where `pi install` writes npm packages under a relocated agent dir, and how to link them into a per-Run directory cheaply.
-- Package scripts stay disabled through the build environment.
-- `tools` allowlists and per-Run settings behave as above.
-- Which switch, if any, turns off pi's update checks and telemetry besides `PI_OFFLINE` and `enableAnalytics: false`.
+The SDK path makes no network call on start: no version check, no model catalog refresh, no analytics. Run under Node's permission model with network denied and every socket, DNS lookup and child process logged, the construction above loaded a pre-installed profile package with no attempt at all, with or without `PI_OFFLINE` (`spikes/pi/q05-q10-offline.mjs`).
+
+`PI_OFFLINE=1` still matters. A package listed in `settings.json` but missing on disk makes pi run `npm install` during `reload()`. With `PI_OFFLINE=1` it skips the install and only runs `npm root -g` to look for a legacy global install. pi's `grep` and `find` also download ripgrep and fd on first use when they are missing, unless `PI_OFFLINE` is set. That matters only where pi's own `grep` and `find` run, which ADR 0002 replaces in the Run.
+
+The version check, catalog refresh and package update check live in interactive mode only, and `PI_OFFLINE` turns all three off. `PI_SKIP_VERSION_CHECK` turns off only the version check and is an environment variable, not a setting. `enableAnalytics` (default `false`) is read only by the experimental first-run setup. No other setting exists for update checks or telemetry.
+
+## Package builds
+
+`pi install npm:<name>@<version>` with a relocated `PI_CODING_AGENT_DIR` writes the package to `<agentDir>/npm/node_modules/<name>` and adds the source to `<agentDir>/settings.json` `packages`. Either `npm_config_ignore_scripts=true` in the environment or `npmCommand: ["npm", "--ignore-scripts"]` in that `settings.json` keeps install scripts from running; the builder sets both. A Run directory that does want `settings.json` packages can symlink `agent/npm` to the profile's `npm/`, and pi resolves the packages through the link, and loads them when `noExtensions` and `noSkills` are off.
