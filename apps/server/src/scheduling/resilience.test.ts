@@ -92,11 +92,25 @@ async function resilienceHarness() {
 
 describe("retrying failed Runs", () => {
   it("retries wait 15 and then 60 seconds, and the third failure is final", async () => {
-    const { changeRequest, schedule, worker, runRows, makeDue, executions } =
-      await resilienceHarness();
+    const {
+      changeRequest,
+      schedule,
+      worker,
+      runRows,
+      makeDue,
+      executions,
+      sql,
+      notices,
+      onRunNotice,
+    } = await resilienceHarness();
     const id = await changeRequest();
     await schedule({ kind: "review", window: "command", explicit: true }, id);
-    worker("w1", async () => ({ state: "failed", error: "model timeout" }));
+    worker(
+      "w1",
+      async () => ({ state: "failed", error: "model timeout" }),
+      sql,
+      { onRunNotice },
+    );
 
     await expect
       .poll(() => runRows(id))
@@ -118,6 +132,10 @@ describe("retrying failed Runs", () => {
       .poll(() => runRows(id))
       .toEqual([expect.objectContaining({ state: "failed", attempt: 3 })]);
     expect(executions.map((run) => run.attempt)).toEqual([1, 2, 3]);
+    expect(notices.map((notice) => notice.state)).toEqual([
+      "retry_wait",
+      "retry_wait",
+    ]);
   });
 });
 
@@ -538,6 +556,21 @@ describe("merging, closing and reopening", () => {
       .toEqual([
         expect.objectContaining({ kind: "review", state: "cancelled" }),
         expect.objectContaining({ kind: "reply", state: "cancelled" }),
+        expect.objectContaining({ kind: "cleanup", state: "completed" }),
+      ]);
+  });
+
+  it("a cleanup Run on a paused draft change request is not skipped", async () => {
+    const h = await resilienceHarness();
+    const id = await h.deliver("merge-request-open", () => {});
+    await h.sql`update change_request set paused = true, draft = true where id = ${id}`;
+    await h.deliver("merge-request-close", () => {});
+    h.worker("w1");
+
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "cancelled" }),
         expect.objectContaining({ kind: "cleanup", state: "completed" }),
       ]);
   });
