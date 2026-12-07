@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { migrateDatabase } from "./db/migrate.ts";
 import { loadHostConfig } from "./host-config.ts";
 import { startRole } from "./roles.ts";
 
@@ -17,7 +18,15 @@ const loaded = await loadHostConfig(command, process.env);
 if (!loaded.ok) fail(loaded.error);
 const config = loaded.value;
 
-if (config.command === "migrate")
-  fail("crunch-it migrate is not available yet");
-const started = await startRole(config.command, config);
-if (!started.ok) fail(started.error);
+if (
+  (config.command === "migrate" || config.command === "all") &&
+  config.databaseUrl !== undefined
+) {
+  const migrated = await migrateDatabase(config.databaseUrl);
+  if (!migrated.ok) fail(migrated.error);
+}
+
+if (config.command !== "migrate") {
+  const started = await startRole(config.command, config);
+  if (!started.ok) fail(started.error);
+}
