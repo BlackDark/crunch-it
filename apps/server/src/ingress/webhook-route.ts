@@ -22,10 +22,6 @@ export type Scheduler = {
   ): Promise<void>;
 };
 
-export const noopScheduler: Scheduler = {
-  async mergeRequestEventStored() {},
-};
-
 export const noteEventChannel = "crunch_it_note_event";
 const maxBodyBytes = 1024 * 1024;
 

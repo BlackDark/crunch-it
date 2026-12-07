@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import type { HostConfig, Result, Role, WebhookKeyring } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { connect, isReachable, type Sql } from "./db/client.ts";
 import { healthApp } from "./health.ts";
-import { noopScheduler, webhookApp } from "./ingress/webhook-route.ts";
+import { webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
+import { createScheduler } from "./scheduling/scheduler.ts";
+import { completeRun, rowLiveState, startWorker } from "./scheduling/worker.ts";
 
 const onboardingIntervalMs = 10 * 60 * 1000;
 
@@ -83,13 +87,19 @@ export async function startRole(
   if (role === "worker" || role === "all") {
     await startSweeps(repoCacheFor(config), config);
     startOnboarding(sql.value, config);
+    startWorker({
+      sql: sql.value,
+      owner: `${hostname()}:${process.pid}:${randomUUID()}`,
+      readLiveState: rowLiveState(sql.value),
+      execute: completeRun,
+    });
   }
   const app = healthApp(role, () => isReachable(sql.value));
   const keyring = webhookKeyring(config);
   if ((role === "api" || role === "all") && keyring !== undefined) {
     app.route(
       "/",
-      webhookApp({ sql: sql.value, keyring, scheduler: noopScheduler }),
+      webhookApp({ sql: sql.value, keyring, scheduler: createScheduler() }),
     );
   }
   listen(app, port);

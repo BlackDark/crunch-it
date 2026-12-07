@@ -156,3 +156,36 @@ describe("api role webhook ingress", () => {
     await sql.end();
   });
 });
+
+describe("worker loop", () => {
+  it.each(["worker", "all"])(
+    "%s claims a due Run and completes it",
+    async (role) => {
+      const databaseUrl = await createTestDatabase();
+      const migrated = await migrateDatabase(databaseUrl);
+      if (!migrated.ok) throw new Error(migrated.error);
+      const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      const { projectId } = await seedProject(sql, {});
+      const [changeRequest] = await sql<{ id: string }[]>`
+        insert into change_request (project_id, iid, head_sha, state, draft)
+        values (${projectId}, 1, 'sha-1', 'opened', false) returning id`;
+      await sql`
+        insert into run (change_request_id, kind, not_before, max_wait_at)
+        values (${changeRequest?.id ?? 0}, 'review', now(), now())`;
+
+      const child = startCli([role], {
+        CRUNCH_IT_PORT: "0",
+        DATABASE_URL: databaseUrl,
+      });
+      running.push(child);
+      await listeningPort(child);
+
+      await expect
+        .poll(() => sql`select state, head_sha as "headSha" from run`, {
+          timeout: 5000,
+        })
+        .toEqual([{ state: "completed", headSha: "sha-1" }]);
+      await sql.end();
+    },
+  );
+});
