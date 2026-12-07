@@ -87,8 +87,6 @@ async function cancelRunningReviews(
     returning kind, explicit, overrides`;
 }
 
-// A merged or closed change request gets one cleanup Run; nothing else may
-// start or keep running on it.
 async function stopRunsForCleanup(
   tx: postgres.TransactionSql,
   changeRequestId: number,
