@@ -15,6 +15,13 @@
       "when": 1796610510210,
       "tag": "0001_forge_credential_and_project",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796613355999,
+      "tag": "0002_change_request_and_event",
+      "breakpoints": true
     }
   ]
 }
