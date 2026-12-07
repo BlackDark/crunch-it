@@ -2,12 +2,25 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { configLayerShape } from "./config-layer.ts";
+import { profileSpecSchema } from "./profile-spec.ts";
 import { engineModelSchema, priceSchema } from "./run-protocol.ts";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
 export const commands = [...roles, "migrate", "webhook"] as const;
 export type Role = (typeof roles)[number];
 export type Command = (typeof commands)[number];
+
+/** The seed of the Pi Profile spec: pi-web-access with GitHub cloning off. */
+export const defaultProfile = {
+  packages: ["npm:pi-web-access@0.48.0"],
+  integrity: {
+    "pi-web-access@0.48.0":
+      "sha512-9+B5e2kLtN0qYs2LZ6D8yOI9TbjQTnf4AKON/Qy2nseE//fH71u60Icul6Ua7Pp7R5Ro1oPJpiDqdUut730UOg==",
+  },
+  agentFiles: {
+    "web-search.json": `${JSON.stringify({ githubClone: { enabled: false } })}\n`,
+  },
+};
 
 const credentialName = z.string().min(1);
 const absolutePath = z.string().refine(isAbsolute, "must be an absolute path");
@@ -91,6 +104,13 @@ export const hostConfigSchema = z
       .default({}),
     runnerSocket: absolutePath.optional(),
     runnerWatchdogSeconds: positive.default(1800),
+    profile: profileSpecSchema.default(defaultProfile),
+    profileDir: absolutePath.default(join(tmpdir(), "crunch-it", "profiles")),
+    profileKeep: z.coerce.number().int().min(1).default(10),
+    profileMaxTarballMb: positive.default(200),
+    profileMaxUnpackedMb: positive.default(1000),
+    webAllowed: z.boolean().default(false),
+    webTools: z.array(z.string().min(1)).default(["web_search"]),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -133,6 +153,13 @@ export const hostConfigSchema = z
       contains(config.runDir, config.repoCacheDir)
     ) {
       issue(["runDir"], "must not overlap repoCacheDir");
+    }
+    for (const other of [config.runDir, config.repoCacheDir]) {
+      if (
+        contains(other, config.profileDir) ||
+        contains(config.profileDir, other)
+      )
+        issue(["profileDir"], "must not overlap runDir or repoCacheDir");
     }
 
     const managesWebhooks =

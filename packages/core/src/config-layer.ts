@@ -33,6 +33,7 @@ export const configLayerShape = {
     })
     .partial(),
   context: z.strictObject({ ref: contextRef }).partial(),
+  web: z.strictObject({ enabled: z.boolean() }).partial(),
 };
 
 export const configLayerSchema = z.strictObject(configLayerShape).partial();

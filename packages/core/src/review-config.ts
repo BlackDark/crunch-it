@@ -7,7 +7,7 @@ import {
   configLayerSchema,
   configLayerShape,
 } from "./config-layer.ts";
-import { hostConfigSchema } from "./host-config.ts";
+import { type HostConfig, hostConfigSchema } from "./host-config.ts";
 import { type Finding, severities } from "./run-protocol.ts";
 
 export type ReviewConfig = {
@@ -22,6 +22,7 @@ export type ReviewConfig = {
   };
   autoReview: { ignoreAuthors: string[]; ignoreLabels: string[] };
   context: { ref: string };
+  web: { enabled: boolean };
 };
 
 export const defaultIgnoreGlobs = [
@@ -54,6 +55,7 @@ const builtIn: ReviewConfig = {
   },
   autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
   context: { ref: "target" },
+  web: { enabled: false },
 };
 
 const layerKeys = Object.keys(configLayerShape);
@@ -92,6 +94,7 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
       ),
     },
     context: { ref: layer.context?.ref ?? config.context.ref },
+    web: { enabled: layer.web?.enabled ?? config.web.enabled },
   };
 }
 
@@ -197,4 +200,12 @@ export function selectFindings<T extends Pick<Finding, "severity" | "path">>(
     .filter((f) => rank(f.severity) <= floor && !isIgnoredPath(config, f.path))
     .sort((a, b) => rank(a.severity) - rank(b.severity))
     .slice(0, config.review.maxFindings);
+}
+
+/** The web tools a Run may call: none unless the config enables web and the host allows it. */
+export function effectiveWebTools(
+  config: ReviewConfig,
+  host: Pick<HostConfig, "webAllowed" | "webTools">,
+): string[] {
+  return config.web.enabled && host.webAllowed ? host.webTools : [];
 }

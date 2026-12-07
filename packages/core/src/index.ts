@@ -1,6 +1,7 @@
 export * from "./branch-ref.ts";
 export * from "./config-layer.ts";
 export * from "./host-config.ts";
+export * from "./profile-spec.ts";
 export * from "./result.ts";
 export * from "./review-config.ts";
 export * from "./run-protocol.ts";
