@@ -1,9 +1,14 @@
 import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { EngineStart } from "@crunch-it/core";
+import type { EngineStart, RunSnapshot } from "@crunch-it/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeRunDir, skill, writeFile } from "../test-support/run-dir.ts";
+import {
+  makeRunDir,
+  sampleSnapshot,
+  skill,
+  writeFile,
+} from "../test-support/run-dir.ts";
 import { runEngine } from "./client.ts";
 import {
   type Scenario,
@@ -21,8 +26,9 @@ type RunDir = ReturnType<typeof makeRunDir>;
 async function setup(
   scenario: Scenario | ((run: RunDir) => Scenario),
   start: Partial<EngineStart> = {},
+  snapshot?: RunSnapshot,
 ) {
-  const run = makeRunDir();
+  const run = makeRunDir(snapshot);
   cleanups.push(() => rmSync(run.dir, { recursive: true, force: true }));
   const model = await startScenarioModel(
     typeof scenario === "function" ? scenario(run) : scenario,
@@ -332,6 +338,36 @@ describe("engine run control", () => {
     });
     if (result.ok) expect(result.value.usage).toHaveLength(2);
     expect(model.requests).toHaveLength(2);
+  });
+
+  it("appends the configured instructions to every prompt, including a host-replaced one", async () => {
+    const { model, request, env } = await setup(
+      { replies: [{ text: "done" }, { text: "Walkthrough." }] },
+      {},
+      {
+        ...sampleSnapshot,
+        config: {
+          ...sampleSnapshot.config,
+          language: "German",
+          instructions: "Talk like a pirate.",
+          prompts: { walkthrough: "Host walkthrough in {{language}}." },
+        },
+      },
+    );
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({ ok: true });
+    const lastUserText = (index: number) =>
+      JSON.stringify(
+        sentMessages(model, index)
+          .filter((m) => m.role === "user")
+          .at(-1)?.content,
+      );
+    expect(lastUserText(0)).toContain("Find real problems");
+    expect(lastUserText(0)).toContain("Talk like a pirate.");
+    expect(lastUserText(1)).toContain("Host walkthrough in German.");
+    expect(lastUserText(1)).toContain("Talk like a pirate.");
   });
 
   it("still yields the Review when the walkthrough call fails", async () => {

@@ -4,6 +4,7 @@ import {
   type EngineEvent,
   engineStartSchema,
   type ModelRole,
+  type RunSnapshot,
   type StopReason,
 } from "@crunch-it/core";
 import {
@@ -101,12 +102,21 @@ function regularFile(path: string | undefined) {
   return [{ path, content: readFileSync(path, "utf8") }];
 }
 
-function prompt(name: string, values: Record<string, string>) {
-  const template = readFileSync(
-    new URL(`./prompts/${name}.md`, import.meta.url),
-    "utf8",
+type PromptName = "review" | "walkthrough" | "reply";
+
+function prompt(
+  config: RunSnapshot["config"],
+  name: PromptName,
+  values: Record<string, string>,
+) {
+  const template =
+    config.prompts?.[name] ??
+    readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), "utf8");
+  const text = template.replace(
+    /\{\{(\w+)\}\}/g,
+    (_, key) => values[key] ?? "",
   );
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? "");
+  return config.instructions ? `${text}\n\n${config.instructions}` : text;
 }
 
 const textOf = (message: AssistantMessage) =>
@@ -270,11 +280,10 @@ export async function executeRun(input: unknown, emit: Emit) {
   try {
     if (reviews) {
       const review = await ask(
-        prompt("review", {
+        prompt(snapshot.config, "review", {
           language,
           title: snapshot.changeRequest.title,
           description: snapshot.changeRequest.description,
-          instructions: snapshot.config.instructions ?? "",
         }),
       );
       const exceeded = budget();
@@ -283,7 +292,9 @@ export async function executeRun(input: unknown, emit: Emit) {
 
       phase = { role: "summary", messages: [] };
       await session.setModel(built.model("summary"));
-      const walkthrough = await ask(prompt("walkthrough", { language }));
+      const walkthrough = await ask(
+        prompt(snapshot.config, "walkthrough", { language }),
+      );
       const afterWalkthrough = budget();
       if (afterWalkthrough) return end("budget_exceeded", afterWalkthrough);
       emit(
@@ -301,7 +312,9 @@ export async function executeRun(input: unknown, emit: Emit) {
     phase = { role: "summary", messages: [] };
     await session.setModel(built.model("summary"));
     for (const discussionId of start.discussionIds) {
-      const reply = await ask(prompt("reply", { language, discussionId }));
+      const reply = await ask(
+        prompt(snapshot.config, "reply", { language, discussionId }),
+      );
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);
       if (!reply.ok) return end("error", reply.error);

@@ -144,6 +144,15 @@ export const runSnapshotSchema = z.strictObject({
     language: z.string(),
     instructions: z.string().optional(),
     suggestionMaxLines: z.number().int().nonnegative(),
+    /** Host replacements of whole prompt templates. */
+    prompts: z
+      .strictObject({
+        review: z.string(),
+        walkthrough: z.string(),
+        reply: z.string(),
+      })
+      .partial()
+      .optional(),
   }),
 });
 export type RunSnapshot = z.infer<typeof runSnapshotSchema>;
