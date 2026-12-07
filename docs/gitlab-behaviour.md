@@ -193,6 +193,12 @@ A bare `--filter=blob:none` clone fetched `refs/merge-requests/<iid>/head` (five
 
 Consequence: the repo cache fetches objects by id with `fetch.negotiationAlgorithm=noop`.
 
+### Q23. Approving twice, and a 5 MB file in a compare
+
+Observed for #13 with a root token on the same image. `POST .../approve` with the head `sha` answered 201; a second call answered 401 `{"message":"401 Unauthorized"}`. `POST .../unapprove` answered 201, and a second call 404. A merge request adding a 5 MB single-line file and a small one: `GET .../repository/compare` returned 1,882 bytes, with the big file as `diff: ""`, `collapsed: true`, `too_large: false`.
+
+Consequence: read `GET .../approvals` before approving or unapproving instead of treating 401 as success. The compare API never hands over a file over GitLab's diff limits, so the byte cap treats a collapsed or `too_large` file as over it and leaves it out with a notice.
+
 ## Not verifiable here
 
 These need a paid tier or another version. Commands assume `GITLAB=https://gitlab.example.com`, a test project id `$P`, a merge request `$MR` and a Developer project access token `$BOT`.
