@@ -5,7 +5,8 @@ import type { TestProject } from "vitest/node";
 
 const run = promisify(execFile);
 
-export const gitlabUrl = "http://127.0.0.1:58080";
+export const gitlabUrl =
+  process.env.CRUNCH_IT_GITLAB_URL ?? "http://127.0.0.1:58080";
 const tokenFile = "/etc/gitlab/crunch-it-root-token";
 
 async function inContainer(...args: string[]) {
