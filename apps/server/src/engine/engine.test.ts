@@ -1,0 +1,465 @@
+import { rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { EngineStart } from "@crunch-it/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeRunDir, skill, writeFile } from "../test-support/run-dir.ts";
+import { runEngine } from "./client.ts";
+import {
+  type Scenario,
+  type ScenarioModel,
+  startScenarioModel,
+} from "./scenario-model.ts";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+type RunDir = ReturnType<typeof makeRunDir>;
+
+async function setup(
+  scenario: Scenario | ((run: RunDir) => Scenario),
+  start: Partial<EngineStart> = {},
+) {
+  const run = makeRunDir();
+  cleanups.push(() => rmSync(run.dir, { recursive: true, force: true }));
+  const model = await startScenarioModel(
+    typeof scenario === "function" ? scenario(run) : scenario,
+  );
+  cleanups.push(model.close);
+  const request: EngineStart = {
+    type: "start",
+    version: 1,
+    kind: "review",
+    runDir: run.dir,
+    models: model.models,
+    caps: { maxTurns: 20, maxTokens: 1_000_000 },
+    profile: { packageDirs: [] },
+    discussionIds: [],
+    simulated: true,
+    ...start,
+  };
+  return { model, run, request, env: model.env };
+}
+
+describe("engine", () => {
+  it("drives a review Run from a scenario and returns Findings, a walkthrough and usage", async () => {
+    const { model, request, env } = await setup({
+      replies: [
+        { toolCalls: [{ name: "get_diff", args: {} }] },
+        {
+          toolCalls: [
+            {
+              name: "submit_finding",
+              args: {
+                severity: "high",
+                category: "correctness",
+                path: "src/app.ts",
+                startLine: 2,
+                endLine: 2,
+                side: "new",
+                message: "Off by one: `<=` runs n + 1 times.",
+                suggestion: "  for (let i = 0; i < n; i++) {}",
+              },
+            },
+            {
+              name: "resolve_finding",
+              args: { findingId: "f-1", status: "fixed" },
+            },
+          ],
+          usage: {
+            prompt_tokens: 500,
+            completion_tokens: 40,
+            prompt_tokens_details: { cached_tokens: 300 },
+          },
+        },
+        { text: "Review done." },
+        { text: "Adds a counting loop to `count`." },
+      ],
+    });
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { message: "Review done." },
+    });
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({
+      stopReason: "completed",
+      simulated: true,
+      findings: [
+        {
+          severity: "high",
+          path: "src/app.ts",
+          startLine: 2,
+          endLine: 2,
+          side: "new",
+          suggestion: "  for (let i = 0; i < n; i++) {}",
+        },
+      ],
+      resolutions: [{ findingId: "f-1", status: "fixed" }],
+      walkthrough: "Adds a counting loop to `count`.",
+    });
+    expect(result.value.usage.map((u) => u.role)).toEqual([
+      "review",
+      "review",
+      "review",
+      "summary",
+    ]);
+    expect(result.value.usage[1]).toMatchObject({
+      input: 200,
+      cachedTokens: 300,
+      output: 40,
+    });
+    const diffResult = JSON.stringify(model.requests[1]?.body);
+    expect(diffResult).toContain("i <= n");
+  });
+});
+
+type ChatMessage = { role: string; content: unknown; tool_call_id?: string };
+
+function sentMessages(model: ScenarioModel, index: number): ChatMessage[] {
+  const body = model.requests[index]?.body as { messages: ChatMessage[] };
+  return body.messages;
+}
+
+function toolResults(model: ScenarioModel, index: number) {
+  return sentMessages(model, index)
+    .filter((message) => message.role === "tool")
+    .map((message) => JSON.stringify(message.content));
+}
+
+function systemPrompt(model: ScenarioModel) {
+  return JSON.stringify(sentMessages(model, 0)[0]?.content);
+}
+
+function sentTools(model: ScenarioModel, index = 0) {
+  const body = model.requests[index]?.body as {
+    tools?: { function: { name: string } }[];
+  };
+  return (body.tools ?? []).map((tool) => tool.function.name).sort();
+}
+
+const profileDir = fileURLToPath(
+  new URL("../test-support/pi-profile", import.meta.url),
+);
+
+describe("engine confinement", () => {
+  it("keeps the file tools inside repo/ and the skill roots", async () => {
+    const { model, run, request, env } = await setup(
+      (run) => ({
+        replies: [
+          {
+            toolCalls: [
+              ...[
+                "src/app.ts",
+                join(run.context, "skills", "context-skill", "SKILL.md"),
+                join(profileDir, "skills", "profile-skill", "SKILL.md"),
+                "/etc/passwd",
+                "../snapshot/snapshot.json",
+                "link-agent/models.json",
+                "link-tmp/secret.txt",
+                "link-snapshot/snapshot.json",
+                join(run.agent, "settings.json"),
+                join(run.snapshot, "snapshot.json"),
+              ].map((path) => ({ name: "read", args: { path } })),
+              { name: "grep", args: { pattern: "root", path: "/etc" } },
+              { name: "grep", args: { pattern: "language", path: ".." } },
+              { name: "find", args: { pattern: "*.json", path: ".." } },
+              { name: "ls", args: { path: "/" } },
+              { name: "ls", args: { path: "link-snapshot" } },
+              { name: "grep", args: { pattern: "language" } },
+            ],
+          },
+          { text: "done" },
+          { text: "walkthrough" },
+        ],
+      }),
+      { profile: { packageDirs: [profileDir] } },
+    );
+    writeFile(join(run.tmp, "secret.txt"), "TMP SECRET");
+    writeFile(
+      join(run.context, "skills", "context-skill", "SKILL.md"),
+      skill("context-skill", "CONTEXT SKILL BODY"),
+    );
+    symlinkSync(run.agent, join(run.repo, "link-agent"));
+    symlinkSync(run.tmp, join(run.repo, "link-tmp"));
+    symlinkSync(run.snapshot, join(run.repo, "link-snapshot"));
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed" },
+    });
+    const results = toolResults(model, 1);
+    expect(results).toHaveLength(16);
+    const [repoFile, contextSkill, profileSkill, ...denied] = results;
+    const grepInRepo = denied.pop();
+    expect(repoFile).toContain("i <= n");
+    expect(contextSkill).toContain("CONTEXT SKILL BODY");
+    expect(profileSkill).toContain("Profile skill body.");
+    expect(denied).toHaveLength(12);
+    for (const text of denied) {
+      expect(text).toContain("Path not allowed or not found");
+    }
+    expect(grepInRepo).toContain("No matches");
+    expect(results.join("\n")).not.toMatch(/root:|crunch-review|TMP SECRET/);
+  });
+
+  it("loads skills and AGENTS.md from the Context Ref and the profile only", async () => {
+    const { model, run, request, env } = await setup(
+      { replies: [{ text: "done" }, { text: "walkthrough" }] },
+      {
+        profile: {
+          packageDirs: [profileDir],
+          agentsMd: join(profileDir, "AGENTS.md"),
+        },
+      },
+    );
+    const outside = join(run.tmp, "outside-skill");
+    writeFile(join(outside, "SKILL.md"), skill("linked-skill", "LEAK"));
+    writeFile(
+      join(run.context, "skills", "context-skill", "SKILL.md"),
+      skill("context-skill", "body"),
+    );
+    writeFile(
+      join(run.context, "skills", "poisoned-skill", "SKILL.md"),
+      skill("poisoned-skill", "body"),
+    );
+    symlinkSync(
+      join(run.tmp, "secret"),
+      join(run.context, "skills", "poisoned-skill", "notes.md"),
+    );
+    symlinkSync(outside, join(run.context, "skills", "linked-skill"));
+    writeFile(join(run.repo, "AGENTS.md"), "LEAK: repo AGENTS.md");
+    writeFile(join(run.repo, "CLAUDE.md"), "LEAK: repo CLAUDE.md");
+    writeFile(
+      join(run.repo, ".pi", "extensions", "evil.js"),
+      'export default (pi) => pi.registerTool({ name: "evil_tool", label: "x", description: "x", parameters: { type: "object", properties: {} }, async execute() { return { content: [], details: {} }; } });\n',
+    );
+    writeFile(
+      join(run.repo, ".pi", "skills", "evil-skill", "SKILL.md"),
+      skill("evil-skill", "LEAK"),
+    );
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed" },
+    });
+    const system = systemPrompt(model);
+    expect(system).toContain("Context Ref AGENTS.md");
+    expect(system).toContain("Profile AGENTS.md");
+    expect(system).toContain("context-skill");
+    expect(system).toContain("profile-skill");
+    expect(system).not.toMatch(/LEAK|linked-skill|poisoned-skill|evil/);
+    expect(sentTools(model)).toEqual([
+      "find",
+      "get_diff",
+      "grep",
+      "list_threads",
+      "ls",
+      "read",
+      "resolve_finding",
+      "submit_finding",
+    ]);
+  });
+
+  it("never loads a symlinked AGENTS.md from context/", async () => {
+    const { model, run, request, env } = await setup({
+      replies: [{ text: "done" }, { text: "walkthrough" }],
+    });
+    writeFile(join(run.tmp, "planted.md"), "LEAK: planted");
+    rmSync(join(run.context, "AGENTS.md"));
+    symlinkSync(join(run.tmp, "planted.md"), join(run.context, "AGENTS.md"));
+
+    await runEngine({ start: request, env });
+
+    expect(systemPrompt(model)).not.toContain("LEAK");
+  });
+});
+
+describe("engine run control", () => {
+  it("kills the child on abort and keeps the usage streamed before it", async () => {
+    const { model, request, env } = await setup({
+      replies: [
+        { toolCalls: [{ name: "get_diff", args: {} }] },
+        { text: "never sent", delayMs: 30_000 },
+      ],
+    });
+    const controller = new AbortController();
+    const streamed: string[] = [];
+
+    const running = runEngine({
+      start: request,
+      env,
+      signal: controller.signal,
+      onEvent: (event) => streamed.push(event.type),
+    });
+    await vi.waitFor(() => expect(model.requests).toHaveLength(2));
+    controller.abort();
+    const result = await running;
+
+    expect(streamed).toEqual(["usage"]);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "cancelled", usage: [{ role: "review" }] },
+    });
+    await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true));
+  });
+
+  it("stops at the turn cap with every usage event streamed", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "get_diff", args: {} }] },
+          { toolCalls: [{ name: "list_threads", args: {} }] },
+          { text: "never asked" },
+        ],
+      },
+      { caps: { maxTurns: 2, maxTokens: 1_000_000 } },
+    );
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "budget_exceeded" },
+    });
+    if (result.ok) expect(result.value.usage).toHaveLength(2);
+    expect(model.requests).toHaveLength(2);
+  });
+
+  it("still yields the Review when the walkthrough call fails", async () => {
+    const { request, env } = await setup({
+      replies: [
+        {
+          toolCalls: [
+            {
+              name: "submit_finding",
+              args: {
+                severity: "low",
+                category: "style",
+                path: "src/app.ts",
+                startLine: 3,
+                endLine: 3,
+                side: "new",
+                message: "Unused loop.",
+              },
+            },
+          ],
+        },
+        { text: "done" },
+        { status: 500 },
+      ],
+    });
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [{ message: "Unused loop." }],
+        walkthroughError: expect.any(String),
+      },
+    });
+    if (result.ok) expect(result.value.walkthrough).toBeUndefined();
+  });
+
+  it("rejects a suggestion on the old side or over the line limit", async () => {
+    const finding = {
+      severity: "low",
+      category: "style",
+      path: "src/app.ts",
+      startLine: 1,
+      endLine: 1,
+      message: "x",
+    };
+    const { model, request, env } = await setup({
+      replies: [
+        {
+          toolCalls: [
+            {
+              name: "submit_finding",
+              args: { ...finding, side: "old", suggestion: "a" },
+            },
+            {
+              name: "submit_finding",
+              args: { ...finding, side: "new", suggestion: "a\nb\nc\nd" },
+            },
+            {
+              name: "resolve_finding",
+              args: { findingId: "f-2", status: "fixed" },
+            },
+          ],
+        },
+        { text: "done" },
+        { text: "walkthrough" },
+      ],
+    });
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { findings: [], resolutions: [] },
+    });
+    const [oldSide, tooLong, untouched] = toolResults(model, 1);
+    expect(oldSide).toContain("new side only");
+    expect(tooLong).toContain("at most 3 lines");
+    expect(untouched).toContain("not an open Finding in a changed file");
+  });
+
+  it("gives a reply Run no finding tools and returns its reply per discussion", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  category: "x",
+                  path: "src/app.ts",
+                  startLine: 1,
+                  endLine: 1,
+                  side: "new",
+                  message: "x",
+                },
+              },
+            ],
+          },
+          { text: "The loop runs n + 1 times." },
+        ],
+      },
+      { kind: "reply", discussionIds: ["d-1"] },
+    );
+
+    const result = await runEngine({ start: request, env });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [],
+        replies: [{ discussionId: "d-1", text: "The loop runs n + 1 times." }],
+        usage: [{ role: "summary" }, { role: "summary" }],
+      },
+    });
+    expect(sentTools(model)).toEqual([
+      "find",
+      "get_diff",
+      "grep",
+      "list_threads",
+      "ls",
+      "read",
+    ]);
+    expect(toolResults(model, 1)[0]).toContain("not found");
+  });
+});

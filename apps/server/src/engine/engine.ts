@@ -1,0 +1,314 @@
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type EngineEvent,
+  engineStartSchema,
+  type ModelRole,
+  type StopReason,
+} from "@crunch-it/core";
+import {
+  type AgentSession,
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { createConfinedTools } from "./confined-tools.ts";
+import { findingTools, snapshotTools } from "./review-tools.ts";
+import { readSnapshot } from "./snapshot.ts";
+
+type Emit = (event: EngineEvent) => void;
+
+type AssistantMessage = {
+  model: string;
+  content: { type: string; text?: string }[];
+  stopReason: string;
+  errorMessage?: string;
+  usage: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    totalTokens: number;
+    cost: { total: number };
+  };
+};
+type EngineStartParsed = ReturnType<typeof engineStartSchema.parse>;
+
+const providerFor = (role: ModelRole) => `crunch-${role}`;
+
+function writeAgentDir(agentDir: string, start: EngineStartParsed) {
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ retry: { enabled: false }, cacheWarming: "off" }),
+  );
+  const providers = Object.fromEntries(
+    Object.entries(start.models).map(([role, spec]) => [
+      providerFor(role as ModelRole),
+      {
+        baseUrl: spec.baseUrl,
+        api: "openai-completions",
+        apiKey: `$${spec.apiKeyEnv}`,
+        models: [
+          {
+            id: spec.model,
+            contextWindow: spec.contextWindow,
+            maxTokens: spec.maxTokens,
+            cost: spec.cost ?? {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
+          },
+        ],
+      },
+    ]),
+  );
+  writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers }));
+}
+
+/**
+ * Skill directories under `skillsDir` that hold no symlink anywhere. pi's
+ * loader follows symlinks, and a link to `/proc/self/environ` would put the
+ * runner's keys into the prompt.
+ */
+export function symlinkFreeSkillDirs(skillsDir: string): string[] {
+  const hasSymlink = (dir: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).some(
+      (entry) =>
+        entry.isSymbolicLink() ||
+        (entry.isDirectory() && hasSymlink(join(dir, entry.name))),
+    );
+  const walk = (dir: string): string[] => {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (entries.some((entry) => entry.name === "SKILL.md" && entry.isFile()))
+      return hasSymlink(dir) ? [] : [dir];
+    return entries
+      .filter((entry) => entry.isDirectory())
+      .flatMap((entry) => walk(join(dir, entry.name)));
+  };
+  return isRealDirectory(skillsDir) ? walk(skillsDir) : [];
+}
+
+const isRealDirectory = (path: string) =>
+  lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
+function regularFile(path: string | undefined) {
+  if (path === undefined) return [];
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) return [];
+  return [{ path, content: readFileSync(path, "utf8") }];
+}
+
+function prompt(name: string, values: Record<string, string>) {
+  const template = readFileSync(
+    new URL(`./prompts/${name}.md`, import.meta.url),
+    "utf8",
+  );
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? "");
+}
+
+const textOf = (message: AssistantMessage) =>
+  message.content
+    .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+    .join("")
+    .trim();
+
+type Phase = { role: ModelRole; messages: AssistantMessage[] };
+
+function trackUsage(
+  session: AgentSession,
+  start: EngineStartParsed,
+  emit: Emit,
+  phase: () => Phase,
+) {
+  let turns = 0;
+  let tokens = 0;
+  let exceeded: string | undefined;
+  session.subscribe((event) => {
+    if (event.type !== "message_end" || event.message.role !== "assistant")
+      return;
+    const message = event.message as AssistantMessage;
+    const current = phase();
+    current.messages.push(message);
+    const { usage } = message;
+    const unbilledAbort =
+      message.stopReason === "aborted" && usage.totalTokens === 0;
+    if (unbilledAbort) return;
+    emit({
+      version: 1,
+      type: "usage",
+      usage: {
+        role: current.role,
+        model: message.model,
+        input: usage.input,
+        output: usage.output,
+        cachedTokens: usage.cacheRead,
+        cacheWriteTokens: usage.cacheWrite,
+        totalTokens: usage.totalTokens,
+        costUsd: usage.cost.total,
+      },
+    });
+    turns += 1;
+    tokens += usage.totalTokens;
+    if (exceeded) return;
+    if (turns >= start.caps.maxTurns)
+      exceeded = `turn cap of ${start.caps.maxTurns} reached`;
+    else if (tokens > start.caps.maxTokens)
+      exceeded = `token cap of ${start.caps.maxTokens} exceeded`;
+    if (exceeded) void session.abort();
+  });
+  return () => exceeded;
+}
+
+async function createSession(start: EngineStartParsed) {
+  const repo = join(start.runDir, "repo");
+  const context = join(start.runDir, "context");
+  const agentDir = join(start.runDir, "agent");
+  writeAgentDir(agentDir, start);
+
+  const settingsManager = SettingsManager.create(repo, agentDir, {
+    projectTrusted: false,
+  });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: repo,
+    agentDir,
+    settingsManager,
+    noExtensions: true,
+    additionalExtensionPaths: start.profile.packageDirs,
+    noSkills: true,
+    additionalSkillPaths: symlinkFreeSkillDirs(join(context, "skills")),
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+    agentsFilesOverride: () => ({
+      agentsFiles: [
+        ...regularFile(start.profile.agentsMd),
+        ...regularFile(join(context, "AGENTS.md")),
+      ],
+    }),
+  });
+  await resourceLoader.reload();
+  const skillRoots = resourceLoader
+    .getSkills()
+    .skills.map((skill) => skill.baseDir);
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(agentDir, "auth.json"),
+    modelsPath: join(agentDir, "models.json"),
+  });
+  const model = (role: ModelRole) => {
+    const found = modelRuntime.getModel(
+      providerFor(role),
+      start.models[role].model,
+    );
+    if (!found) throw new Error(`model for role ${role} not found`);
+    return found;
+  };
+  return {
+    repo,
+    context,
+    skillRoots,
+    model,
+    open: async (
+      customTools: Awaited<ReturnType<typeof createConfinedTools>>,
+    ) =>
+      (
+        await createAgentSession({
+          cwd: repo,
+          agentDir,
+          model: model("review"),
+          thinkingLevel: "off",
+          modelRuntime,
+          settingsManager,
+          resourceLoader,
+          sessionManager: SessionManager.inMemory(repo),
+          tools: customTools.map((tool) => tool.name),
+          customTools,
+        })
+      ).session,
+  };
+}
+
+/** Runs one Run inside the engine process and reports it through `emit`. */
+export async function executeRun(input: unknown, emit: Emit) {
+  const end = (stopReason: StopReason, message: string) =>
+    emit({ version: 1, type: "end", stopReason, message });
+  const start = engineStartSchema.parse(input);
+  const snapshot = readSnapshot(join(start.runDir, "snapshot"));
+  const built = await createSession(start);
+  const reviews = start.kind !== "reply";
+  const tools = [
+    ...(await createConfinedTools(built.repo, [
+      join(built.context, "skills"),
+      ...built.skillRoots,
+    ])),
+    ...snapshotTools(snapshot),
+    ...(reviews ? findingTools(snapshot, emit) : []),
+  ];
+  const session = await built.open(tools);
+  let phase: Phase = { role: "review", messages: [] };
+  const budget = trackUsage(session, start, emit, () => phase);
+
+  const ask = async (text: string) => {
+    let thrown: string | undefined;
+    await session.prompt(text).catch((error: Error) => {
+      thrown = error.message;
+    });
+    const last = phase.messages.at(-1);
+    if (thrown !== undefined) return { ok: false as const, error: thrown };
+    if (last === undefined) return { ok: false as const, error: "no reply" };
+    if (last.stopReason === "error" || last.stopReason === "aborted")
+      return {
+        ok: false as const,
+        error: last.errorMessage ?? last.stopReason,
+      };
+    return { ok: true as const, text: textOf(last) };
+  };
+  const language = snapshot.config.language;
+
+  try {
+    if (reviews) {
+      const review = await ask(
+        prompt("review", {
+          language,
+          title: snapshot.changeRequest.title,
+          description: snapshot.changeRequest.description,
+          instructions: snapshot.config.instructions ?? "",
+        }),
+      );
+      const exceeded = budget();
+      if (exceeded) return end("budget_exceeded", exceeded);
+      if (!review.ok) return end("error", review.error);
+
+      phase = { role: "summary", messages: [] };
+      await session.setModel(built.model("summary"));
+      const walkthrough = await ask(prompt("walkthrough", { language }));
+      const afterWalkthrough = budget();
+      if (afterWalkthrough) return end("budget_exceeded", afterWalkthrough);
+      emit(
+        walkthrough.ok
+          ? { version: 1, type: "walkthrough", text: walkthrough.text }
+          : {
+              version: 1,
+              type: "walkthrough_failed",
+              error: walkthrough.error,
+            },
+      );
+      return end("completed", review.text);
+    }
+
+    phase = { role: "summary", messages: [] };
+    await session.setModel(built.model("summary"));
+    for (const discussionId of start.discussionIds) {
+      const reply = await ask(prompt("reply", { language, discussionId }));
+      const exceeded = budget();
+      if (exceeded) return end("budget_exceeded", exceeded);
+      if (!reply.ok) return end("error", reply.error);
+      emit({ version: 1, type: "reply", discussionId, text: reply.text });
+    }
+    return end("completed", "");
+  } finally {
+    session.dispose();
+  }
+}
