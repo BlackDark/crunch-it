@@ -296,15 +296,20 @@ export function startWorker(deps: WorkerDeps) {
   const timing = deps.timing ?? defaultWorkerTiming;
   let stopped = false;
   let wake: (() => void) | undefined;
+  // A notification that lands while a claim is in flight must still cut the
+  // next idle short, or the worker sleeps a full poll past a released lease.
+  let notified = false;
   let active: ActiveRun | undefined;
   const listening = deps.sql.listen(runChannel, (changeRequestId) => {
     if (active && String(active.claim.key.changeRequestId) === changeRequestId)
       void checkCancellation(deps.sql, active);
+    notified = true;
     wake?.();
   });
 
   function idle() {
     return new Promise<void>((resolve) => {
+      if (notified) return resolve();
       const timer = setTimeout(done, timing.pollMs);
       function done() {
         clearTimeout(timer);
@@ -337,6 +342,7 @@ export function startWorker(deps: WorkerDeps) {
     await listening;
     while (!stopped) {
       let claimed: Awaited<ReturnType<typeof claimNext>>;
+      notified = false;
       try {
         claimed = await claimNext(deps.sql, deps.owner, timing.leaseMs);
         if (claimed?.kind === "reaped")
