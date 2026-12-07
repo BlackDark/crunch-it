@@ -1,7 +1,16 @@
 import type { Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import {
+  applyTransition,
+  type Claim,
+  claimNext,
+  type Reaped,
+  release,
+  releaseLease,
+} from "./claim.ts";
 import { holdLease, type Lease, type LeaseTiming } from "./lease.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
+import { afterFailure, type SettlingRun, stay } from "./transitions.ts";
 
 export type { Lease } from "./lease.ts";
 
@@ -51,15 +60,21 @@ export const defaultWorkerTiming: WorkerTiming = {
   pollMs: 5_000,
 };
 
+export type RunNotice = {
+  runId: number;
+  changeRequestId: number;
+  state: "retry_wait" | "failed";
+};
+
 export type WorkerDeps = {
   sql: Sql;
   owner: string;
   readLiveState: LiveStateReader;
   execute: RunExecution;
   timing?: WorkerTiming;
+  // Called by the lease holder; #19 edits an existing Status Comment.
+  onRunNotice?: (notice: RunNotice) => Promise<void>;
 };
-
-export const retryDelaysMs = [15_000, 60_000];
 
 export const completeRun: RunExecution = async () => ({ state: "completed" });
 
@@ -75,91 +90,6 @@ export function rowLiveState(sql: Sql): LiveStateReader {
       ? { ok: true, value: { ...row, labels: [], baseSha: null } }
       : { ok: false, error: `change request ${changeRequest.id} not found` };
   };
-}
-
-type ClaimRow = {
-  id: string;
-  changeRequestId: string;
-  kind: RunKind;
-  explicit: boolean;
-  overrides: Overrides;
-  authorisedHeadSha: string | null;
-  attempt: number;
-  projectId: string;
-  iid: string;
-  isFork: boolean | null;
-  paused: boolean;
-  epoch: string;
-};
-
-type Claim = {
-  run: ClaimedRun;
-  changeRequest: ChangeRequestRef & { isFork: boolean; paused: boolean };
-  epoch: number;
-  claimedAt: number;
-};
-
-async function claimRun(
-  sql: Sql,
-  owner: string,
-  leaseMs: number,
-): Promise<Claim | undefined> {
-  const claimedAt = Date.now();
-  return sql.begin(async (tx) => {
-    const [candidate] = await tx<Omit<ClaimRow, "epoch">[]>`
-      select r.id, r.change_request_id as "changeRequestId", r.kind, r.explicit,
-             r.overrides, r.authorised_head_sha as "authorisedHeadSha", r.attempt,
-             cr.project_id as "projectId", cr.iid, cr.is_fork as "isFork", cr.paused
-      from run r join change_request cr on cr.id = r.change_request_id
-      where r.state in ('retry_wait', 'queued') and r.not_before <= now()
-        and (cr.lease_owner is null or cr.lease_expires_at <= now())
-        and not exists (
-          select 1 from run active
-          where active.change_request_id = r.change_request_id
-            and active.state in ('running', 'publishing', 'retry_wait')
-            and active.id <> r.id
-            and (r.state = 'queued' or active.state <> 'retry_wait'))
-      order by r.state = 'queued', r.not_before, r.id
-      limit 1
-      for update of r, cr skip locked`;
-    if (!candidate) return undefined;
-    const [lease] = await tx<{ epoch: string }[]>`
-      update change_request set
-        lease_owner = ${owner},
-        lease_expires_at = now() + ${leaseMs}::int * interval '1 millisecond',
-        lease_heartbeat_at = now(),
-        lease_epoch = lease_epoch + 1
-      where id = ${candidate.changeRequestId}
-        and (lease_owner is null or lease_expires_at <= now())
-      returning lease_epoch as epoch`;
-    if (!lease) return undefined;
-    await tx`
-      update run set state = 'running', started_at = now()
-      where id = ${candidate.id}`;
-    const changeRequestId = Number(candidate.changeRequestId);
-    return {
-      run: {
-        id: Number(candidate.id),
-        changeRequestId,
-        kind: candidate.kind,
-        explicit: candidate.explicit,
-        overrides: candidate.overrides,
-        authorisedHeadSha: candidate.authorisedHeadSha,
-        attempt: candidate.attempt,
-        headSha: null,
-        baseSha: null,
-      },
-      changeRequest: {
-        id: changeRequestId,
-        projectId: Number(candidate.projectId),
-        iid: Number(candidate.iid),
-        isFork: candidate.isFork === true,
-        paused: candidate.paused,
-      },
-      epoch: Number(lease.epoch),
-      claimedAt,
-    };
-  });
 }
 
 type SkipReason = "draft" | "paused" | "fork" | "authorised_head_moved";
@@ -180,67 +110,52 @@ type Ending = Omit<RunOutcome, "state"> & {
   state: RunOutcome["state"] | "skipped";
 };
 
-type SettledRow = {
-  attempt: number;
-  maxAttempts: number;
-  cancelRequested: boolean;
-};
-
-type Transition = {
-  state: Ending["state"] | "retry_wait";
-  attempt: number;
-  delayMs: number | null;
-};
-
-function retryDelay(attempt: number) {
-  return retryDelaysMs[Math.min(attempt, retryDelaysMs.length) - 1] ?? 0;
+async function notify(deps: WorkerDeps, reaped: Reaped) {
+  if (reaped.state !== "retry_wait" && reaped.state !== "failed") return;
+  try {
+    await deps.onRunNotice?.({
+      runId: reaped.runId,
+      changeRequestId: reaped.key.changeRequestId,
+      state: reaped.state,
+    });
+  } catch (error) {
+    console.error(`run notice: ${(error as Error).message}`);
+  }
 }
 
-function transition(row: SettledRow, ending: Ending): Transition {
-  const stay = { attempt: row.attempt, delayMs: null };
-  if (ending.state !== "failed") return { state: ending.state, ...stay };
-  if (row.cancelRequested) return { state: "cancelled", ...stay };
-  if (row.attempt >= row.maxAttempts) return { state: "failed", ...stay };
-  return {
-    state: "retry_wait",
-    attempt: row.attempt + 1,
-    delayMs: retryDelay(row.attempt),
-  };
+async function settleReaped(deps: WorkerDeps, reaped: Reaped) {
+  await notify(deps, reaped);
+  await release(deps.sql, reaped.key);
 }
 
-async function endRun(
-  sql: Sql,
-  owner: string,
-  claim: Claim,
-  ending: Ending,
-): Promise<boolean> {
-  return sql.begin(async (tx) => {
-    const [released] = await tx`
-      update change_request set
-        lease_owner = null, lease_expires_at = null, lease_heartbeat_at = null
-      where id = ${claim.changeRequest.id}
-        and lease_owner = ${owner} and lease_epoch = ${claim.epoch}
-      returning id`;
-    if (!released) return false;
-    const [row] = await tx<SettledRow[]>`
-      select attempt, max_attempts as "maxAttempts",
-             cancel_requested_at is not null as "cancelRequested"
-      from run where id = ${claim.run.id} for update`;
-    if (!row) return false;
-    const next = transition(row, ending);
-    await tx`
-      update run set
-        state = ${next.state}, attempt = ${next.attempt},
-        not_before = case when ${next.delayMs}::int is null then not_before
-          else now() + ${next.delayMs}::int * interval '1 millisecond' end,
-        stop_reason = ${ending.stopReason ?? null},
-        error = ${ending.error ?? null}, head_sha = ${claim.run.headSha},
-        base_sha = ${claim.run.baseSha},
-        finished_at = case when ${next.state} = 'retry_wait' then null else now() end
-      where id = ${claim.run.id}`;
-    await tx`select pg_notify(${runChannel}, ${String(claim.changeRequest.id)})`;
-    return true;
+async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
+  const settled = await deps.sql.begin(async (tx) => {
+    const [row] = await tx<SettlingRun[]>`
+      select r.state, r.attempt, r.max_attempts as "maxAttempts",
+             r.cancel_requested_at is not null as "cancelRequested"
+      from run r join change_request cr on cr.id = r.change_request_id
+      where r.id = ${claim.run.id} and cr.lease_owner = ${claim.key.owner}
+        and cr.lease_epoch = ${claim.key.epoch}
+      for update`;
+    if (!row) return undefined;
+    const next =
+      ending.state === "failed" ? afterFailure(row) : stay(row, ending.state);
+    await applyTransition(tx, claim.run.id, next, {
+      stopReason: ending.stopReason,
+      error: ending.error,
+      headSha: claim.run.headSha,
+      baseSha: claim.run.baseSha,
+    });
+    if (next.state !== "retry_wait") await releaseLease(tx, claim.key);
+    return next;
   });
+  if (settled?.state !== "retry_wait") return;
+  await notify(deps, {
+    key: claim.key,
+    runId: claim.run.id,
+    state: settled.state,
+  });
+  await release(deps.sql, claim.key);
 }
 
 async function processClaim(
@@ -248,13 +163,7 @@ async function processClaim(
   timing: WorkerTiming,
   claim: Claim,
 ) {
-  const { sql, owner } = deps;
-  const held = holdLease(
-    sql,
-    { changeRequestId: claim.changeRequest.id, owner, epoch: claim.epoch },
-    timing,
-    claim.claimedAt,
-  );
+  const held = holdLease(deps.sql, claim.key, timing, claim.claimedAt);
   try {
     const live = await deps.readLiveState(
       claim.changeRequest,
@@ -262,17 +171,14 @@ async function processClaim(
     );
     if (held.lease.signal.aborted) return;
     if (!live.ok) {
-      await endRun(sql, owner, claim, { state: "failed", error: live.error });
+      await endRun(deps, claim, { state: "failed", error: live.error });
       return;
     }
     claim.run.headSha = live.value.headSha;
     claim.run.baseSha = live.value.baseSha;
     const skipped = skipReason(claim, live.value);
     if (skipped) {
-      await endRun(sql, owner, claim, {
-        state: "skipped",
-        stopReason: skipped,
-      });
+      await endRun(deps, claim, { state: "skipped", stopReason: skipped });
       return;
     }
     let ending: Ending;
@@ -282,7 +188,7 @@ async function processClaim(
       ending = { state: "failed", error: (error as Error).message };
     }
     if (held.lease.signal.aborted) return;
-    await endRun(sql, owner, claim, ending);
+    await endRun(deps, claim, ending);
   } finally {
     held.stop();
   }
@@ -308,14 +214,17 @@ export function startWorker(deps: WorkerDeps) {
 
   const loop = (async () => {
     while (!stopped) {
-      let claim: Claim | undefined;
+      let claimed: Awaited<ReturnType<typeof claimNext>>;
       try {
-        claim = await claimRun(deps.sql, deps.owner, timing.leaseMs);
-        if (claim) await processClaim(deps, timing, claim);
+        claimed = await claimNext(deps.sql, deps.owner, timing.leaseMs);
+        if (claimed?.kind === "reaped")
+          await settleReaped(deps, claimed.reaped);
+        if (claimed?.kind === "run")
+          await processClaim(deps, timing, claimed.claim);
       } catch (error) {
         console.error(`worker: ${(error as Error).message}`);
       }
-      if (!claim && !stopped) await idle();
+      if (!claimed && !stopped) await idle();
     }
   })();
 

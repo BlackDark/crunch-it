@@ -14,6 +14,7 @@ import {
   type RunExecution,
   rowLiveState,
   startWorker,
+  type WorkerDeps,
   type WorkerTiming,
 } from "../scheduling/worker.ts";
 import { createTestDatabase } from "./database.ts";
@@ -134,16 +135,18 @@ export async function harness() {
     owner: string,
     execute: RunExecution = async () => ({ state: "completed" }),
     connection: postgres.Sql = sql,
+    deps: Partial<WorkerDeps> = {},
   ) {
     const started = startWorker({
       sql: connection,
       owner,
       readLiveState: rowLiveState(connection),
       timing: workerTiming,
-      async execute(run, lease) {
+      ...deps,
+      async execute(run, ...rest) {
         const start = Date.now();
         try {
-          return await execute(run, lease);
+          return await execute(run, ...rest);
         } finally {
           executions.push({ ...run, owner, start, end: Date.now() });
         }
