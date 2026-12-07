@@ -44,10 +44,12 @@ describe("cancelling Runs on a newer push", () => {
         headSha: "sha-1",
       }),
     );
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "cancelled" }),
-      expect.objectContaining({ state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ state: "cancelled" }),
+        expect.objectContaining({ state: "completed" }),
+      ]);
   });
 
   it("the owner hears of a cancellation through NOTIFY before its next poll", async () => {
@@ -110,10 +112,12 @@ describe("cancelling Runs on a newer push", () => {
 
     await expect.poll(() => h.executions.length).toBe(2);
     expect(cancelled).toEqual([false, false]);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ kind: "reply", state: "completed" }),
-      expect.objectContaining({ kind: "review", state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "reply", state: "completed" }),
+        expect.objectContaining({ kind: "review", state: "completed" }),
+      ]);
   });
 
   it("a Run in publishing finishes after a push and the next Run follows", async () => {
@@ -141,10 +145,12 @@ describe("cancelling Runs on a newer push", () => {
     expect(h.executions[1]).toEqual(
       expect.objectContaining({ kind: "review", headSha: "sha-1" }),
     );
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "completed" }),
-      expect.objectContaining({ state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ state: "completed" }),
+        expect.objectContaining({ state: "completed" }),
+      ]);
   });
 });
 
@@ -181,10 +187,12 @@ describe("superseding a Run waiting to retry", () => {
         headSha: "sha-1",
       }),
     );
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "superseded" }),
-      expect.objectContaining({ state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ state: "superseded" }),
+        expect.objectContaining({ state: "completed" }),
+      ]);
   });
 
   it("a review queued explicitly right after a failed Run is not held behind its retry", async () => {
@@ -202,10 +210,12 @@ describe("superseding a Run waiting to retry", () => {
     await h.schedule({ kind: "review", window: "command", explicit: true }, id);
 
     await expect.poll(() => h.executions.length).toBe(2);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "superseded" }),
-      expect.objectContaining({ state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ state: "superseded" }),
+        expect.objectContaining({ state: "completed" }),
+      ]);
   });
 
   it("a Run that fails while another of its kind class is queued waits in retry_wait beside it", async () => {

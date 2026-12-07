@@ -95,10 +95,12 @@ describe("reaping Runs whose lease expired", () => {
     h.worker("w1");
 
     await expect.poll(() => h.executions.length).toBe(1);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ kind: "review", state: "cancelled" }),
-      expect.objectContaining({ kind: "reply", state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "cancelled" }),
+        expect.objectContaining({ kind: "reply", state: "completed" }),
+      ]);
   });
 
   it("a killed running Run on its last attempt ends failed and is reported once", async () => {
@@ -140,10 +142,12 @@ describe("resuming publishing Runs", () => {
     expect(h.executions[1]?.start).toBeGreaterThanOrEqual(
       h.executions[0]?.end ?? Infinity,
     );
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ kind: "review", state: "completed" }),
-      expect.objectContaining({ kind: "reply", state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([
+        expect.objectContaining({ kind: "review", state: "completed" }),
+        expect.objectContaining({ kind: "reply", state: "completed" }),
+      ]);
   });
 
   it("a transient Forge error while publishing backs off, honours Retry-After and resumes once due", async () => {

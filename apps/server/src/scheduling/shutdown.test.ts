@@ -55,9 +55,9 @@ describe("graceful shutdown", () => {
       expect.objectContaining({ owner: "w2", attempt: 1 }),
     );
     expect(h.executions[0]?.start).toBeLessThan(signalled + 1000);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "completed", attempt: 1 }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ state: "completed", attempt: 1 })]);
   });
 
   it("stopping a worker lets a publishing Run finish", async () => {
@@ -86,9 +86,9 @@ describe("graceful shutdown", () => {
     await stopping;
 
     expect(signals).toEqual([false]);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "completed" }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ state: "completed" })]);
   });
 
   it("stopping a worker ends a Run whose cancellation was requested as cancelled and then runs the shutdown hook", async () => {
@@ -123,8 +123,8 @@ describe("graceful shutdown", () => {
     await stopping;
 
     expect(events).toEqual(["run stopped", "shutdown hook"]);
-    expect(await h.runRows(id)).toEqual([
-      expect.objectContaining({ state: "cancelled", attempt: 1 }),
-    ]);
+    await expect
+      .poll(() => h.runRows(id))
+      .toEqual([expect.objectContaining({ state: "cancelled", attempt: 1 })]);
   });
 });
