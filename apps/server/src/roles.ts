@@ -4,6 +4,7 @@ import { connect, isReachable, type Sql } from "./db/client.ts";
 import { healthApp } from "./health.ts";
 import { noopScheduler, webhookApp } from "./ingress/webhook-route.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
+import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
 
 const onboardingIntervalMs = 10 * 60 * 1000;
 
@@ -14,6 +15,29 @@ function startOnboarding(sql: Sql, config: HostConfig) {
   };
   void sync();
   setInterval(sync, onboardingIntervalMs).unref();
+}
+
+const day = 24 * 60 * 60 * 1000;
+
+function repoCacheFor(config: HostConfig) {
+  return createRepoCache({
+    cacheDir: config.repoCacheDir,
+    runDir: config.runDir,
+    maxAgeMs: config.repoCacheMaxAgeDays * day,
+    maxSizeBytes: config.repoCacheMaxSizeGb * 1024 ** 3,
+  });
+}
+
+async function startSweeps(repoCache: RepoCache, config: HostConfig) {
+  const sweep = async () => {
+    try {
+      await repoCache.sweep();
+    } catch (error) {
+      console.error(`repo cache sweep: ${(error as Error).message}`);
+    }
+  };
+  await sweep();
+  setInterval(sweep, config.repoCacheSweepMinutes * 60 * 1000).unref();
 }
 
 export const defaultPorts: Record<Role, number> = {
@@ -56,7 +80,10 @@ export async function startRole(
   }
   const sql = await connect(config.databaseUrl);
   if (!sql.ok) return sql;
-  if (role === "worker" || role === "all") startOnboarding(sql.value, config);
+  if (role === "worker" || role === "all") {
+    await startSweeps(repoCacheFor(config), config);
+    startOnboarding(sql.value, config);
+  }
   const app = healthApp(role, () => isReachable(sql.value));
   const keyring = webhookKeyring(config);
   if ((role === "api" || role === "all") && keyring !== undefined) {

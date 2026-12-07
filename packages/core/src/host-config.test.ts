@@ -112,3 +112,47 @@ describe("host config allow-list", () => {
     ).toEqual([]);
   });
 });
+
+describe("host config repo cache", () => {
+  const runner = { command: "runner" };
+
+  it("defaults to a 7 day and 20 GB limit with separate directories", () => {
+    const config = hostConfigSchema.parse(runner);
+    expect(config).toMatchObject({
+      repoCacheMaxAgeDays: 7,
+      repoCacheMaxSizeGb: 20,
+      repoCacheSweepMinutes: 60,
+    });
+    expect(config.runDir).not.toBe(config.repoCacheDir);
+  });
+
+  it("rejects a Run directory root that overlaps the cache", () => {
+    expect(
+      issuesFor({ ...runner, repoCacheDir: "/data", runDir: "/data" }),
+    ).toEqual(["runDir"]);
+    expect(
+      issuesFor({ ...runner, repoCacheDir: "/data/cache", runDir: "/data" }),
+    ).toEqual(["runDir"]);
+    expect(
+      issuesFor({ ...runner, repoCacheDir: "/data", runDir: "/data/runs" }),
+    ).toEqual(["runDir"]);
+    expect(
+      issuesFor({
+        ...runner,
+        repoCacheDir: "/data/cache",
+        runDir: "/data/runs",
+      }),
+    ).toEqual([]);
+  });
+
+  it("rejects relative directories and non-positive limits", () => {
+    expect(
+      issuesFor({
+        ...runner,
+        repoCacheDir: "cache",
+        repoCacheMaxAgeDays: 0,
+        repoCacheMaxSizeGb: -1,
+      }),
+    ).toEqual(["repoCacheDir", "repoCacheMaxAgeDays", "repoCacheMaxSizeGb"]);
+  });
+});

@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
@@ -6,6 +8,13 @@ export type Role = (typeof roles)[number];
 export type Command = (typeof commands)[number];
 
 const credentialName = z.string().min(1);
+const absolutePath = z.string().refine(isAbsolute, "must be an absolute path");
+const positive = z.coerce.number().positive();
+
+const contains = (parent: string, child: string) => {
+  const path = relative(parent, child);
+  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+};
 const masterSecret = z.string().min(32);
 
 const allowListEntry = {
@@ -54,6 +63,11 @@ export const hostConfigSchema = z
     webhookSecretVersion: z.coerce.number().int().min(1).default(1),
     webhookPreviousSecret: masterSecret.optional(),
     forges: z.array(forgeSchema).default([]),
+    repoCacheDir: absolutePath.default(join(tmpdir(), "crunch-it", "repos")),
+    repoCacheMaxAgeDays: positive.default(7),
+    repoCacheMaxSizeGb: positive.default(20),
+    repoCacheSweepMinutes: positive.default(60),
+    runDir: absolutePath.default(join(tmpdir(), "crunch-it", "runs")),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -68,6 +82,13 @@ export const hostConfigSchema = z
       config.mode === "production"
     ) {
       issue(["databaseUrl"], "must not be set for runner in production mode");
+    }
+
+    if (
+      contains(config.repoCacheDir, config.runDir) ||
+      contains(config.runDir, config.repoCacheDir)
+    ) {
+      issue(["runDir"], "must not overlap repoCacheDir");
     }
 
     const managesWebhooks =

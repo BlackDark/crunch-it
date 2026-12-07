@@ -15,6 +15,11 @@ const keysByEnvName = {
   CRUNCH_IT_WEBHOOK_SECRET: "webhookSecret",
   CRUNCH_IT_WEBHOOK_SECRET_VERSION: "webhookSecretVersion",
   CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET: "webhookPreviousSecret",
+  CRUNCH_IT_REPO_CACHE_DIR: "repoCacheDir",
+  CRUNCH_IT_REPO_CACHE_MAX_AGE_DAYS: "repoCacheMaxAgeDays",
+  CRUNCH_IT_REPO_CACHE_MAX_SIZE_GB: "repoCacheMaxSizeGb",
+  CRUNCH_IT_REPO_CACHE_SWEEP_MINUTES: "repoCacheSweepMinutes",
+  CRUNCH_IT_RUN_DIR: "runDir",
 } as const;
 
 function fromEnv(env: NodeJS.ProcessEnv) {

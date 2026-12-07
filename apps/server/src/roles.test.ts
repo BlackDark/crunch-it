@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
@@ -57,6 +57,22 @@ describe("role health endpoint", () => {
       });
     },
   );
+
+  it("worker removes Run directories left by a crashed pod before it serves", async () => {
+    const root = await mkdtemp(join(tmpdir(), "crunch-it-runs-"));
+    const leftover = join(root, "runs", "crashed-run", "repo");
+    await mkdir(leftover, { recursive: true });
+
+    const started = await startRole("worker", {
+      DATABASE_URL: await createTestDatabase(),
+      CRUNCH_IT_RUN_DIR: join(root, "runs"),
+      CRUNCH_IT_REPO_CACHE_DIR: join(root, "cache"),
+    });
+
+    expect(started.status).toBe(200);
+    expect(await readdir(join(root, "runs"))).toEqual([]);
+    await rm(root, { recursive: true, force: true });
+  });
 
   it("a database role fails at start when Postgres is unreachable", async () => {
     const result = await runCli(["api"], {
