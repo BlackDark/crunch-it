@@ -8,6 +8,13 @@
       "when": 1796609920318,
       "tag": "0000_forge_instance",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796610510210,
+      "tag": "0001_forge_credential_and_project",
+      "breakpoints": true
     }
   ]
 }

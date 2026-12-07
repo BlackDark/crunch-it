@@ -1,7 +1,19 @@
 import type { HostConfig, Result, Role } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
-import { connect, isReachable } from "./db/client.ts";
+import { connect, isReachable, type Sql } from "./db/client.ts";
 import { healthApp } from "./health.ts";
+import { syncAllowList } from "./onboarding/onboarding.ts";
+
+const onboardingIntervalMs = 10 * 60 * 1000;
+
+function startOnboarding(sql: Sql, config: HostConfig) {
+  const sync = async () => {
+    const result = await syncAllowList({ sql, config, env: process.env });
+    if (!result.ok) console.error(`onboarding: ${result.error}`);
+  };
+  void sync();
+  setInterval(sync, onboardingIntervalMs).unref();
+}
 
 export const defaultPorts: Record<Role, number> = {
   api: 8080,
@@ -31,6 +43,7 @@ export async function startRole(
   }
   const sql = await connect(config.databaseUrl);
   if (!sql.ok) return sql;
+  if (role === "worker" || role === "all") startOnboarding(sql.value, config);
   listen(
     healthApp(role, () => isReachable(sql.value)),
     port,

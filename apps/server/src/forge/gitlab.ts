@@ -1,0 +1,124 @@
+export type GitlabProject = {
+  id: number;
+  path_with_namespace: string;
+  default_branch: string | null;
+  archived: boolean;
+};
+
+export type GitlabHook = { id: number; url: string };
+
+export type GitlabResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; status: number };
+
+const hookEvents = {
+  merge_requests_events: true,
+  note_events: true,
+  push_events: false,
+};
+
+export function gitlabClient(baseUrl: string, token: string) {
+  const api = new URL(
+    "api/v4/",
+    baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
+  );
+
+  async function request<T>(
+    method: string,
+    path: string,
+    body?: object,
+  ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, api), {
+        method,
+        headers: {
+          "PRIVATE-TOKEN": token,
+          ...(body ? { "content-type": "application/json" } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        error: `${method} ${path}: ${(error as Error).message}`,
+      };
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      return {
+        ok: false,
+        status: response.status,
+        error: `${method} ${path}: ${response.status} ${text.slice(0, 200)}`,
+      };
+    }
+    const data =
+      response.status === 204 ? undefined : ((await response.json()) as T);
+    return {
+      ok: true,
+      value: {
+        data: data as T,
+        nextPage: response.headers.get("x-next-page") || null,
+      },
+    };
+  }
+
+  async function single<T>(method: string, path: string, body?: object) {
+    const result = await request<T>(method, path, body);
+    return result.ok ? { ok: true as const, value: result.value.data } : result;
+  }
+
+  async function all<T>(path: string): Promise<GitlabResult<T[]>> {
+    const items: T[] = [];
+    let page: string | null = "1";
+    while (page) {
+      const separator = path.includes("?") ? "&" : "?";
+      const result: GitlabResult<{ data: T[]; nextPage: string | null }> =
+        await request<T[]>(
+          "GET",
+          `${path}${separator}per_page=100&page=${page}`,
+        );
+      if (!result.ok) return result;
+      items.push(...result.value.data);
+      page = result.value.nextPage;
+    }
+    return { ok: true, value: items };
+  }
+
+  const id = encodeURIComponent;
+
+  return {
+    metadata: () => single<Record<string, unknown>>("GET", "metadata"),
+    currentUser: () => single<{ id: number; username: string }>("GET", "user"),
+    project: (path: string) =>
+      single<GitlabProject>("GET", `projects/${id(path)}`),
+    groupProjects: (group: string, includeSubgroups: boolean) =>
+      all<GitlabProject>(
+        `groups/${id(group)}/projects?archived=false&include_subgroups=${includeSubgroups}`,
+      ),
+    hook: (projectId: number, hookId: number) =>
+      single<GitlabHook>("GET", `projects/${projectId}/hooks/${hookId}`),
+    createHook: (projectId: number, url: string, signingToken: string) =>
+      single<GitlabHook>("POST", `projects/${projectId}/hooks`, {
+        url,
+        signing_token: signingToken,
+        ...hookEvents,
+      }),
+    updateHook: (
+      projectId: number,
+      hookId: number,
+      url: string,
+      signingToken: string,
+    ) =>
+      single<GitlabHook>("PUT", `projects/${projectId}/hooks/${hookId}`, {
+        url,
+        signing_token: signingToken,
+        ...hookEvents,
+      }),
+    deleteHook: (projectId: number, hookId: number) =>
+      single<undefined>("DELETE", `projects/${projectId}/hooks/${hookId}`),
+  };
+}
+
+export type GitlabClient = ReturnType<typeof gitlabClient>;
