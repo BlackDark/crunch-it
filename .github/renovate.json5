@@ -1,0 +1,42 @@
+// From the BlackDark/agent-presets template. Shared rules live in BlackDark/renovate-base.
+// Repo settings: enable "Allow auto-merge" and require the CI status checks on main,
+// otherwise platform automerge lands PRs before CI ran.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "github>blackdark/renovate-base//default.json5", // path after // is required for .json5
+    ":pinVersions",
+  ],
+
+  // With the weekly schedule, Renovate's own automerge only runs inside the window, so a PR that
+  // turns green later would wait a week. Platform automerge merges it as soon as CI passes.
+  updateNotScheduled: false,
+  platformAutomerge: true,
+
+  separateMultipleMajor: true,
+
+  // Later rules override earlier ones, and these override renovate-base: general first, specific after.
+  packageRules: [
+    {
+      description: "Node runtime (mise + node images) in one PR",
+      matchManagers: ["mise", "dockerfile", "docker-compose", "nodenv", "nvm"],
+      matchPackageNames: ["node", "docker.io/library/node"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pinDigest"],
+      groupName: "node runtime",
+      groupSlug: "node-runtime",
+      automerge: true,
+    },
+    {
+      description: "Majors: one PR each, merged by hand",
+      groupName: null,
+      matchUpdateTypes: ["major"],
+      addLabels: ["major"],
+      automerge: false,
+    },
+    {
+      description: "Drizzle stays on 0.45 while 1.0 is RC (agent-presets stack/core.md); drop when the preset moves",
+      matchPackageNames: ["drizzle-orm"],
+      allowedVersions: "<0.46.0",
+    },
+  ],
+}

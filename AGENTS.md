@@ -4,7 +4,9 @@ Self-hosted AI code reviewer for merge requests (GitLab first), driven by webhoo
 
 ## Verify
 
-No code yet. The first implementation slice adds `mise run check` and this section then names it.
+`mise run check`: Biome, `tsc --noEmit` and Vitest, including Postgres integration tests. It starts the Postgres container from `compose.yaml`, so Docker must be running. `mise run db:down` stops it.
+
+`mise run test:gitlab` and `mise run test:isolation` are placeholders for now (`docs/testing.md`).
 
 ## Stack
 

@@ -1,0 +1,217 @@
+# CI (from BlackDark/agent-presets snippets/ci.yml).
+# - One workflow, one required check: `check`. Area jobs can be added, renamed or skipped without touching the ruleset.
+#   Required checks match by NAME across ALL workflows. Do not add a second workflow with its own gate (a fast
+#   `lint.yml` gate once satisfied the ruleset before CI finished); put checks here as another area instead.
+# - Areas: `app` runs `mise run check`; `lint` checks workflows and Renovate config. PRs run only the areas they
+#   touch (docs-only PRs run neither); main, workflow_call and manual runs run every area. Tags arrive via
+#   release.yml calling this workflow (workflow_call) with `ref` set to that tag, so no tag trigger here:
+#   it would run CI twice. Empty `ref` checks out the caller ref. A non-empty `ref` runs every area,
+#   because the PR diff is then the wrong tree. Later jobs check out the commit `changes` resolved.
+# - Path detection uses plain git: a PR checkout with an empty `ref` is the merge commit, so HEAD^1..HEAD is
+#   exactly the PR's diff. No third-party action and no extra permission, so release.yml can still call this
+#   with `contents: read`.
+# - `check` needs `if: always()`: a skipped job reports success, so without it a failed area would leave the gate green.
+#   Cancelled counts as failed, so a manually cancelled run can't be merged either.
+# - Draft PRs skip `changes`; area jobs inherit the skip and `check` passes (drafts can't be merged anyway).
+# - Caches save only when this file is the workflow that push to main started (`github.workflow == 'CI'`).
+#   A called workflow inherits the caller's github context, so a release-please push to main would otherwise
+#   save. PRs and release calls stay restore-only. Saves from PRs crowd the 10 GB
+#   repo budget and are invisible to other branches; saves from a release run are a cache-poisoning path.
+#   Keys hash the lockfile, so a dep bump starts fresh and restore-keys fall back to the last main cache.
+#   New slow step (> ~30 s download or build)? Cache it the same way, or explain in AGENTS.md why not.
+# - Merge queue: add `merge_group:` to `on:`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to check out. Empty uses the caller ref.
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # renovate: datasource=npm depName=renovate
+  RENOVATE_VERSION: "44.198.0"
+
+jobs:
+  changes:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.areas.outputs.app }}
+      lint: ${{ steps.areas.outputs.lint }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 2 # the merge commit and its base parent
+          persist-credentials: false
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: areas
+        env:
+          CHECKOUT_REF: ${{ inputs.ref }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ -n "$CHECKOUT_REF" ]; then
+            { echo "app=true"; echo "lint=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # NUL-delimited: any filename is classified whole
+          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
+          app=false
+          lint=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/*) app=true ;; # ci.yml and workflows it calls
+            esac
+            case "$path" in
+              docs/*|.github/*|renovate.json|renovate.json5|LICENSE|*.md) ;;
+              *) app=true ;;
+            esac
+            case "$path" in
+              .github/*|renovate.json|renovate.json5|mise.toml|.mise.toml|mise.lock|.mise.lock|.config/mise*|mise/*|.mise/*) lint=true ;;
+            esac
+          done < "$RUNNER_TEMP/changed-paths"
+          { echo "app=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: mise run check
+      - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+  test-gitlab:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false
+          cache: false
+      - run: mise run test:gitlab
+
+  test-isolation:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false
+          cache: false
+      - run: mise run test:isolation
+
+  actionlint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: actionlint # own cache key (mise hashes install_args), so saving is safe
+          cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+      - run: actionlint -color
+
+  renovate-config:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - run: npx --yes --package "renovate@${RENOVATE_VERSION}" -- renovate-config-validator --strict
+
+  zizmor:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          advanced-security: false
+          annotations: true
+
+  check:
+    if: always()
+    needs:
+      - changes
+      - app
+      - test-gitlab
+      - test-isolation
+      - actionlint
+      - renovate-config
+      - zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

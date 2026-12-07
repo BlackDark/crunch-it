@@ -2,7 +2,7 @@
 
 Durable tests cover boundaries only.
 
-- **`mise run check`**: fast. Unit tests, Postgres integration tests and tests of the Forge adapter against recorded or stubbed responses. This is the gate every commit and CI run passes.
+- **`mise run check`**: fast. Unit tests, Postgres integration tests and tests of the Forge adapter against recorded or stubbed responses. This is the gate every commit and CI run passes. It starts the Postgres container from `compose.yaml` (needs Docker), and each test creates its own database there.
 - **`mise run test:gitlab`**: a separate CI job. It starts a real GitLab CE container (large image, several GB of memory, a few minutes to boot), runs the adapter and end-to-end tests, and runs on a sized runner, not on every push.
 - **Premium-only behaviour**, such as request-changes blocking, cannot run on CE. It is covered by contract tests on the adapter and by a manual release checklist against a Premium test instance.
 - **Webhooks**: a payload whose `project.id` does not match the project of the URL, and an event for a disabled project, are rejected. Recorded payload fixtures per event, including notes on issues and commits, system notes and note edits, which must store nothing.

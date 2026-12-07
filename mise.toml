@@ -20,3 +20,10 @@ shell = "bash -c"
 depends = ["db:up"]
 run = "pnpm check"
 
+[tasks."test:gitlab"]
+description = "Adapter and end-to-end tests against a real GitLab CE container (docs/testing.md)"
+run = "echo 'test:gitlab: no tests yet'"
+
+[tasks."test:isolation"]
+description = "Runner isolation tests in containers (docs/testing.md)"
+run = "echo 'test:isolation: no tests yet'"
