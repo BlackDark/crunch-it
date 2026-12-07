@@ -14,7 +14,13 @@
       "properties": {
         "minSeverity": {
           "type": "string",
-          "enum": ["critical", "high", "medium", "low", "nit"]
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "nit"
+          ]
         },
         "maxFindings": {
           "type": "integer",
@@ -47,7 +53,10 @@
                 "minLength": 1
               }
             },
-            "required": ["path", "instructions"],
+            "required": [
+              "path",
+              "instructions"
+            ],
             "additionalProperties": false
           }
         }

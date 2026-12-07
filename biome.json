@@ -6,7 +6,12 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!apps/server/drizzle", "!**/*.md"]
+    "includes": [
+      "**",
+      "!apps/server/drizzle",
+      "!**/*.md",
+      "!packages/core/crunch-it.schema.json"
+    ]
   },
   "formatter": {
     "indentStyle": "space"
