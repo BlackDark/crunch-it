@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  index,
   integer,
   jsonb,
   pgEnum,
@@ -8,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const forgeKind = pgEnum("forge_kind", ["gitlab", "github", "gitea"]);
@@ -79,6 +82,12 @@ export const changeRequest = pgTable(
     headSha: text("head_sha"),
     state: text("state"),
     draft: boolean("draft"),
+    isFork: boolean("is_fork"),
+    paused: boolean("paused").notNull().default(false),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    leaseHeartbeatAt: timestamp("lease_heartbeat_at", { withTimezone: true }),
+    leaseEpoch: bigint("lease_epoch", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => [unique().on(table.projectId, table.iid)],
@@ -117,4 +126,65 @@ export const event = pgTable(
     notBefore: timestamp("not_before", { withTimezone: true }),
   },
   (table) => [unique().on(table.projectId, table.deliveryId)],
+);
+
+export const runKind = pgEnum("run_kind", [
+  "review",
+  "full_review",
+  "reply",
+  "cleanup",
+]);
+export const runState = pgEnum("run_state", [
+  "queued",
+  "retry_wait",
+  "running",
+  "publishing",
+  "completed",
+  "skipped",
+  "cancelled",
+  "superseded",
+  "failed",
+  "budget_exceeded",
+]);
+
+export const run = pgTable(
+  "run",
+  {
+    id: id(),
+    changeRequestId: bigint("change_request_id", { mode: "number" })
+      .notNull()
+      .references(() => changeRequest.id),
+    kind: runKind("kind").notNull(),
+    kindClass: text("kind_class")
+      .notNull()
+      .generatedAlwaysAs(
+        sql`case when kind in ('review', 'full_review') then 'review' when kind = 'reply' then 'reply' else 'cleanup' end`,
+      ),
+    explicit: boolean("explicit").notNull().default(false),
+    authorisedHeadSha: text("authorised_head_sha"),
+    overrides: jsonb("overrides").notNull().default({}),
+    state: runState("state").notNull().default("queued"),
+    attempt: integer("attempt").notNull().default(1),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    notBefore: timestamp("not_before", { withTimezone: true }).notNull(),
+    maxWaitAt: timestamp("max_wait_at", { withTimezone: true }).notNull(),
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    baseSha: text("base_sha"),
+    headSha: text("head_sha"),
+    plan: jsonb("plan"),
+    stopReason: text("stop_reason"),
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("run_one_queued_per_kind_class")
+      .on(table.changeRequestId, table.kindClass)
+      .where(sql`state = 'queued'`),
+    uniqueIndex("run_one_active_per_change_request")
+      .on(table.changeRequestId)
+      .where(sql`state in ('running', 'publishing')`),
+    index("run_due").on(table.state, table.notBefore),
+  ],
 );
