@@ -1,0 +1,190 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  configJsonSchema,
+  hostConfigSchema,
+  hostLayer,
+  isIgnoredPath,
+  readConfigLayer,
+  resolveReviewConfig,
+  skipsAutomaticRun,
+} from "./index.ts";
+
+const host = (input: object) =>
+  hostLayer(hostConfigSchema.parse({ command: "runner", ...input }));
+
+describe("resolveReviewConfig", () => {
+  it("uses the built-in defaults without layers", () => {
+    const { config } = resolveReviewConfig([]);
+    expect(config).toMatchObject({
+      language: "English",
+      instructions: "",
+      review: {
+        minSeverity: "nit",
+        maxFindings: 20,
+        suggestionMaxLines: 10,
+        pathInstructions: [],
+      },
+      autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
+      context: { ref: "target" },
+    });
+    expect(config.review.ignoreGlobs).toEqual(
+      expect.arrayContaining([
+        "pnpm-lock.yaml",
+        "package-lock.json",
+        "yarn.lock",
+        "*.min.js",
+        "*.map",
+      ]),
+    );
+  });
+
+  it("lets a higher layer override scalars and append instructions and lists", () => {
+    const group = readConfigLayer(
+      "group settings",
+      "language: German\ninstructions: Be brief.\nautoReview:\n  ignoreAuthors: [renovate-bot]\n",
+    );
+    const project = readConfigLayer(
+      "project file",
+      [
+        "instructions: Mention tests.",
+        "review:",
+        "  minSeverity: medium",
+        "  maxFindings: 5",
+        "  ignoreGlobs: ['docs/**']",
+        "  pathInstructions:",
+        "    - { path: 'src/**', instructions: Check error handling. }",
+        "autoReview:",
+        "  ignoreLabels: [wip]",
+      ].join("\n"),
+    );
+    const { config } = resolveReviewConfig([
+      host({ instructions: "Host rules." }),
+      ...[group, project].map((read) => read.layer ?? {}),
+    ]);
+    expect(config.language).toBe("German");
+    expect(config.instructions).toBe(
+      "Host rules.\n\nBe brief.\n\nMention tests.",
+    );
+    expect(config.review).toMatchObject({
+      minSeverity: "medium",
+      maxFindings: 5,
+    });
+    expect(config.review.ignoreGlobs).toEqual(
+      expect.arrayContaining(["pnpm-lock.yaml", "docs/**"]),
+    );
+    expect(config.review.pathInstructions).toEqual([
+      { path: "src/**", instructions: "Check error handling." },
+    ]);
+    expect(config.autoReview).toEqual({
+      ignoreAuthors: ["renovate-bot"],
+      ignoreLabels: ["no-review", "wip"],
+    });
+  });
+
+  it("hashes equal configs equally and different ones differently", () => {
+    const a = resolveReviewConfig([{ language: "German" }]);
+    const b = resolveReviewConfig([{ language: "German" }]);
+    const c = resolveReviewConfig([{ language: "French" }]);
+    expect(a.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(b.hash).toBe(a.hash);
+    expect(c.hash).not.toBe(a.hash);
+  });
+});
+
+describe("readConfigLayer", () => {
+  it("drops a host-only key with a notice and keeps the rest", () => {
+    const read = readConfigLayer(
+      "project file",
+      "language: German\nmodels:\n  review: { baseUrl: http://x, model: m, apiKeyEnv: K }\nallowedContextRefs: [head]\n",
+    );
+    expect(read.layer).toEqual({ language: "German" });
+    expect(read.notices).toEqual([
+      expect.stringMatching(/project file.*host-only.*`models`.*ignored/),
+      expect.stringMatching(/project file.*host-only.*`allowedContextRefs`/),
+    ]);
+  });
+
+  it("rejects a whole invalid file with a notice naming the key", () => {
+    for (const text of [
+      "review:\n  maxFindings: lots\n",
+      "unknownKey: 1\n",
+      "context:\n  ref: --upload-pack=x\n",
+    ]) {
+      const read = readConfigLayer("project file", text);
+      expect(read.layer).toBeUndefined();
+      expect(read.notices).toEqual([
+        expect.stringMatching(/project file is invalid.*layers below/s),
+      ]);
+    }
+    expect(readConfigLayer("project file", "language: [").notices).toEqual([
+      expect.stringMatching(/project file is invalid/),
+    ]);
+  });
+
+  it("treats an empty file as an empty layer", () => {
+    expect(readConfigLayer("project file", "")).toEqual({
+      layer: {},
+      notices: [],
+    });
+  });
+});
+
+describe("hostLayer", () => {
+  it("rejects an invalid review key in host config", () => {
+    expect(
+      hostConfigSchema.safeParse({
+        command: "runner",
+        review: { minSeverity: "urgent" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps host-only keys out of the review layer", () => {
+    expect(host({ language: "German", allowedContextRefs: ["head"] })).toEqual({
+      language: "German",
+    });
+  });
+});
+
+describe("isIgnoredPath", () => {
+  const { config } = resolveReviewConfig([
+    { review: { ignoreGlobs: ["docs/**"] } },
+  ]);
+
+  it("matches globs without a slash against the file name in any directory", () => {
+    expect(isIgnoredPath(config, "web/pnpm-lock.yaml")).toBe(true);
+    expect(isIgnoredPath(config, "dist/app.min.js")).toBe(true);
+    expect(isIgnoredPath(config, "docs/guide/intro.md")).toBe(true);
+    expect(isIgnoredPath(config, "src/app.ts")).toBe(false);
+    expect(isIgnoredPath(config, "src/docs/intro.md")).toBe(false);
+  });
+});
+
+describe("skipsAutomaticRun", () => {
+  const { config } = resolveReviewConfig([
+    { autoReview: { ignoreAuthors: ["renovate-bot"] } },
+  ]);
+
+  it("names an ignored author or label", () => {
+    expect(
+      skipsAutomaticRun(config, { author: "renovate-bot", labels: [] }),
+    ).toBe("ignored_author");
+    expect(
+      skipsAutomaticRun(config, { author: "dev", labels: ["no-review"] }),
+    ).toBe("ignored_label");
+    expect(
+      skipsAutomaticRun(config, { author: "dev", labels: ["bug"] }),
+    ).toBeUndefined();
+  });
+});
+
+describe("configJsonSchema", () => {
+  it("matches the checked-in schema file", () => {
+    const file = readFileSync(
+      new URL("../crunch-it.schema.json", import.meta.url),
+      "utf8",
+    );
+    expect(JSON.parse(file)).toEqual(configJsonSchema());
+  });
+});

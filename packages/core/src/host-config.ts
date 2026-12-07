@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
+import { configLayerShape } from "./config-layer.ts";
 import { engineModelSchema } from "./run-protocol.ts";
 
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
@@ -73,6 +74,16 @@ export const hostConfigSchema = z
       .strictObject({ review: engineModelSchema, summary: engineModelSchema })
       .optional(),
     scenarioFile: absolutePath.optional(),
+    ...z.strictObject(configLayerShape).partial().shape,
+    allowedContextRefs: z.array(z.enum(["head", "branch"])).default([]),
+    prompts: z
+      .strictObject({
+        review: absolutePath,
+        walkthrough: absolutePath,
+        reply: absolutePath,
+      })
+      .partial()
+      .default({}),
   })
   .superRefine((config, ctx) => {
     const issue = (path: (string | number)[], message: string) =>

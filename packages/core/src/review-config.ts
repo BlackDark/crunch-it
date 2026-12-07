@@ -1,0 +1,185 @@
+import { createHash } from "node:crypto";
+import { basename, matchesGlob } from "node:path";
+import { parse } from "yaml";
+import type { z } from "zod";
+import {
+  type ConfigLayer,
+  configLayerSchema,
+  configLayerShape,
+} from "./config-layer.ts";
+import { type HostConfig, hostConfigSchema } from "./host-config.ts";
+import type { severities } from "./run-protocol.ts";
+
+export type ReviewConfig = {
+  language: string;
+  instructions: string;
+  review: {
+    minSeverity: (typeof severities)[number];
+    maxFindings: number;
+    suggestionMaxLines: number;
+    ignoreGlobs: string[];
+    pathInstructions: { path: string; instructions: string }[];
+  };
+  autoReview: { ignoreAuthors: string[]; ignoreLabels: string[] };
+  context: { ref: string };
+};
+
+export const defaultIgnoreGlobs = [
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "Cargo.lock",
+  "Gemfile.lock",
+  "composer.lock",
+  "poetry.lock",
+  "uv.lock",
+  "go.sum",
+  "*.min.js",
+  "*.min.css",
+  "*.map",
+];
+
+const builtIn: ReviewConfig = {
+  language: "English",
+  instructions: "",
+  review: {
+    minSeverity: "nit",
+    maxFindings: 20,
+    suggestionMaxLines: 10,
+    ignoreGlobs: defaultIgnoreGlobs,
+    pathInstructions: [],
+  },
+  autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
+  context: { ref: "target" },
+};
+
+const layerKeys = Object.keys(configLayerShape);
+const hostOnlyKeys = Object.keys(hostConfigSchema.shape).filter(
+  (key) => key !== "command" && !layerKeys.includes(key),
+);
+
+const union = (a: string[], b: string[] = []) => [...new Set([...a, ...b])];
+
+function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
+  const { review = {}, autoReview = {} } = layer;
+  return {
+    language: layer.language ?? config.language,
+    instructions: [config.instructions, layer.instructions ?? ""]
+      .filter((text) => text.trim() !== "")
+      .join("\n\n"),
+    review: {
+      minSeverity: review.minSeverity ?? config.review.minSeverity,
+      maxFindings: review.maxFindings ?? config.review.maxFindings,
+      suggestionMaxLines:
+        review.suggestionMaxLines ?? config.review.suggestionMaxLines,
+      ignoreGlobs: union(config.review.ignoreGlobs, review.ignoreGlobs),
+      pathInstructions: [
+        ...config.review.pathInstructions,
+        ...(review.pathInstructions ?? []),
+      ],
+    },
+    autoReview: {
+      ignoreAuthors: union(
+        config.autoReview.ignoreAuthors,
+        autoReview.ignoreAuthors,
+      ),
+      ignoreLabels: union(
+        config.autoReview.ignoreLabels,
+        autoReview.ignoreLabels,
+      ),
+    },
+    context: { ref: layer.context?.ref ?? config.context.ref },
+  };
+}
+
+/** Applies the layers lowest first over the built-in defaults. */
+export function resolveReviewConfig(layers: ConfigLayer[]) {
+  const config = layers.reduce(apply, builtIn);
+  const hash = createHash("sha256")
+    .update(JSON.stringify(config))
+    .digest("hex");
+  return { config, hash };
+}
+
+export function hostLayer(host: HostConfig): ConfigLayer {
+  return Object.fromEntries(
+    layerKeys
+      .filter((key) => host[key as keyof HostConfig] !== undefined)
+      .map((key) => [key, host[key as keyof HostConfig]]),
+  );
+}
+
+function describeIssues(error: z.ZodError) {
+  return error.issues
+    .map((issue) => `\`${issue.path.join(".") || "(root)"}\`: ${issue.message}`)
+    .join("; ");
+}
+
+export type ReadLayer = { layer: ConfigLayer | undefined; notices: string[] };
+
+/**
+ * Parses one `.crunch-it.yml` below the host. Host-only keys are dropped with
+ * a notice; any other problem rejects the whole file, so the Run uses the
+ * layers below it.
+ */
+export function readConfigLayer(source: string, text: string): ReadLayer {
+  const invalid = (reason: string) => ({
+    layer: undefined,
+    notices: [
+      `The ${source} is invalid (${reason}), so the Run uses the layers below it.`,
+    ],
+  });
+  let content: unknown;
+  try {
+    content = parse(text);
+  } catch (error) {
+    return invalid((error as Error).message.split("\n")[0] ?? "YAML error");
+  }
+  if (content === null || content === undefined)
+    return { layer: {}, notices: [] };
+  if (typeof content !== "object" || Array.isArray(content))
+    return invalid("not a YAML mapping");
+  const entries = Object.entries(content);
+  const notices = entries
+    .filter(([key]) => hostOnlyKeys.includes(key))
+    .map(
+      ([key]) =>
+        `The ${source} sets the host-only key \`${key}\`, which is ignored.`,
+    );
+  const parsed = configLayerSchema.safeParse(
+    Object.fromEntries(entries.filter(([key]) => !hostOnlyKeys.includes(key))),
+  );
+  if (!parsed.success) return invalid(describeIssues(parsed.error));
+  return { layer: parsed.data, notices };
+}
+
+export function isIgnoredPath(config: ReviewConfig, path: string) {
+  return config.review.ignoreGlobs.some((glob) =>
+    matchesGlob(glob.includes("/") ? path : basename(path), glob),
+  );
+}
+
+export type AutoReviewSkip = "ignored_author" | "ignored_label";
+
+export function skipsAutomaticRun(
+  config: ReviewConfig,
+  changeRequest: { author: string | null; labels: string[] },
+): AutoReviewSkip | undefined {
+  if (
+    changeRequest.author !== null &&
+    config.autoReview.ignoreAuthors.includes(changeRequest.author)
+  )
+    return "ignored_author";
+  if (
+    changeRequest.labels.some((l) => config.autoReview.ignoreLabels.includes(l))
+  )
+    return "ignored_label";
+  return undefined;
+}
+
+export function configJsonSchema() {
+  return configLayerSchema.toJSONSchema({ target: "draft-2020-12" });
+}
