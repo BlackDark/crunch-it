@@ -233,7 +233,7 @@ export async function publishReview(
 
 export type Resolution = { findingId: string; discussionId: string };
 
-const isResolved = (discussion: GitlabDiscussion) =>
+export const isResolved = (discussion: GitlabDiscussion) =>
   discussion.notes.some((n) => n.resolvable) &&
   discussion.notes.every((n) => !n.resolvable || n.resolved === true);
 

@@ -29,10 +29,10 @@ The Findings and Verdict the Bot User publishes for one head commit in one Run, 
 _Avoid_: report, scan
 
 **Incremental Review**:
-A Review of the changes since the last reviewed head commit. This is the default.
+A Review of the changes in the Change Request's own diff since the last reviewed head commit. This is the default.
 
 **Full Review**:
-A Review of the whole Change Request. Runs only when a command asks for it.
+A Review of the whole Change Request. Runs for the first Review, when a command asks for it, and after a force push or a change of target branch.
 
 **Finding**:
 One issue a Review raises about the code. It is open, fixed, or dismissed.

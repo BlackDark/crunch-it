@@ -70,7 +70,23 @@ export async function mergeRequestSha(projectId: number, iid: number) {
   ).sha;
 }
 
+export type CommitAction = {
+  action: "create" | "update" | "delete";
+  file_path: string;
+  content?: string;
+};
+
 export async function push(setup: Setup, content: string) {
+  await pushCommit(setup, {
+    actions: [{ action: "update", file_path: "src/app.ts", content }],
+  });
+}
+
+/** Commits to the source branch and waits until the merge request head moves. */
+export async function pushCommit(
+  setup: Setup,
+  commit: { actions: CommitAction[]; force?: boolean; startSha?: string },
+) {
   const before = await mergeRequestSha(setup.project.id, setup.iid);
   await gitlab().api(
     "POST",
@@ -78,9 +94,14 @@ export async function push(setup: Setup, content: string) {
     {
       branch: setup.branch,
       commit_message: "push",
-      actions: [{ action: "update", file_path: "src/app.ts", content }],
+      actions: commit.actions,
+      ...(commit.force && { force: true, start_sha: commit.startSha }),
     },
   );
+  await headMoved(setup, before);
+}
+
+export async function headMoved(setup: Setup, before: string) {
   for (let i = 0; i < 120; i++) {
     if ((await mergeRequestSha(setup.project.id, setup.iid)) !== before) return;
     await sleep(250);
@@ -237,7 +258,7 @@ export async function startRunWorker(
     timing: { leaseMs: 10_000, heartbeatMs: 1000, marginMs: 3000, pollMs: 100 },
   });
   onTestFinished(() => worker.stop());
-  return worker;
+  return { stop: worker.stop, model };
 }
 
 export async function scheduleRun(

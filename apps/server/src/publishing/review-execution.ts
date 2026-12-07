@@ -21,6 +21,7 @@ import type {
   RunExecution,
   RunOutcome,
 } from "../scheduling/worker.ts";
+import { fingerprintFindings } from "./fingerprint.ts";
 import {
   type ForgeAccess,
   type ForgeContext,
@@ -31,10 +32,17 @@ import {
   prepareRun,
   type RunPreparation,
 } from "./prepare-run.ts";
+import { readMergeRequest } from "./publish-review.ts";
 import { publishPlan, type RunPlan, stageReview } from "./publish-run.ts";
 import { reconcilePending } from "./reconcile.ts";
+import { type ReviewScope, reviewScope } from "./review-scope.ts";
 import { runCost } from "./run-cost.ts";
-import { type RunFailure, updateStatusComment } from "./status-comment.ts";
+import {
+  latestWalkthrough,
+  type RunFailure,
+  updateStatusComment,
+} from "./status-comment.ts";
+import { syncThreads } from "./thread-state.ts";
 
 export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
   Omit<PrepareDeps, "diffRefsRetryMs"> & {
@@ -47,6 +55,19 @@ type RunState = {
   walkthrough?: string;
   notices: string[];
 };
+
+async function publishStaged(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: ClaimedRun,
+  plan: RunPlan | undefined,
+  { lease, view }: { lease: Lease; view: RunState },
+): Promise<RunOutcome> {
+  if (!plan) return { state: "cancelled", stopReason: "cancelled" };
+  const published = await publishPlan(deps, context, run, plan, lease);
+  if (published.notice) view.notices.push(published.notice);
+  return published.outcome;
+}
 
 async function publish(
   deps: ReviewExecutionDeps,
@@ -62,26 +83,34 @@ async function publish(
   view.walkthrough = report.walkthrough;
   if (report.stopReason !== "completed") return undefined;
   if (run.kind === "reply" && report.replies.length === 0) return undefined;
-  const plan: RunPlan | undefined =
-    run.kind === "reply"
-      ? await control.startPublishing(async () => ({
-          kind: "reply" as const,
-          replies: report.replies,
-        }))
-      : await control.startPublishing((tx) =>
-          stageReview(tx, run, {
-            headSha: prepared.headSha,
-            diffs: prepared.diffs,
-            commentOnly: runConfig.commentOnly,
-            findings: selectFindings(runConfig.config, report.findings),
-            resolutions: report.resolutions,
-            walkthrough: report.walkthrough,
-          }),
-        );
-  if (!plan) return { state: "cancelled", stopReason: "cancelled" };
-  const published = await publishPlan(deps, context, run, plan, lease);
-  if (published.notice) view.notices.push(published.notice);
-  return published.outcome;
+  let plan: RunPlan | undefined;
+  if (run.kind === "reply") {
+    plan = await control.startPublishing(async () => ({
+      kind: "reply" as const,
+      replies: report.replies,
+    }));
+  } else {
+    const findings = await fingerprintFindings(
+      context,
+      { headSha: prepared.headSha, baseSha: prepared.refs.base_sha },
+      report.findings,
+    );
+    if (!findings.ok) return { state: "failed", error: findings.error };
+    plan = await control.startPublishing((tx) =>
+      stageReview(tx, run, {
+        headSha: prepared.headSha,
+        targetBranch: prepared.targetBranch,
+        diffs: prepared.diffs,
+        touchedPaths: prepared.touchedPaths,
+        commentOnly: runConfig.commentOnly,
+        findings: findings.value,
+        select: (fresh) => selectFindings(runConfig.config, fresh),
+        resolutions: report.resolutions,
+        walkthrough: report.walkthrough,
+      }),
+    );
+  }
+  return publishStaged(deps, context, run, plan, { lease, view });
 }
 
 /** A failure that is not the last attempt goes to retry_wait. */
@@ -125,6 +154,7 @@ async function updateStatus(
 type ActiveRun = {
   context: ForgeContext;
   runConfig: RunConfig;
+  scope: ReviewScope;
   view: RunState;
   superseded: boolean;
 };
@@ -139,6 +169,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       entry.context,
       run,
       entry.runConfig,
+      entry.scope,
     );
     if (!prepared.ok) {
       entry.superseded = prepared.error.kind === "superseded";
@@ -221,6 +252,37 @@ async function resume(
   return { outcome: published.outcome, writeStatus: true };
 }
 
+const failed = (error: string): RunOutcome => ({ state: "failed", error });
+
+/**
+ * Publishes a Review without the engine: no Findings, only the Verdict from
+ * the open Findings and the reviewer state.
+ */
+async function reevaluate(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: ClaimedRun,
+  running: { lease: Lease; control: RunControl; view: RunState },
+  input: { scope: ReviewScope; commentOnly: boolean },
+): Promise<RunOutcome> {
+  const { lease, control, view } = running;
+  view.walkthrough = await latestWalkthrough(deps.sql, run.changeRequestId);
+  const plan = await control.startPublishing((tx) =>
+    stageReview(tx, run, {
+      headSha: input.scope.headSha,
+      targetBranch: input.scope.targetBranch,
+      diffs: [],
+      touchedPaths: [],
+      commentOnly: input.commentOnly,
+      findings: [],
+      select: (findings) => findings,
+      resolutions: [],
+      walkthrough: view.walkthrough,
+    }),
+  );
+  return publishStaged(deps, context, run, plan, { lease, view });
+}
+
 async function review(
   deps: ReviewExecutionDeps,
   engine: RunExecution,
@@ -236,13 +298,8 @@ async function review(
     return early({ state: "failed", error: configured.error });
   if (configured.value.skip)
     return early({ state: "skipped", stopReason: configured.value.skip });
-  view.notices.push(...configured.value.runConfig.notices);
-  const entry: ActiveRun = {
-    context,
-    runConfig: configured.value.runConfig,
-    view,
-    superseded: false,
-  };
+  const { runConfig } = configured.value;
+  view.notices.push(...runConfig.notices);
   const started = await updateStatus(
     deps,
     context,
@@ -251,6 +308,31 @@ async function review(
     view,
   );
   if (!started.ok) return early({ state: "failed", error: started.error });
+  const head = await readMergeRequest(context, deps.diffRefsRetryMs ?? 1000);
+  if (!head.ok) return { outcome: failed(head.error), writeStatus: true };
+  const scope = await reviewScope(deps.sql, context, run, {
+    sha: head.value.sha,
+    targetBranch: head.value.target_branch,
+    baseSha: head.value.diff_refs.base_sha,
+  });
+  if (!scope.ok) return { outcome: failed(scope.error), writeStatus: true };
+  if ("notice" in scope.value && scope.value.notice)
+    view.notices.push(scope.value.notice);
+  if (scope.value.kind === "unchanged")
+    return {
+      outcome: await reevaluate(deps, context, run, running, {
+        scope: scope.value,
+        commentOnly: runConfig.commentOnly,
+      }),
+      writeStatus: true,
+    };
+  const entry: ActiveRun = {
+    context,
+    runConfig,
+    scope: scope.value,
+    view,
+    superseded: false,
+  };
   active.set(run.id, entry);
   try {
     const ran = await engine(run, lease, control);
@@ -294,6 +376,15 @@ export function reviewExecution(
           state: "failed",
           error: `pending Findings: ${reconciled.error}`,
         };
+      if (run.state !== "publishing") {
+        const synced = await syncThreads(
+          deps.sql,
+          context.value,
+          run.changeRequestId,
+        );
+        if (!synced.ok)
+          return { state: "failed", error: `thread state: ${synced.error}` };
+      }
       const view: RunState = { notices: [] };
       const executed =
         run.state === "publishing"

@@ -16,12 +16,16 @@ import type { RepoCache, RunWorkspace } from "../repo-cache/repo-cache.ts";
 import type { ClaimedRun } from "../scheduling/worker.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { readMergeRequest } from "./publish-review.ts";
+import type { ReviewScope } from "./review-scope.ts";
 
 export type RunPreparation = {
   workspace: RunWorkspace;
   headSha: string;
+  targetBranch: string;
   refs: DiffRefs;
   diffs: GitlabDiff[];
+  /** The files of the diff the agent was given. */
+  touchedPaths: string[];
 };
 
 export type PrepareError =
@@ -78,20 +82,21 @@ export type PrepareDeps = {
 
 /**
  * Reads what a review Run needs from the Forge and opens its Run directory:
- * the merge request diff `base_sha..head_sha`, the Threads, and the Context
- * Ref the Run's config chose.
+ * the merge request diff `base_sha..head_sha` (the agent sees only the part
+ * its scope covers), the Threads, and the Context Ref the Run's config chose.
  */
 export async function prepareRun(
   deps: PrepareDeps,
   context: ForgeContext,
   run: ClaimedRun,
   runConfig: RunConfig,
+  scope: ReviewScope,
 ): Promise<Result<RunPreparation, PrepareError>> {
   const fail = (error: string) =>
     ({ ok: false, error: { kind: "failed", error } }) as const;
   const mergeRequest = await readMergeRequest(context, deps.diffRefsRetryMs);
   if (!mergeRequest.ok) return fail(mergeRequest.error);
-  const headSha = run.headSha ?? mergeRequest.value.sha;
+  const { headSha } = scope;
   const refs = mergeRequest.value.diff_refs;
   const compared = await context.forge.compare(
     context.projectId,
@@ -128,25 +133,35 @@ export async function prepareRun(
     );
   }
   const diffs = compared.value.diffs;
+  const diff = (scope.kind === "incremental" ? scope.diffs : diffs)
+    .filter(
+      (diff) =>
+        !isIgnoredPath(runConfig.config, diff.new_path) ||
+        !isIgnoredPath(runConfig.config, diff.old_path),
+    )
+    .map((diff) => ({
+      oldPath: diff.new_file ? null : diff.old_path,
+      newPath: diff.deleted_file ? null : diff.new_path,
+      patch: diff.diff,
+    }));
+  const touchedPaths = [
+    ...new Set(
+      diff.flatMap((file) =>
+        [file.oldPath, file.newPath].filter((path) => path !== null),
+      ),
+    ),
+  ];
   writeSnapshot(opened.value.snapshot, {
     version: 1,
     changeRequest: {
       title: mergeRequest.value.title,
       description: mergeRequest.value.description ?? "",
     },
-    diff: diffs
-      .filter(
-        (diff) =>
-          !isIgnoredPath(runConfig.config, diff.new_path) ||
-          !isIgnoredPath(runConfig.config, diff.old_path),
-      )
-      .map((diff) => ({
-        oldPath: diff.new_file ? null : diff.old_path,
-        newPath: diff.deleted_file ? null : diff.new_path,
-        patch: diff.diff,
-      })),
+    diff,
     threads: snapshotThreads(discussions.value, context.botUserId),
-    openFindings: await openFindings(deps.sql, run.changeRequestId),
+    openFindings: (await openFindings(deps.sql, run.changeRequestId)).filter(
+      (finding) => touchedPaths.includes(finding.path),
+    ),
     config: snapshotConfig(runConfig),
   });
   return {
@@ -154,8 +169,10 @@ export async function prepareRun(
     value: {
       workspace: opened.value,
       headSha,
+      targetBranch: scope.targetBranch,
       refs,
       diffs,
+      touchedPaths,
     },
   };
 }

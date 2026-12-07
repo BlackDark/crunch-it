@@ -59,6 +59,7 @@ export type GitlabNote = {
   system: boolean;
   resolvable: boolean;
   resolved?: boolean;
+  resolved_by?: { id: number } | null;
   position?: Position | null;
 };
 
@@ -220,10 +221,16 @@ export function gitlabClient(
     },
     mergeRequest: (projectId: number, iid: number) =>
       single<GitlabMergeRequest>("GET", mr(projectId, iid)),
-    compare: (projectId: number, from: string, to: string) =>
+    /** `straight: false` diffs from the merge base of `from` and `to`. */
+    compare: (projectId: number, from: string, to: string, straight = true) =>
       single<{ diffs: GitlabDiff[] }>(
         "GET",
-        `projects/${projectId}/repository/compare?from=${id(from)}&to=${id(to)}&straight=true`,
+        `projects/${projectId}/repository/compare?from=${id(from)}&to=${id(to)}&straight=${straight}`,
+      ),
+    mergeBase: (projectId: number, refs: string[]) =>
+      single<{ id: string }>(
+        "GET",
+        `projects/${projectId}/repository/merge_base?${refs.map((ref) => `refs[]=${id(ref)}`).join("&")}`,
       ),
     discussions: (projectId: number, iid: number) =>
       all<GitlabDiscussion>(`${mr(projectId, iid)}/discussions`),

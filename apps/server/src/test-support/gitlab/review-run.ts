@@ -30,6 +30,7 @@ export type ReviewSetup = {
   project: TestProject;
   bot: AccessToken;
   iid: number;
+  branch: string;
   sql: postgres.Sql;
   changeRequestId: number;
 };
@@ -96,6 +97,7 @@ export async function setUpReview(gitlab: GitlabAdmin): Promise<ReviewSetup> {
     project,
     bot,
     iid: mr.iid,
+    branch,
     sql,
     changeRequestId: Number(changeRequest?.id),
   };
@@ -154,6 +156,30 @@ export async function startReviewWorker(
   });
   onTestFinished(() => worker.stop());
   return () => worker.stop();
+}
+
+/** Pushes a new version of `src/app.ts`, so the next Review has something to review. */
+export async function pushChange(setup: ReviewSetup, prefix: string) {
+  const mergeRequest = `projects/${setup.project.id}/merge_requests/${setup.iid}`;
+  const head = async () =>
+    (await setup.gitlab.api<{ sha: string }>("GET", mergeRequest)).sha;
+  const before = await head();
+  await setup.gitlab.api(
+    "POST",
+    `projects/${setup.project.id}/repository/commits`,
+    {
+      branch: setup.branch,
+      commit_message: "push",
+      actions: [
+        {
+          action: "update",
+          file_path: "src/app.ts",
+          content: lines(30, prefix),
+        },
+      ],
+    },
+  );
+  await expect.poll(head, { timeout: 30_000, interval: 250 }).not.toBe(before);
 }
 
 type RunRow = { id: string; state: string; attempt: number };

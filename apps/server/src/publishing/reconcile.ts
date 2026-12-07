@@ -22,15 +22,18 @@ export async function recordThreads(
         await tx`delete from finding where id = ${id} and state = 'pending'`;
         continue;
       }
-      const [opened] = await tx<{ replaces: string | null }[]>`
-        update finding set state = 'open', discussion_id = ${thread.discussionId},
-          note_id = ${thread.noteId}
-        where id = ${id} and state = 'pending'
-        returning replaces_finding_id as replaces`;
-      if (opened?.replaces)
+      const [pending] = await tx<{ replaces: string | null }[]>`
+        select replaces_finding_id as replaces from finding
+        where id = ${id} and state = 'pending'`;
+      if (!pending) continue;
+      if (pending.replaces)
         await tx`
           update finding set state = 'retired'
-          where id = ${opened.replaces} and state = 'dismissed'`;
+          where id = ${pending.replaces} and state = 'dismissed'`;
+      await tx`
+        update finding set state = 'open', discussion_id = ${thread.discussionId},
+          note_id = ${thread.noteId}
+        where id = ${id}`;
     }
   });
 }

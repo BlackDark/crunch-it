@@ -89,6 +89,8 @@ export const changeRequest = pgTable(
     isFork: boolean("is_fork"),
     paused: boolean("paused").notNull().default(false),
     statusCommentId: bigint("status_comment_id", { mode: "number" }),
+    lastReviewedSha: text("last_reviewed_sha"),
+    lastReviewedTargetBranch: text("last_reviewed_target_branch"),
     leaseOwner: text("lease_owner"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     leaseHeartbeatAt: timestamp("lease_heartbeat_at", { withTimezone: true }),
@@ -230,13 +232,20 @@ export const finding = pgTable(
     startLine: integer("start_line").notNull(),
     endLine: integer("end_line").notNull(),
     side: text("side").notNull(),
+    fingerprint: text("fingerprint"),
+    hunkHash: text("hunk_hash"),
     state: findingState("state").notNull().default("pending"),
     lastSeenHeadSha: text("last_seen_head_sha"),
     discussionId: text("discussion_id"),
     noteId: bigint("note_id", { mode: "number" }),
     createdAt: createdAt(),
   },
-  (table) => [index("finding_change_request").on(table.changeRequestId)],
+  (table) => [
+    index("finding_change_request").on(table.changeRequestId),
+    uniqueIndex("finding_unique_fingerprint")
+      .on(table.changeRequestId, table.fingerprint)
+      .where(sql`state in ('open', 'dismissed')`),
+  ],
 );
 
 export const modelCall = pgTable(

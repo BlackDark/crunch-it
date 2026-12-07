@@ -1,8 +1,9 @@
 import type { Finding, Resolution as Resolved } from "@crunch-it/core";
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
-import type { GitlabResult, ReviewerState } from "../forge/gitlab.ts";
+import type { GitlabResult } from "../forge/gitlab.ts";
 import type { ClaimedRun, Lease, RunOutcome } from "../scheduling/worker.ts";
+import type { FingerprintedFinding } from "./fingerprint.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { publishReplies, type Reply } from "./publish-replies.ts";
 import {
@@ -16,6 +17,7 @@ import { recordThreads } from "./reconcile.ts";
 
 export type ReviewRunPlan = ReviewPlan & {
   kind: "review";
+  targetBranch: string;
   walkthrough: string | null;
   resolve: Resolution[];
 };
@@ -25,26 +27,50 @@ export type RunPlan = ReviewRunPlan | ReplyRunPlan;
 
 export type Published = { outcome: RunOutcome; notice?: string };
 
-const blocking = new Set<Finding["severity"]>(["critical", "high"]);
-
-function reviewerState(
-  findings: Finding[],
-  commentOnly: boolean,
-): ReviewerState | undefined {
-  if (commentOnly) return undefined;
-  return findings.some((f) => blocking.has(f.severity))
-    ? "requested_changes"
-    : "reviewed";
-}
+const blocking: Finding["severity"][] = ["critical", "high"];
 
 export type ReviewInput = {
   headSha: string;
+  targetBranch: string;
   diffs: ReviewPlan["diffs"];
+  /** The files of this Review's diff, the only ones whose Findings may be fixed. */
+  touchedPaths: string[];
   commentOnly: boolean;
-  findings: Finding[];
+  findings: FingerprintedFinding[];
+  /** Caps the Findings left after those already open or dismissed are dropped. */
+  select(findings: FingerprintedFinding[]): FingerprintedFinding[];
   resolutions: Resolved[];
   walkthrough: string | undefined;
 };
+
+type Known = {
+  id: string;
+  fingerprint: string;
+  state: string;
+  hunkHash: string;
+};
+
+/**
+ * Drops Findings that are already open, or dismissed with the same hunk hash.
+ * A dismissed one whose hunk changed is replaced.
+ */
+function newFindings(input: ReviewInput, known: Known[]) {
+  const byFingerprint = new Map(known.map((k) => [k.fingerprint, k]));
+  const seen = new Set<string>();
+  const fresh = input.findings.filter((finding) => {
+    if (seen.has(finding.fingerprint)) return false;
+    seen.add(finding.fingerprint);
+    const existing = byFingerprint.get(finding.fingerprint);
+    return (
+      existing === undefined ||
+      (existing.state === "dismissed" && existing.hunkHash !== finding.hunkHash)
+    );
+  });
+  return input.select(fresh).map((finding) => ({
+    finding,
+    replaces: byFingerprint.get(finding.fingerprint)?.id ?? null,
+  }));
+}
 
 /** Inserts the plan's Findings as `pending` inside the move to `publishing`. */
 export async function stageReview(
@@ -53,17 +79,24 @@ export async function stageReview(
   input: ReviewInput,
 ): Promise<ReviewRunPlan> {
   const { headSha } = input;
+  const known = await tx<Known[]>`
+    select id::text, fingerprint, state, hunk_hash as "hunkHash" from finding
+    where change_request_id = ${run.changeRequestId}
+      and state in ('open', 'dismissed') and fingerprint is not null`;
   const findings: PlannedFinding[] = [];
-  for (const finding of input.findings) {
+  for (const { finding, replaces } of newFindings(input, known)) {
+    const { fingerprint, hunkHash, ...planned } = finding;
     const [row] = await tx<{ id: string }[]>`
-      insert into finding (change_request_id, first_run_id, severity, category,
-        message, suggestion, path, start_line, end_line, side, last_seen_head_sha)
-      values (${run.changeRequestId}, ${run.id}, ${finding.severity},
-        ${finding.category}, ${finding.message}, ${finding.suggestion ?? null},
-        ${finding.path}, ${finding.startLine}, ${finding.endLine},
-        ${finding.side}, ${headSha})
+      insert into finding (change_request_id, first_run_id, replaces_finding_id,
+        severity, category, message, suggestion, path, start_line, end_line,
+        side, fingerprint, hunk_hash, last_seen_head_sha)
+      values (${run.changeRequestId}, ${run.id}, ${replaces},
+        ${planned.severity}, ${planned.category}, ${planned.message},
+        ${planned.suggestion ?? null}, ${planned.path}, ${planned.startLine},
+        ${planned.endLine}, ${planned.side}, ${fingerprint}, ${hunkHash},
+        ${headSha})
       returning id`;
-    findings.push({ id: String(row?.id), finding });
+    findings.push({ id: String(row?.id), finding: planned });
   }
   const fixedIds = input.resolutions
     .filter((r) => r.status === "fixed" && /^\d+$/.test(r.findingId))
@@ -73,12 +106,28 @@ export async function stageReview(
     from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and discussion_id is not null and id = any(${fixedIds}::bigint[])
+      and path = any(${input.touchedPaths}::text[])
     order by id`;
+  const [stillOpen] = await tx<{ blocking: boolean }[]>`
+    select exists (
+      select from finding
+      where change_request_id = ${run.changeRequestId} and state = 'open'
+        and severity = any(${blocking}::text[])
+        and id <> all(${resolve.map((r) => r.findingId)}::bigint[])
+    ) as blocking`;
+  const blocked =
+    stillOpen?.blocking === true ||
+    findings.some((f) => blocking.includes(f.finding.severity));
   return {
     kind: "review",
     headSha,
+    targetBranch: input.targetBranch,
     diffs: input.diffs,
-    reviewerState: reviewerState(input.findings, input.commentOnly),
+    reviewerState: input.commentOnly
+      ? undefined
+      : blocked
+        ? "requested_changes"
+        : "reviewed",
     walkthrough: input.walkthrough ?? null,
     findings,
     resolve: [...resolve],
@@ -153,6 +202,10 @@ async function publishReviewPlan(
     },
   });
   if (!resolved.ok) return failure(resolved);
+  await sql`
+    update change_request set last_reviewed_sha = ${plan.headSha},
+      last_reviewed_target_branch = ${plan.targetBranch}
+    where id = ${run.changeRequestId}`;
   return {
     outcome: { state: "completed" },
     notice: plan.reviewerState ? await reviewerNotice(context) : undefined,

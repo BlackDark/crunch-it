@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { gitlabAdmin } from "../test-support/gitlab/fixture.ts";
 import {
+  pushChange,
   reviewerStates,
   runReview,
   setUpReview,
@@ -47,6 +48,7 @@ describe("tokens and cost in the Status Comment", () => {
     expect(priced?.body).not.toContain(">=");
 
     await stopPriced();
+    await pushChange(setup, "pushed");
     await startReviewWorker(setup, {
       scenario: {
         replies: [
@@ -109,6 +111,7 @@ describe("tokens and cost in the Status Comment", () => {
     ]);
 
     await stopWorking();
+    await pushChange(setup, "pushed");
     await startReviewWorker(setup, {
       scenario: { replies: [] },
       models: (models) => {

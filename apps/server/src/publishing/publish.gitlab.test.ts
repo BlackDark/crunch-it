@@ -130,6 +130,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
       select state, discussion_id is not null as "hasThread" from finding order by id`,
     ).toEqual(Array(3).fill({ state: "open", hasThread: true }));
 
+    await push(setup, lines(changedFile.with(2, "line3 changed")));
     expect(await runReview(setup)).toEqual({ state: "completed", error: null });
     const statuses = await statusNotes(setup);
     expect(statuses).toHaveLength(1);

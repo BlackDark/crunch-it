@@ -160,7 +160,12 @@ describe("a pod killed while publishing a Review", () => {
 
   it("after bulk_publish with a push before the resume: completes, records every thread and posts the dropped draft", async () => {
     const setup = await setUp();
-    const ghost = finding({ startLine: 9, endLine: 9, message: "Ghost." });
+    const ghost = finding({
+      startLine: 9,
+      endLine: 9,
+      category: "style",
+      message: "Ghost.",
+    });
     const badPosition: typeof fetch = async (input, init) => {
       if (draftCreate({ method: init?.method ?? "GET", url: String(input) })) {
         const body = JSON.parse(String(init?.body));
@@ -271,6 +276,7 @@ async function reviewPlan(
   return {
     kind: "review",
     headSha,
+    targetBranch: setup.project.defaultBranch,
     diffs: mergeRequestDiffs,
     reviewerState: "reviewed",
     walkthrough: "Walkthrough.",
