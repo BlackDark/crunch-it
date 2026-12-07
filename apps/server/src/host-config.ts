@@ -11,6 +11,10 @@ const keysByEnvName = {
   DATABASE_URL: "databaseUrl",
   CRUNCH_IT_MODE: "mode",
   CRUNCH_IT_PORT: "port",
+  CRUNCH_IT_PUBLIC_URL: "publicUrl",
+  CRUNCH_IT_WEBHOOK_SECRET: "webhookSecret",
+  CRUNCH_IT_WEBHOOK_SECRET_VERSION: "webhookSecretVersion",
+  CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET: "webhookPreviousSecret",
 } as const;
 
 function fromEnv(env: NodeJS.ProcessEnv) {

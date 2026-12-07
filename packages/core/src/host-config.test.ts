@@ -44,3 +44,71 @@ describe("host config per role", () => {
     ]);
   });
 });
+
+describe("host config allow-list", () => {
+  const webhookSecret = "a".repeat(32);
+  const forge = {
+    baseUrl: "https://gitlab.example.com",
+    credentials: { bot: { tokenEnv: "GITLAB_BOT_TOKEN" } },
+    projects: [{ project: "team/app", credential: "bot" }],
+  };
+
+  it("needs the webhook master secret and public URL to register webhooks", () => {
+    expect(
+      issuesFor({ command: "worker", databaseUrl, forges: [forge] }),
+    ).toEqual(["webhookSecret", "publicUrl"]);
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        webhookSecret,
+        publicUrl: "https://crunch-it.example.com",
+        forges: [forge],
+      }),
+    ).toEqual([]);
+  });
+
+  it("needs no public URL when no entry registers a webhook", () => {
+    const manual = {
+      ...forge,
+      projects: [{ ...forge.projects[0], registerWebhook: false }],
+    };
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        webhookSecret,
+        forges: [manual],
+      }),
+    ).toEqual([]);
+  });
+
+  it("rejects an entry naming an unknown credential", () => {
+    const broken = {
+      ...forge,
+      groups: [
+        { group: "team", credential: "bot", discoveryCredential: "reader" },
+      ],
+    };
+    expect(
+      issuesFor({
+        command: "webhook",
+        databaseUrl,
+        webhookSecret,
+        publicUrl: "https://crunch-it.example.com",
+        forges: [broken],
+      }),
+    ).toEqual(["forges.0.groups.0"]);
+  });
+
+  it("keeps the previous secret only for a key version after the first", () => {
+    const base = { command: "api", databaseUrl, webhookSecret };
+    const previous = { webhookPreviousSecret: "b".repeat(32) };
+    expect(issuesFor({ ...base, ...previous })).toEqual([
+      "webhookSecretVersion",
+    ]);
+    expect(
+      issuesFor({ ...base, ...previous, webhookSecretVersion: 2 }),
+    ).toEqual([]);
+  });
+});
