@@ -16,3 +16,36 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+
+  gitlab:
+    image: gitlab/gitlab-ce:19.6.2-ce.0
+    profiles: [gitlab]
+    shm_size: 256m
+    environment:
+      # GitLab rejects passwords containing common words.
+      GITLAB_ROOT_PASSWORD: Xq7c4e1b90d2f6a83e5
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://127.0.0.1:58080'
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+        registry['enable'] = false
+        gitlab_kas['enable'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+    ports:
+      - "127.0.0.1:58080:58080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "--fail",
+          "--silent",
+          "http://127.0.0.1:58080/-/readiness",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 15m
+      retries: 3
