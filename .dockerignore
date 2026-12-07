@@ -1,0 +1,5 @@
+**/node_modules
+**/*.test.ts
+**/test-support
+.git
+docs

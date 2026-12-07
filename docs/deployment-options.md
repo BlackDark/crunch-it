@@ -61,6 +61,16 @@ JSON lines over the control socket, with a versioned schema in `packages/core`.
 
 One image, a role switch: `api` (webhooks), `worker` (scheduling, repo cache, publishing), `runner` (the supervisor, no database), `builder` (Pi Profile builds, the only role with egress to npm and GitHub), or `all` for development, where the runner is a plain child process. Which settings each role needs: `api` the database and the webhook secrets; `worker` the database, the Forge credentials and the webhook master secret (it owns onboarding and webhook reconciliation), and no model keys; `runner` only model and extension keys, with no database, Forge or webhook secrets; `builder` only the database; `all` everything. Migrations run through an explicit `crunch-it migrate` command under a Postgres advisory lock (as a Kubernetes init Job or a deploy step), and automatically only in `all`, so rolling replicas never race on DDL.
 
+The image starts a role from its first argument (`crunch-it api`, `crunch-it runner`, ...). Each role answers `GET /health`; roles with a database also report whether Postgres answers, and they refuse to start when it does not. In production mode the runner refuses to start with a `DATABASE_URL` (`docs/config.md`).
+
+| Role | Default port | Database |
+| --- | --- | --- |
+| `api` | 8080 | required |
+| `worker` | 8081 | required |
+| `runner` | 8082 | rejected in production mode |
+| `builder` | 8083 | required |
+| `all` | 8080 | required, migrates at start |
+
 ## Resource efficiency rules
 
 - One bare partial clone per Project per pod; a throwaway Run directory, removed on exit. A startup and timer sweep removes directories left by crashed pods.
