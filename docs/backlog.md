@@ -14,3 +14,5 @@ Topics deferred on purpose. Each says why it waits.
 - **Kubernetes Job per Run, or micro-VM**: if the runner container is not enough isolation (`docs/deployment-options.md`).
 - **Helm chart and Kubernetes manifests**: the first release ships the image and its roles; manifests, NetworkPolicy and Pod Security settings follow once the runner container layout is proven.
 - **Submodule and LFS content in the export**: never exported now, because `.gitmodules` URLs and filters from a merge request are untrusted. Reviewing them would need an explicit allow-list and the worker doing the fetch.
+- **Legacy `X-Gitlab-Token` webhook auth**: GitLab 19.x signs webhooks natively, including manual hooks. Add the legacy header only for an instance that cannot.
+- **Background webhook key reconciler**: rotation is the `crunch-it webhook sync` command for now.
