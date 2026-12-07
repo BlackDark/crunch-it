@@ -13,6 +13,8 @@ const mergeRequestPayload = z.object({
     author_id: z.number().nullish(),
     source_branch: z.string().nullish(),
     target_branch: z.string().nullish(),
+    source_project_id: z.number().nullish(),
+    target_project_id: z.number().nullish(),
     state: z.string().nullish(),
     draft: z.boolean().nullish(),
     oldrev: z.string().nullish(),
@@ -50,6 +52,7 @@ export type ChangeRequestFields = {
   headSha: string | null;
   state: string | null;
   draft: boolean | null;
+  isFork: boolean | null;
 };
 
 export type Trigger = "review" | "cleanup";
@@ -117,6 +120,11 @@ function decideMergeRequest(
       headSha: attributes.last_commit?.id ?? null,
       state: attributes.state ?? null,
       draft: attributes.draft ?? null,
+      isFork:
+        attributes.source_project_id == null ||
+        attributes.target_project_id == null
+          ? null
+          : attributes.source_project_id !== attributes.target_project_id,
     },
     store: mergeRequestStore(payload),
   };

@@ -93,13 +93,14 @@ async function store(
     const fields = decision.fields;
     const [changeRequest] = await tx<{ id: BigintId }[]>`
       insert into change_request
-        (project_id, iid, author_id, source_branch, target_branch, head_sha, state, draft)
+        (project_id, iid, author_id, source_branch, target_branch, head_sha, state, draft, is_fork)
       values (${projectId}, ${decision.iid}, ${fields.authorId}, ${fields.sourceBranch},
-              ${fields.targetBranch}, ${fields.headSha}, ${fields.state}, ${fields.draft})
+              ${fields.targetBranch}, ${fields.headSha}, ${fields.state}, ${fields.draft},
+              ${fields.isFork})
       on conflict (project_id, iid) do update set
         author_id = excluded.author_id, source_branch = excluded.source_branch,
         target_branch = excluded.target_branch, head_sha = excluded.head_sha,
-        state = excluded.state, draft = excluded.draft
+        state = excluded.state, draft = excluded.draft, is_fork = excluded.is_fork
       returning id`;
     if (!changeRequest || decision.store === null) return;
     const [inserted] = await tx<{ id: BigintId }[]>`
