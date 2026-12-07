@@ -50,10 +50,14 @@ The profile is mounted read-only into the runner container and read-write only w
 
 ## How the worker and the runner talk
 
-JSON lines over the control socket, with a versioned schema in `packages/core`.
+JSON lines over the control socket, with a versioned schema in `packages/core` (`run-protocol.ts`). In development (option A0) the worker spawns the engine (`apps/server/src/engine/main.ts`) as a child process and speaks the same protocol over pipes: the start message on stdin and events on file descriptor 3, so whatever pi or an extension prints on stdout cannot pass for an event. The worker refuses to run the engine this way in production mode. An abort of the Run's lease kills the child.
 
-- Worker to runner: run kind (review, full review, reply), the Run directory, config and caps.
-- Runner to worker: a `usage` event after every model message (role, model, input, output, cached tokens), `submit_finding`, `resolve_finding`, reply text per discussion id for reply Runs, the walkthrough, a stop reason (`budget_exceeded`, `cancelled`, `error`) and a final message.
+- Worker to runner: one `start` message with the run kind (review, full review, reply), the Run directory, the `review` and `summary` models (endpoint, model id and the name of the key's environment variable), caps on turns and tokens, the profile's package directories and global `AGENTS.md`, the discussion ids a reply Run answers, and whether the Run is simulated.
+- Runner to worker: a `usage` event after every model message (role, model, uncached input, output, cached tokens, cache writes, total tokens, cost), a `finding` per accepted `submit_finding` call, a `resolution` per `resolve_finding` call, a `reply` per discussion id for reply Runs, the `walkthrough` or `walkthrough_failed`, and an `end` event with a stop reason (`completed`, `budget_exceeded`, `error`) and a final message. The worker reports `cancelled` itself, because a cancelled engine is killed before it can say so.
+- The engine writes `agent/settings.json` (pi's retry and cache warming off) and `agent/models.json`, whose `apiKey` entries name environment variables (`"$NAME"`). The child's environment holds only `PATH`, `HOME` and `TMPDIR` (both `tmp/`), `PI_CODING_AGENT_DIR` (`agent/`), `PI_OFFLINE=1` and the named key variables.
+- `snapshot/snapshot.json` holds the diff per file, the threads, the open Findings, the effective config and the merge request title and description, which the review prompt wraps as untrusted data. Only `get_diff` and `list_threads` read it.
+- `submit_finding` rejects a suggestion on the `old` side or longer than the config's `suggestionMaxLines`. `resolve_finding` accepts only an open Finding whose file the diff touches.
+- The confined `grep` and `find` run pi's ripgrep and fd binaries. With `PI_OFFLINE` set pi does not download them, so the runner image must ship both.
 - The walkthrough is a second phase of the review Run, using the `summary` role, before the Run moves to `publishing`. If it fails, the Review publishes without one.
 - Because usage streams per message, a Run killed by a cap, a cancel or an OOM still has its cost recorded.
 
