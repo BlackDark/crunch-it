@@ -47,7 +47,7 @@ The outcome of a Review: requested changes, reviewed, or approved. Policy maps o
 _Avoid_: result, status
 
 **Status Comment**:
-The single note per Change Request that the Bot User edits in place. It shows the running state, the Run history, and the cost.
+The single note per Change Request that the Bot User edits in place. It shows the newest Review's Verdict and open Findings, the running state, the Run history, and the cost.
 _Avoid_: progress comment
 
 **Context Ref**:

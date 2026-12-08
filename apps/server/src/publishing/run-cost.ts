@@ -1,6 +1,11 @@
 import type { Sql } from "../db/client.ts";
 
-export type Tokens = { input: number; output: number; cached: number };
+export type Tokens = {
+  input: number;
+  output: number;
+  cached: number;
+  cacheWrite: number;
+};
 
 export type CallLine = Tokens & {
   role: string;
@@ -27,6 +32,7 @@ const totalsColumns = (sql: Sql) => sql`
   coalesce(sum(input_tokens), 0)::int as input,
   coalesce(sum(output_tokens), 0)::int as output,
   coalesce(sum(cached_tokens), 0)::int as cached,
+  coalesce(sum(cache_write_tokens), 0)::int as "cacheWrite",
   coalesce(sum(cost), 0)::float8 as cost,
   coalesce(bool_or(cost is null), false) as unpriced`;
 
@@ -36,7 +42,8 @@ export async function runCost(
 ): Promise<RunCost> {
   const calls = await sql<CallLine[]>`
     select role, model, input_tokens as input, output_tokens as output,
-      cached_tokens as cached, cost::float8 as cost
+      cached_tokens as cached, cache_write_tokens as "cacheWrite",
+      cost::float8 as cost
     from model_call where run_id = ${run.id} order by id`;
   const [changeRequest] = await sql<Totals[]>`
     select ${totalsColumns(sql)}
@@ -52,6 +59,7 @@ function total(calls: CallLine[]): Totals {
     input: calls.reduce((sum, call) => sum + call.input, 0),
     output: calls.reduce((sum, call) => sum + call.output, 0),
     cached: calls.reduce((sum, call) => sum + call.cached, 0),
+    cacheWrite: calls.reduce((sum, call) => sum + call.cacheWrite, 0),
     cost: calls.reduce((sum, call) => sum + (call.cost ?? 0), 0),
     unpriced: calls.some((call) => call.cost === null),
   };
