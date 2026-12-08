@@ -1,126 +1,18 @@
-import {
-  codeBlock,
-  noteMarker,
-  type Result,
-  renderNote,
-  statusMarker,
-} from "@crunch-it/core";
+import { noteMarker, type Result, statusMarker } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
+import type { ReviewRunPlan } from "./publish-run.ts";
+import { type RunCost, runTotals } from "./run-cost.ts";
 import {
-  type RunCost,
-  runTotals,
-  type Tokens,
-  type Totals,
-} from "./run-cost.ts";
+  type OpenFinding,
+  type ReviewSummary,
+  type RunFailure,
+  type RunLine,
+  renderStatus,
+} from "./status-render.ts";
 
-export type RunLine = {
-  id: number;
-  kind: string;
-  state: string;
-  headSha: string | null;
-  totals?: Totals;
-};
-
-export type RunFailure = {
-  error: string;
-  attempt: number;
-  maxAttempts: number;
-};
-
-export type StatusView = {
-  current: RunLine;
-  /** Earlier Runs, newest first. */
-  history: RunLine[];
-  walkthrough?: string;
-  notices: string[];
-  simulated: boolean;
-  cost?: RunCost;
-  /** Set when the Run failed; the last attempt makes it permanent. */
-  failure?: RunFailure;
-};
-
-const errorLimit = 500;
-
-const headings: Record<string, string> = {
-  retry_wait: "Retrying after a failure",
-  running: "Reviewing",
-  publishing: "Publishing the Review",
-  publish_retry: "Publishing again after a Forge error",
-  completed: "Review published",
-  superseded: "Superseded by a newer push",
-  cancelled: "Cancelled",
-  failed: "Review failed",
-  budget_exceeded: "Stopped: budget exceeded",
-  skipped: "Skipped",
-  merged: "Merge request merged",
-  closed: "Merge request closed",
-};
-
-const count = (n: number) => n.toLocaleString("en-US");
-
-const tokens = (t: Tokens) =>
-  `${count(t.input)} input, ${count(t.output)} output, ${count(t.cached)} cached tokens`;
-
-const usd = (cost: number) => `$${cost.toFixed(4)}`;
-
-const total = (t: Totals) => `${t.unpriced ? ">= " : ""}${usd(t.cost)}`;
-
-function runLine(run: RunLine) {
-  const head = run.headSha ? ` at \`${run.headSha.slice(0, 8)}\`` : "";
-  const cost = run.totals?.calls ? ` · ${total(run.totals)}` : "";
-  return `- Run ${run.id} (${run.kind}${head}): ${run.state}${cost}`;
-}
-
-function details(summary: string, lines: string[]) {
-  return `<details><summary>${summary}</summary>\n\n${lines.join("\n")}\n\n</details>`;
-}
-
-function costSegments(cost: RunCost) {
-  if (cost.calls.length === 0) return [];
-  return [
-    `**Cost** · this Run: ${total(cost.run)} (${tokens(cost.run)}) · this Change Request: ${total(cost.changeRequest)}`,
-    details(
-      "Model calls",
-      cost.calls.map(
-        (call) =>
-          `- ${call.role} \`${call.model}\`: ${tokens(call)} · ${call.cost === null ? "n/a" : usd(call.cost)}`,
-      ),
-    ),
-  ];
-}
-
-function failureSegments(failure: RunFailure) {
-  const error = codeBlock(failure.error.slice(0, errorLimit));
-  if (failure.attempt < failure.maxAttempts)
-    return [
-      `Attempt ${failure.attempt} of ${failure.maxAttempts} failed; the Run tries again.`,
-      error,
-    ];
-  return [
-    `> [!caution]\n> The Review failed after ${failure.attempt} attempts. The previous Verdict stays.`,
-    error,
-  ];
-}
-
-export function renderStatus(view: StatusView) {
-  const segments = [
-    `**crunch-it** · ${headings[view.current.state] ?? view.current.state}`,
-  ];
-  if (view.simulated)
-    segments.push(
-      "Simulated Review: a scenario model wrote it, not a real one.",
-    );
-  if (view.failure) segments.push(...failureSegments(view.failure));
-  segments.push(...view.notices);
-  if (view.walkthrough) segments.push("**Walkthrough**", view.walkthrough);
-  if (view.cost) segments.push(...costSegments(view.cost));
-  segments.push(runLine(view.current));
-  if (view.history.length > 0)
-    segments.push(details("Run history", view.history.map(runLine)));
-  return renderNote({ segments, marker: statusMarker });
-}
+export type { RunFailure } from "./status-render.ts";
 
 export type StatusCommentWrite = {
   knownId: number | null;
@@ -167,27 +59,112 @@ export async function writeStatusComment(
   return created.ok ? { ok: true, value: created.value.id } : created;
 }
 
-async function history(
+type RunRow = {
+  id: string;
+  kind: string;
+  state: string;
+  headSha: string | null;
+  startedAt: Date | null;
+};
+
+/** Skips that leave no trace on the Forge (data-model.md); every other skip shows a notice. */
+const silentSkips = [
+  "draft",
+  "paused",
+  "fork",
+  "ignored_author",
+  "ignored_label",
+  "low_role_author",
+];
+
+/**
+ * Runs of the Change Request numbered from 1 in start order. Queued and
+ * silently skipped Runs have no number and are not shown.
+ */
+async function numberedRuns(sql: Sql, changeRequestId: number, runId: number) {
+  const rows = await sql<(RunRow & { number: number })[]>`
+    select id::text, kind, state, head_sha as "headSha",
+           started_at as "startedAt",
+           row_number() over (order by started_at, id)::int as number
+    from run
+    where change_request_id = ${changeRequestId} and kind <> 'cleanup'
+      and (id = ${runId} or (started_at is not null and state <> 'queued'
+        and not (state = 'skipped' and stop_reason = any(${silentSkips}::text[]))))
+    order by started_at nulls last, id`;
+  return rows;
+}
+
+async function runLines(
   sql: Sql,
   changeRequestId: number,
-  runId: number,
-): Promise<RunLine[]> {
-  const rows = await sql<
-    { id: string; kind: string; state: string; headSha: string | null }[]
-  >`
-    select id, kind, state, head_sha as "headSha" from run
-    where change_request_id = ${changeRequestId} and id <> ${runId}
-      and state not in ('queued', 'skipped')
-    order by id desc limit 5`;
+  current: Omit<RunLine, "number" | "startedAt"> & { id: number },
+) {
+  const rows = await numberedRuns(sql, changeRequestId, current.id);
+  const own = rows.find((row) => Number(row.id) === current.id);
+  const earlier = rows
+    .filter((row) => Number(row.id) !== current.id)
+    .reverse()
+    .slice(0, 9);
   const totals = await runTotals(
     sql,
-    rows.map((row) => Number(row.id)),
+    earlier.map((row) => Number(row.id)),
   );
-  return rows.map((row) => ({
-    ...row,
-    id: Number(row.id),
-    totals: totals.get(Number(row.id)),
-  }));
+  const { id: _, ...shown } = current;
+  return {
+    current: {
+      ...shown,
+      number: own?.number ?? rows.length + 1,
+      startedAt: own?.startedAt ?? null,
+    },
+    history: earlier.map((row) => ({
+      number: row.number,
+      kind: row.kind,
+      state: row.state,
+      headSha: row.headSha,
+      startedAt: row.startedAt,
+      totals: totals.get(Number(row.id)),
+    })),
+  };
+}
+
+const noteUrl = (context: ForgeContext, noteId: number) =>
+  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}/-/merge_requests/${context.iid}#note_${noteId}`;
+
+const commitUrl = (context: ForgeContext) => (sha: string) =>
+  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}/-/commit/${sha}`;
+
+/** The newest published Review: its head, Verdict, open Findings and the fixes it found. */
+async function reviewSummary(
+  sql: Sql,
+  context: ForgeContext,
+  changeRequestId: number,
+  /** A Run that just published; its row is still `publishing` until the worker ends it. */
+  publishedRunId: number | undefined,
+): Promise<ReviewSummary | undefined> {
+  const [latest] = await sql<{ plan: ReviewRunPlan }[]>`
+    select plan from run
+    where change_request_id = ${changeRequestId} and plan->>'kind' = 'review'
+      and (state = 'completed' or id = ${publishedRunId ?? null})
+    order by id desc limit 1`;
+  if (!latest) return undefined;
+  const open = await sql<
+    (Omit<OpenFinding, "url"> & { noteId: string | null })[]
+  >`
+    select coalesce(title, category) as title, severity, path,
+           start_line as "startLine", end_line as "endLine",
+           note_id::text as "noteId"
+    from finding
+    where change_request_id = ${changeRequestId} and state = 'open'
+    order by array_position(array['critical','high','medium','low','nit'], severity), id`;
+  return {
+    headSha: latest.plan.headSha,
+    verdict: latest.plan.verdict,
+    fixed: latest.plan.resolve.length,
+    open: open.map(({ noteId, ...finding }) => ({
+      ...finding,
+      url: noteId === null ? undefined : noteUrl(context, Number(noteId)),
+    })),
+  };
 }
 
 /** The walkthrough of the newest Review that was published. */
@@ -200,9 +177,16 @@ export async function latestWalkthrough(sql: Sql, changeRequestId: number) {
   return row?.walkthrough ?? undefined;
 }
 
-export type StatusUpdate = Omit<StatusView, "history"> & {
+export type StatusUpdate = {
   changeRequestId: number;
   create: boolean;
+  current: { id: number; kind: string; state: string; headSha: string | null };
+  walkthrough?: string;
+  notices: string[];
+  simulated: boolean;
+  cost?: RunCost;
+  /** Set when the Run failed; the last attempt makes it permanent. */
+  failure?: RunFailure;
 };
 
 /**
@@ -214,13 +198,24 @@ export async function updateStatusComment(
   context: ForgeContext,
   update: StatusUpdate,
 ): Promise<Result<void>> {
-  const { changeRequestId, create, ...view } = update;
+  const { changeRequestId, create, current, ...view } = update;
+  const runs = await runLines(sql, changeRequestId, {
+    ...current,
+    totals: view.cost?.run,
+  });
   const written = await writeStatusComment(context, {
     knownId: context.statusCommentId,
     create,
     body: renderStatus({
       ...view,
-      history: await history(sql, changeRequestId, view.current.id),
+      ...runs,
+      review: await reviewSummary(
+        sql,
+        context,
+        changeRequestId,
+        current.state === "completed" ? current.id : undefined,
+      ),
+      commitUrl: commitUrl(context),
     }),
   });
   if (!written.ok) return written;

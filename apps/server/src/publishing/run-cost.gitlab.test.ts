@@ -18,7 +18,7 @@ const usage = (prompt: number, completion: number, cached = 0) => ({
 });
 
 describe("tokens and cost in the Status Comment", () => {
-  it("shows the Run's and the Change Request's totals, each model call, and a collapsed Run history; an unpriced call makes totals a lower bound", async () => {
+  it("shows the Run's and the Change Request's totals, each model call, and a Run history numbered per Change Request; an unpriced call makes totals a lower bound", async () => {
     const setup = await setUpReview(gitlabAdmin());
     const stopPriced = await startReviewWorker(setup, {
       scenario: {
@@ -37,15 +37,15 @@ describe("tokens and cost in the Status Comment", () => {
 
     const [priced] = await statusNotes(setup);
     expect(priced?.body).toContain(
-      "**Cost** · this Run: $0.0053 (900 input, 250 output, 400 cached tokens) · this Change Request: $0.0053",
+      "<details><summary>📊 Run history: 1,550 tokens · ≈ $0.0053</summary>",
     );
     expect(priced?.body).toContain(
-      "- review `scenario-review`: 600 input, 200 output, 400 cached tokens · $0.0049",
+      "| review | `scenario-review` | 600 | 200 | 400 | 0 | $0.0049 |",
     );
     expect(priced?.body).toContain(
-      "- summary `scenario-summary`: 300 input, 50 output, 0 cached tokens · $0.0004",
+      "| summary | `scenario-summary` | 300 | 50 | 0 | 0 | $0.00040 |",
     );
-    expect(priced?.body).not.toContain(">=");
+    expect(priced?.body).not.toContain("≥");
 
     await stopPriced();
     await pushChange(setup, "pushed");
@@ -65,17 +65,20 @@ describe("tokens and cost in the Status Comment", () => {
     expect(statuses).toHaveLength(1);
     const body = statuses[0]?.body ?? "";
     expect(body).toContain(
-      "**Cost** · this Run: >= $0.0060 (1,800 input, 150 output, 0 cached tokens) · this Change Request: >= $0.0113",
+      "<details><summary>📊 Run history: 3,500 tokens · ≥ $0.011</summary>",
     );
     expect(body).toContain(
-      "- review `scenario-review`: 1,500 input, 100 output, 0 cached tokens · $0.0060",
+      "| review | `scenario-review` | 1,500 | 100 | 0 | 0 | $0.0060 |",
     );
     expect(body).toContain(
-      "- summary `scenario-summary`: 300 input, 50 output, 0 cached tokens · n/a",
+      "| summary | `scenario-summary` | 300 | 50 | 0 | 0 | n/a |",
     );
-    const history = body.slice(body.indexOf("<summary>Run history</summary>"));
-    expect(history).toContain(`- Run ${first.id} (review at \``);
-    expect(history).toContain("): completed · $0.0053");
+    expect(body).toMatch(
+      /\| 2 \| [^|]+\| review `[0-9a-f]{8}` \| ✅ completed \| 1,950 \| ≥ \$0\.0060 \|/,
+    );
+    expect(body).toMatch(
+      /\| 1 \| [^|]+\| review `[0-9a-f]{8}` \| ✅ completed \| 1,550 \| ≈ \$0\.0053 \|/,
+    );
   });
 
   it("a permanent failure leaves an alert in the Status Comment and the previous reviewer state in GitLab", async () => {
@@ -89,6 +92,7 @@ describe("tokens and cost in the Status Comment", () => {
                 name: "submit_finding",
                 args: {
                   severity: "high",
+                  title: "Breaks it",
                   category: "correctness",
                   path: "src/app.ts",
                   startLine: 1,
@@ -125,7 +129,7 @@ describe("tokens and cost in the Status Comment", () => {
     const [status] = await statusNotes(setup);
     expect(status?.body).toContain("> [!caution]");
     expect(status?.body).toContain(
-      "> The Review failed after 3 attempts. The previous Verdict stays.",
+      "> ❌ The Review failed after 3 attempts. The previous Verdict stays.",
     );
     expect(await reviewerStates(setup)).toEqual(before);
   });

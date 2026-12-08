@@ -1,0 +1,189 @@
+import postgres from "postgres";
+import { afterEach, describe, expect, it } from "vitest";
+import { migrateDatabase } from "../db/migrate.ts";
+import { gitlabCapabilities } from "../forge/capabilities.ts";
+import { gitlabClient } from "../forge/gitlab.ts";
+import { createTestDatabase } from "../test-support/database.ts";
+import { seedProject } from "../test-support/project.ts";
+import type { ForgeContext } from "./forge-context.ts";
+import { updateStatusComment } from "./status-comment.ts";
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+const botUserId = 20;
+const head = "a71d2c0f00000000000000000000000000000000";
+
+/** A GitLab that holds the notes of one merge request in memory. */
+function fakeGitlab() {
+  const notes: { id: number; body: string; author: { id: number } }[] = [];
+  const json = (data: unknown, status = 200) =>
+    new Response(JSON.stringify(data), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  const send: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    const noteId = /\/notes\/(\d+)$/.exec(url.pathname)?.[1];
+    if (method === "POST") {
+      const { body } = JSON.parse(String(init?.body));
+      const note = { id: notes.length + 1, body, author: { id: botUserId } };
+      notes.push(note);
+      return json(note, 201);
+    }
+    if (method === "PUT" && noteId) {
+      const note = notes.find((n) => n.id === Number(noteId));
+      if (!note) return json({}, 404);
+      note.body = JSON.parse(String(init?.body)).body;
+      return json(note);
+    }
+    if (noteId) {
+      const note = notes.find((n) => n.id === Number(noteId));
+      return note ? json(note) : json({}, 404);
+    }
+    return json(notes);
+  };
+  return { notes, send };
+}
+
+async function setup() {
+  const databaseUrl = await createTestDatabase();
+  const migrated = await migrateDatabase(databaseUrl);
+  if (!migrated.ok) throw new Error(migrated.error);
+  const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
+  cleanups.push(() => sql.end());
+  const { projectId } = await seedProject(sql, { botUserId });
+  const [changeRequest] = await sql<{ id: string }[]>`
+    insert into change_request (project_id, iid, head_sha, state)
+    values (${projectId}, 7, ${head}, 'opened') returning id`;
+  const changeRequestId = Number(changeRequest?.id);
+  const gitlab = fakeGitlab();
+  const context: ForgeContext = {
+    forge: gitlabClient("https://gitlab.example.com", "token", {
+      fetch: gitlab.send,
+    }),
+    projectId: 8,
+    iid: 7,
+    botUserId,
+    capabilities: gitlabCapabilities("19.6.2", {}),
+    projectRowId: projectId,
+    baseUrl: "https://gitlab.example.com",
+    token: "token",
+    botUsername: "bot",
+    projectPath: "acme/app",
+    defaultBranch: "main",
+    statusCommentId: null,
+  };
+
+  async function run(
+    state: string,
+    startedMinutesAgo: number | null,
+    plan?: object,
+    stopReason: string | null = null,
+  ) {
+    const [row] = await sql<{ id: string }[]>`
+      insert into run (change_request_id, kind, state, head_sha, not_before,
+        max_wait_at, started_at, plan, stop_reason)
+      values (${changeRequestId}, 'review', ${state}, ${head}, now(), now(),
+        ${startedMinutesAgo === null ? null : sql`now() - ${`${startedMinutesAgo} minutes`}::interval`},
+        ${plan ? sql.json(plan as never) : null}, ${stopReason})
+      returning id`;
+    return Number(row?.id);
+  }
+
+  async function finding(
+    title: string,
+    severity: string,
+    noteId: number,
+    runId: number,
+  ) {
+    await sql`
+      insert into finding (change_request_id, first_run_id, severity, title,
+        category, message, path, start_line, end_line, side, state, note_id)
+      values (${changeRequestId}, ${runId}, ${severity}, ${title}, 'bug', 'm',
+        'src/app.ts', 3, 4, 'new', 'open', ${noteId})`;
+  }
+
+  return { sql, context, gitlab, changeRequestId, run, finding };
+}
+
+describe("updateStatusComment", () => {
+  it("numbers Runs per Change Request, counts noticed skips but not silent ones, and shows the Review a Run just published", async () => {
+    const s = await setup();
+    await s.run("skipped", 40, undefined, "draft");
+    await s.run("skipped", 30, undefined, "size_cap");
+    await s.run("failed", 20);
+    const plan = {
+      kind: "review",
+      headSha: head,
+      verdict: "requested_changes",
+      resolve: [{ findingId: "1", discussionId: "d" }],
+    };
+    const publishing = await s.run("publishing", 5, plan);
+    await s.finding("Off-by-one", "high", 41, publishing);
+    await s.finding("SQL injection", "critical", 40, publishing);
+    await s.run("queued", null);
+
+    const written = await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: {
+        id: publishing,
+        kind: "review",
+        state: "completed",
+        headSha: head,
+      },
+      notices: [],
+      simulated: false,
+    });
+
+    expect(written.ok).toBe(true);
+    const body = s.gitlab.notes[0]?.body ?? "";
+    expect(body).toContain("🛑 **Changes requested** · 2 open findings");
+    expect(body).toContain("📋 Open findings: 2 · ✅ 1 fixed by the last push");
+    const critical = body.indexOf(
+      "| 🔴 | [SQL injection](https://gitlab.example.com/acme/app/-/merge_requests/7#note_40) | `src/app.ts:3-4` |",
+    );
+    const high = body.indexOf("| 🟠 | [Off-by-one]");
+    expect(critical).toBeGreaterThan(0);
+    expect(high).toBeGreaterThan(critical);
+    expect(body).toMatch(
+      /\| 3 \| [^|]+\| review `a71d2c0f` \| ✅ completed \|/,
+    );
+    expect(body).toMatch(/\| 2 \| [^|]+\| review `a71d2c0f` \| ❌ failed \|/);
+    expect(body).toMatch(
+      /\| 1 \| [^|]+\| review `a71d2c0f` \| [^|]*skipped \|/,
+    );
+    expect(body).not.toMatch(/\| 4 \|/);
+    expect(body).not.toContain("queued");
+  });
+
+  it("counts a Change Request's Runs from 1 whatever the Run ids are", async () => {
+    const s = await setup();
+    const [other] = await s.sql<{ id: string }[]>`
+      insert into change_request (project_id, iid, head_sha, state)
+      select project_id, 8, head_sha, 'opened' from change_request
+      where id = ${s.changeRequestId} returning id`;
+    for (let i = 0; i < 5; i++)
+      await s.sql`
+        insert into run (change_request_id, kind, state, not_before, max_wait_at, started_at)
+        values (${other?.id ?? 0}, 'review', 'completed', now(), now(), now())`;
+    const first = await s.run("running", 0);
+    expect(first).toBeGreaterThan(5);
+
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: { id: first, kind: "review", state: "running", headSha: head },
+      notices: [],
+      simulated: false,
+    });
+
+    const body = s.gitlab.notes[0]?.body ?? "";
+    expect(body).toContain("⏳ Reviewing `a71d2c0f` (Run 1, started");
+    expect(body).toMatch(/\| 1 \| [^|]+\| review `a71d2c0f` \| ⏳ running \|/);
+  });
+});

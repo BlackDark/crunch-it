@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   codeBlock,
   type Finding,
+  findingBadges,
   findingMarker,
   noteMarker,
   renderNote,
@@ -56,13 +57,16 @@ export type PublishHooks = {
 
 const diffRefsAttempts = 5;
 
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 function findingBody(planned: PlannedFinding, anchored: boolean) {
   const { finding } = planned;
-  const heading = `**${finding.severity}** · ${finding.category}`;
+  const heading = `#### ${oneLine(finding.title)}`;
+  const badges = findingBadges(finding.severity, finding.category);
   const marker = findingMarker(planned.id);
   if (anchored) {
     return renderNote({
-      segments: [heading, finding.message],
+      segments: [heading, badges, finding.message],
       suggestion:
         finding.suggestion === undefined
           ? undefined
@@ -77,10 +81,10 @@ function findingBody(planned: PlannedFinding, anchored: boolean) {
     finding.startLine === finding.endLine
       ? `line ${finding.startLine}`
       : `lines ${finding.startLine}-${finding.endLine}`;
-  const where = `${heading} · \`${finding.path.replaceAll("`", "")}\` ${lines} (${finding.side} side)`;
-  const segments = [where, finding.message];
+  const where = `${badges} · 📄 \`${finding.path.replaceAll("`", "")}\` ${lines} (${finding.side} side)`;
+  const segments = [heading, where, finding.message];
   if (finding.suggestion !== undefined)
-    segments.push("Suggested replacement:", codeBlock(finding.suggestion));
+    segments.push("💡 Suggested replacement:", codeBlock(finding.suggestion));
   return renderNote({ segments, marker });
 }
 
