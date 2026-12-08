@@ -5,9 +5,9 @@
 **Self-hosted AI code reviewer for GitLab merge requests.**<br>
 It reviews every push on your own infrastructure with the pi coding agent and answers like a native reviewer: inline discussions, committable suggestions and one status comment. An open source alternative to hosted reviewers such as CodeRabbit.
 
-[![CI](https://github.com/BlackDark/review-ai-proto/actions/workflows/ci.yml/badge.svg)](https://github.com/BlackDark/review-ai-proto/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/BlackDark/review-ai-proto)](https://github.com/BlackDark/review-ai-proto/releases/latest)
-[![License](https://img.shields.io/github/license/BlackDark/review-ai-proto)](LICENSE)
+[![CI](https://github.com/BlackDark/crunch-it/actions/workflows/ci.yml/badge.svg)](https://github.com/BlackDark/crunch-it/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/BlackDark/crunch-it)](https://github.com/BlackDark/crunch-it/releases/latest)
+[![License](https://img.shields.io/github/license/BlackDark/crunch-it)](LICENSE)
 
 </div>
 
@@ -22,12 +22,12 @@ Hosted AI reviewers need your source code and a token for your Forge on someone 
 
 ## Install
 
-There is no release yet. The first one publishes a multi-arch image to `ghcr.io/blackdark/review-ai-proto`, which runs one of the roles `api`, `worker`, `runner`, `builder` or `all`.
+Each release publishes a multi-arch image to `ghcr.io/blackdark/crunch-it`, which runs one of the roles `api`, `worker`, `runner`, `builder` or `all`.
 
 Until then, run it from source:
 
 ```bash
-git clone https://github.com/BlackDark/review-ai-proto && cd review-ai-proto
+git clone https://github.com/BlackDark/crunch-it && cd crunch-it
 mise install && pnpm install
 mise run db:up
 CRUNCH_IT_MODE=development DATABASE_URL=postgres://crunch:crunch@127.0.0.1:55432/crunch \
@@ -89,7 +89,7 @@ No. The worker holds all Forge credentials and publishes the result. The agent r
 Requires [mise](https://mise.jdx.dev) and Docker.
 
 ```bash
-git clone https://github.com/BlackDark/review-ai-proto && cd review-ai-proto
+git clone https://github.com/BlackDark/crunch-it && cd crunch-it
 mise install && pnpm install
 mise run check
 ```
@@ -101,6 +101,6 @@ Issues and PRs are welcome; run `mise run check` first.
 ---
 
 <p align="center">
-<a href="https://github.com/BlackDark/review-ai-proto/issues/new">Report a bug</a> · License: <a href="LICENSE">MIT</a><br>
+<a href="https://github.com/BlackDark/crunch-it/issues/new">Report a bug</a> · License: <a href="LICENSE">MIT</a><br>
 <sub>crunch-it is not affiliated with GitLab or CodeRabbit.</sub>
 </p>
