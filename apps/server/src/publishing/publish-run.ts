@@ -30,6 +30,10 @@ export type ReviewRunPlan = ReviewPlan & {
   targetBranch: string;
   walkthrough: string | null;
   resolve: Resolution[];
+  /** The Findings still open that the Verdict weighed, besides the new ones; unset in older plans. */
+  weighed?: string[];
+  /** The Findings this Review resolved as fixed, set once their threads are resolved. */
+  fixed?: number;
 };
 export type ReplyRunPlan = { kind: "reply"; replies: Reply[] };
 /** What a Run in `publishing` stores, so another pod can resume it. */
@@ -134,8 +138,8 @@ export async function stageReview(
       finding: { ...finding, ...(suggestion === null ? {} : { suggestion }) },
     }),
   );
-  const stillOpen = await tx<{ severity: Severity }[]>`
-    select severity from finding
+  const stillOpen = await tx<{ id: string; severity: Severity }[]>`
+    select id::text, severity from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and id <> all(${resolve.map((r) => r.findingId)}::bigint[])`;
   const outcome =
@@ -157,6 +161,7 @@ export async function stageReview(
     walkthrough: input.walkthrough ?? null,
     findings,
     resolve: [...resolve],
+    weighed: stillOpen.map((f) => f.id),
   };
 }
 
@@ -265,6 +270,7 @@ async function publishReviewPlan(
     return { outcome: { state: "superseded" } };
   }
   await recordThreads(sql, ids, published.value.threads);
+  let fixed = 0;
   const resolved = await resolveFixed(context, plan.resolve, {
     fixedIn: { sha: plan.headSha, url: commitUrl(context, plan.headSha) },
     verify: () => lease.verify(),
@@ -272,12 +278,20 @@ async function publishReviewPlan(
       await sql`
         update finding set state = 'fixed'
         where id = ${findingId} and state = 'open'`;
+      fixed++;
     },
   });
   if (!resolved.ok) return failure(resolved);
+  await sql`
+    update run set plan = jsonb_set(plan, '{fixed}', ${fixed}::text::jsonb)
+    where id = ${run.id}`;
   const approval = await approve(context, plan, lease);
   if (!approval.ok) return failure(approval);
   const { state, notice } = approval.value;
+  if (notice === approvalConflictNotice)
+    await sql`
+      update run set plan = jsonb_set(plan, '{verdict}', '"reviewed"')
+      where id = ${run.id}`;
   const reviewerNotice =
     state === undefined
       ? undefined

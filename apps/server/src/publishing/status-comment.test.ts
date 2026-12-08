@@ -161,6 +161,108 @@ describe("updateStatusComment", () => {
     expect(body).not.toContain("queued");
   });
 
+  it("calls the open Findings below the blocking severity only when the approval weighed each of them", async () => {
+    const s = await setup();
+    const earlier = await s.run("completed", 30);
+    await s.finding("Naming", "low", 40, earlier);
+    const [naming] = await s.sql<
+      { id: string }[]
+    >`select id::text from finding`;
+    const approved = await s.run("completed", 20, {
+      kind: "review",
+      headSha: head,
+      verdict: "approved",
+      resolve: [],
+      weighed: [naming?.id],
+    });
+    const write = () =>
+      updateStatusComment(s.sql, s.context, {
+        changeRequestId: s.changeRequestId,
+        create: true,
+        current: {
+          id: approved,
+          kind: "review",
+          state: "completed",
+          headSha: head,
+        },
+        notices: [],
+        simulated: false,
+      });
+
+    await write();
+    expect(s.gitlab.notes[0]?.body).toContain(
+      "✅ **Approved** · 1 open finding below the blocking severity",
+    );
+
+    // A human reopened a critical Finding of the earlier Run after the approval.
+    await s.finding("SQL injection", "critical", 41, earlier);
+    await write();
+    expect(s.gitlab.notes[0]?.body).toContain(
+      "✅ **Approved** · 2 open findings\n",
+    );
+  });
+
+  it("counts the threads it resolved, not the fixes it planned", async () => {
+    const s = await setup();
+    const completed = await s.run("completed", 5, {
+      kind: "review",
+      headSha: head,
+      verdict: "requested_changes",
+      resolve: [
+        { findingId: "1", discussionId: "a" },
+        { findingId: "2", discussionId: "gone" },
+      ],
+      fixed: 1,
+    });
+    await s.finding("SQL injection", "critical", 40, completed);
+
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: {
+        id: completed,
+        kind: "review",
+        state: "completed",
+        headSha: head,
+      },
+      notices: [],
+      simulated: false,
+    });
+
+    expect(s.gitlab.notes[0]?.body).toContain(
+      "Open findings: 1 · 1 fixed by the last push",
+    );
+  });
+
+  it("does not call Findings of a later, unfinished Run below the blocking severity", async () => {
+    const s = await setup();
+    const approving = {
+      kind: "review",
+      headSha: head,
+      verdict: "approved",
+      resolve: [],
+    };
+    const approved = await s.run("completed", 20, approving);
+    await s.finding("Naming", "low", 40, approved);
+    const partial = await s.run("failed", 5, {
+      ...approving,
+      verdict: "requested_changes",
+    });
+    await s.finding("SQL injection", "critical", 41, partial);
+
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: { id: partial, kind: "review", state: "failed", headSha: head },
+      notices: [],
+      simulated: false,
+    });
+
+    const body = s.gitlab.notes[0]?.body ?? "";
+    expect(body).toContain("✅ **Approved** · 2 open findings");
+    expect(body).not.toContain("below the blocking severity");
+  });
+
   it("counts a Change Request's Runs from 1 whatever the Run ids are", async () => {
     const s = await setup();
     const [other] = await s.sql<{ id: string }[]>`

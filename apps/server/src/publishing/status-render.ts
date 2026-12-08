@@ -42,6 +42,8 @@ export type ReviewSummary = {
   open: OpenFinding[];
   /** Findings this Review found fixed, whose threads it resolved. */
   fixed: number;
+  /** Every open Finding is one the Verdict weighed, so an approval can vouch for their severity. */
+  weighed?: boolean;
 };
 
 export type StatusView = {
@@ -136,9 +138,10 @@ function verdictLine(review: ReviewSummary) {
     case "requested_changes":
       return `🛑 **Changes requested** · ${findingCount(open)}`;
     case "approved":
-      return open === 0
-        ? "✅ **No concerns found** · approved"
-        : `✅ **Approved** · ${findingCount(open)} below the blocking severity`;
+      if (open === 0) return "✅ **No concerns found** · approved";
+      return review.weighed
+        ? `✅ **Approved** · ${findingCount(open)} below the blocking severity`
+        : `✅ **Approved** · ${findingCount(open)}`;
     default:
       return open === 0
         ? "✅ **No concerns found**"

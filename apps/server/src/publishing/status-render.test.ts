@@ -108,6 +108,7 @@ describe("renderStatus", () => {
           headSha: head,
           verdict: "approved",
           fixed: 0,
+          weighed: true,
           open: [
             {
               title: "Naming",
@@ -123,6 +124,28 @@ describe("renderStatus", () => {
     expect(rendered.split("\n")[0]).toBe(
       "✅ **Approved** · 1 open finding below the blocking severity",
     );
+  });
+
+  it("leaves the blocking claim out when the Verdict did not weigh every open Finding", () => {
+    const rendered = body(
+      view({
+        review: {
+          headSha: head,
+          verdict: "approved",
+          fixed: 0,
+          open: [
+            {
+              title: "SQL injection",
+              severity: "critical",
+              path: "a.ts",
+              startLine: 1,
+              endLine: 1,
+            },
+          ],
+        },
+      }),
+    );
+    expect(rendered.split("\n")[0]).toBe("✅ **Approved** · 1 open finding");
   });
 
   it("lists open Findings by severity icon with a link to their thread", () => {
