@@ -42,6 +42,7 @@ Same PR, only what the change touches:
 - PR already merged → branch anew from `origin/main`, open a new PR.
 - Force-push: `--force-with-lease` on own branches only.
 - Releases: release-please opens a release PR from Conventional Commits; merging it tags `vX.Y.Z` and publishes the image to GHCR (`.github/workflows/release.yml`). `feat` and `fix` types reach the changelog.
+- CodeQL (`.github/workflows/codeql.yml`) is its own workflow, not part of the `check` gate; alerts land in the Security tab.
 
 ## Boundaries
 
