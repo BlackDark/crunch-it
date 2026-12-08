@@ -415,7 +415,7 @@ describe("reconciling a Run that ends without completing", () => {
       .poll(async () => (await statusNotes(setup))[0]?.body, {
         timeout: 10_000,
       })
-      .toContain("Retrying after a failure");
+      .toContain("Retrying the review of");
     expect(await statusNotes(setup)).toHaveLength(1);
   });
 });

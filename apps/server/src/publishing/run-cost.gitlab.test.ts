@@ -37,7 +37,7 @@ describe("tokens and cost in the Status Comment", () => {
 
     const [priced] = await statusNotes(setup);
     expect(priced?.body).toContain(
-      "<details><summary>📊 Run history: 1,550 tokens · ≈ $0.0053</summary>",
+      "<details><summary>Run history: 1,550 tokens · ≈ $0.0053</summary>",
     );
     expect(priced?.body).toContain(
       "| review | `scenario-review` | 600 | 200 | 400 | 0 | $0.0049 |",
@@ -65,7 +65,7 @@ describe("tokens and cost in the Status Comment", () => {
     expect(statuses).toHaveLength(1);
     const body = statuses[0]?.body ?? "";
     expect(body).toContain(
-      "<details><summary>📊 Run history: 3,500 tokens · ≥ $0.011</summary>",
+      "<details><summary>Run history: 3,500 tokens · ≥ $0.011</summary>",
     );
     expect(body).toContain(
       "| review | `scenario-review` | 1,500 | 100 | 0 | 0 | $0.0060 |",
@@ -127,9 +127,9 @@ describe("tokens and cost in the Status Comment", () => {
 
     expect(failed).toMatchObject({ state: "failed", attempt: 3 });
     const [status] = await statusNotes(setup);
-    expect(status?.body).toContain("> [!caution]");
+    expect(status?.body).toContain("> [!warning]");
     expect(status?.body).toContain(
-      "> ❌ The Review failed after 3 attempts. The previous Verdict stays.",
+      "> The review failed after 3 attempts. The previous verdict stays.",
     );
     expect(await reviewerStates(setup)).toEqual(before);
   });

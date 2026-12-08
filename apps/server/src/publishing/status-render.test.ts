@@ -89,20 +89,46 @@ const view = (overrides: Partial<StatusView> = {}): StatusView => ({
 const body = (v: StatusView) => renderStatus(v);
 
 describe("renderStatus", () => {
-  it("leads with the reviewed commit and the verdict", () => {
+  it("leads with the verdict line, no heading and no box, and puts the commit in the footer", () => {
     const rendered = body(view());
     expect(rendered.split("\n")[0]).toBe(
-      `#### 🦀 crunch-it review · [\`a71d2c0f\`](${commitUrl(head)})`,
+      "🛑 **Changes requested** · 2 open findings",
     );
+    expect(rendered).not.toContain("> [!");
+    expect(rendered).not.toContain("####");
     expect(rendered).toContain(
-      "> [!warning]\n> 🛑 **Changes requested** · 2 open findings",
+      `<sub>crunch-it · reviewed [\`a71d2c0f\`](${commitUrl(head)}) · prices are estimates</sub>`,
+    );
+  });
+
+  it("approves with blocking-free open Findings and says so", () => {
+    const rendered = body(
+      view({
+        review: {
+          headSha: head,
+          verdict: "approved",
+          fixed: 0,
+          open: [
+            {
+              title: "Naming",
+              severity: "low",
+              path: "a.ts",
+              startLine: 1,
+              endLine: 1,
+            },
+          ],
+        },
+      }),
+    );
+    expect(rendered.split("\n")[0]).toBe(
+      "✅ **Approved** · 1 open finding below the blocking severity",
     );
   });
 
   it("lists open Findings by severity icon with a link to their thread", () => {
     const rendered = body(view());
     expect(rendered).toContain(
-      "<details><summary>📋 Open findings: 2 · ✅ 2 fixed by the last push</summary>",
+      "<details><summary>Open findings: 2 · 2 fixed by the last push</summary>",
     );
     expect(rendered).toContain(
       "| 🔴 | [SQL injection](https://gitlab.example.com/acme/app/-/merge_requests/1#note_5) | `tools/stats.py:20` |",
@@ -110,7 +136,32 @@ describe("renderStatus", () => {
     expect(rendered).toContain(
       "| 🟡 | Duplicate data | `tools/stats.py:16-21` |",
     );
-    expect(rendered).toContain("Threads of fixed findings are resolved.");
+    expect(rendered).toContain("🚀 Threads of fixed findings are resolved.");
+  });
+
+  it("keeps a Finding title with brackets and backslashes inside its link text", () => {
+    const rendered = body(
+      view({
+        review: {
+          headSha: head,
+          verdict: "requested_changes",
+          fixed: 0,
+          open: [
+            {
+              title: "Escape \\] and [x]",
+              severity: "high",
+              path: "a.ts",
+              startLine: 1,
+              endLine: 1,
+              url: "https://gitlab.example.com/n",
+            },
+          ],
+        },
+      }),
+    );
+    expect(rendered).toContain(
+      "| 🟠 | [Escape \\\\\\] and \\[x\\]](https://gitlab.example.com/n) |",
+    );
   });
 
   it("says no concerns once nothing is open", () => {
@@ -119,11 +170,9 @@ describe("renderStatus", () => {
         review: { headSha: head, verdict: "approved", fixed: 4, open: [] },
       }),
     );
+    expect(rendered.split("\n")[0]).toBe("✅ **No concerns found** · approved");
     expect(rendered).toContain(
-      "> [!tip]\n> ✅ **No concerns found** · approved",
-    );
-    expect(rendered).toContain(
-      "🎉 No open findings. 4 fixed, threads resolved.",
+      "🚀 No open findings. 4 fixed by the last push, threads resolved.",
     );
     expect(rendered).not.toContain("Open findings:");
   });
@@ -143,7 +192,7 @@ describe("renderStatus", () => {
   it("shows cache tokens, unpriced calls and lower-bound totals", () => {
     const rendered = body(view());
     expect(rendered).toContain(
-      "<details><summary>📊 Run history: 4,700 tokens · ≥ $0.027</summary>",
+      "<details><summary>Run history: 4,700 tokens · ≥ $0.027</summary>",
     );
     expect(rendered).toContain(
       "| review | `claude-sonnet-5-5` | 900 | 150 | 3,000 | 500 | $0.018 |",
@@ -167,7 +216,7 @@ describe("renderStatus", () => {
       }),
     );
     expect(rendered).toContain(
-      "> [!note]\n> ⏳ Reviewing `276803df` (Run 3, started 13:50 UTC). Below is the result for `a71d2c0f`.",
+      "> [!note]\n> Reviewing `276803df` (Run 3, started 13:50 UTC). Below is the result for `a71d2c0f`.",
     );
     expect(rendered).toContain("🛑 **Changes requested**");
     expect(rendered).toContain(
@@ -175,17 +224,41 @@ describe("renderStatus", () => {
     );
   });
 
-  it("shows a permanent failure as a caution with the error", () => {
+  it("shows a permanent failure as a warning with a retry hint and the error collapsed", () => {
     const rendered = body(
       view({
         current: { ...view().current, state: "failed" },
         failure: { error: "upstream 500", attempt: 3, maxAttempts: 3 },
+        botUsername: "crunch_bot",
       }),
     );
-    expect(rendered).toContain(
-      "> [!caution]\n> ❌ The Review failed after 3 attempts. The previous Verdict stays.",
+    expect(rendered.split("\n\n")[0]).toBe(
+      "> [!warning]\n> The review failed after 3 attempts. The previous verdict stays. Comment `@crunch_bot review` to try again.",
     );
-    expect(rendered).toContain("```\nupstream 500\n```");
+    expect(rendered).toContain(
+      "<details><summary>Error</summary>\n\n```\nupstream 500\n```\n\n</details>",
+    );
+  });
+
+  it("boxes a skip with its notice and leaves out empty sections", () => {
+    const rendered = body(
+      view({
+        current: {
+          ...view().current,
+          number: 1,
+          state: "skipped",
+          totals: undefined,
+        },
+        history: [],
+        review: undefined,
+        cost: undefined,
+        notices: ["The change has 24,310 changed lines (limit 20,000)."],
+      }),
+    );
+    expect(rendered).toBe(
+      "> [!important]\n> Review skipped.\n> \n> The change has 24,310 changed lines (limit 20,000).\n\n" +
+        `<sub>crunch-it · head [\`a71d2c0f\`](${commitUrl(head)})</sub>\n\n<!-- crunch-it:status -->`,
+    );
   });
 
   it("puts the walkthrough in a collapsed section without the model's own heading", () => {
@@ -193,14 +266,14 @@ describe("renderStatus", () => {
       view({ walkthrough: "**Walkthrough**\n\n- Adds a script." }),
     );
     expect(rendered).toContain(
-      "<details><summary>🧭 Walkthrough</summary>\n\n- Adds a script.\n\n</details>",
+      "<details><summary>Walkthrough</summary>\n\n- Adds a script.\n\n</details>",
     );
     expect(rendered.match(/Walkthrough/g)).toHaveLength(1);
   });
 
   it("marks a simulated Review and keeps the marker last", () => {
     const rendered = body(view({ simulated: true }));
-    expect(rendered).toContain("🧪 Simulated Review");
+    expect(rendered).toContain("Simulated review");
     expect(rendered.endsWith("<!-- crunch-it:status -->")).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { noteMarker, type Result, statusMarker } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
-import type { ForgeContext } from "./forge-context.ts";
+import { commitUrl, type ForgeContext, noteUrl } from "./forge-context.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
 import type { ReviewRunPlan } from "./publish-run.ts";
 import { type RunCost, runTotals } from "./run-cost.ts";
@@ -127,12 +127,6 @@ async function runLines(
   };
 }
 
-const noteUrl = (context: ForgeContext, noteId: number) =>
-  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}/-/merge_requests/${context.iid}#note_${noteId}`;
-
-const commitUrl = (context: ForgeContext) => (sha: string) =>
-  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}/-/commit/${sha}`;
-
 /** The newest published Review: its head, Verdict, open Findings and the fixes it found. */
 async function reviewSummary(
   sql: Sql,
@@ -215,7 +209,8 @@ export async function updateStatusComment(
         changeRequestId,
         current.state === "completed" ? current.id : undefined,
       ),
-      commitUrl: commitUrl(context),
+      commitUrl: (sha) => commitUrl(context, sha),
+      botUsername: context.botUsername ?? undefined,
     }),
   });
   if (!written.ok) return written;
