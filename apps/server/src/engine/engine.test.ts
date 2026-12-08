@@ -521,7 +521,7 @@ describe("engine run control", () => {
     if (result.ok) expect(result.value.walkthrough).toBeUndefined();
   });
 
-  it("rejects a suggestion on the old side or over the line limit", async () => {
+  it("rejects a blank title and a suggestion on the old side or over the line limit", async () => {
     const finding = {
       severity: "low",
       title: "Finding",
@@ -544,6 +544,10 @@ describe("engine run control", () => {
               args: { ...finding, side: "new", suggestion: "a\nb\nc\nd" },
             },
             {
+              name: "submit_finding",
+              args: { ...finding, side: "new", title: "   " },
+            },
+            {
               name: "resolve_finding",
               args: { findingId: "f-2", status: "fixed" },
             },
@@ -563,9 +567,10 @@ describe("engine run control", () => {
       ok: true,
       value: { findings: [], resolutions: [] },
     });
-    const [oldSide, tooLong, untouched] = toolResults(model, 1);
+    const [oldSide, tooLong, blankTitle, untouched] = toolResults(model, 1);
     expect(oldSide).toContain("new side only");
     expect(tooLong).toContain("at most 3 lines");
+    expect(blankTitle).toContain("title");
     expect(untouched).toContain("not an open Finding in a changed file");
   });
 

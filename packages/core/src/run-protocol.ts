@@ -98,7 +98,7 @@ export const sides = ["old", "new"] as const;
 export const findingSchema = z.strictObject({
   severity: z.enum(severities),
   /** A short name for the problem, shown as the Finding's heading. */
-  title: z.string().min(1).max(80),
+  title: z.string().trim().min(1).max(80),
   category: z.string().min(1).max(64),
   path: z.string().min(1),
   startLine: lineNumber,

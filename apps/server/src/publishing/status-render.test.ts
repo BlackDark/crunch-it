@@ -139,7 +139,7 @@ describe("renderStatus", () => {
     expect(rendered).toContain("🚀 Threads of fixed findings are resolved.");
   });
 
-  it("keeps a Finding title with brackets and backslashes inside its link text", () => {
+  it("shows a Finding title with brackets, backslashes and Markdown characters as written", () => {
     const rendered = body(
       view({
         review: {
@@ -148,7 +148,7 @@ describe("renderStatus", () => {
           fixed: 0,
           open: [
             {
-              title: "Escape \\] and [x]",
+              title: "Escape \\] and [x] in a*b*c",
               severity: "high",
               path: "a.ts",
               startLine: 1,
@@ -160,7 +160,7 @@ describe("renderStatus", () => {
       }),
     );
     expect(rendered).toContain(
-      "| 🟠 | [Escape \\\\\\] and \\[x\\]](https://gitlab.example.com/n) |",
+      "| 🟠 | [Escape \\\\\\] and \\[x\\] in a\\*b\\*c](https://gitlab.example.com/n) |",
     );
   });
 

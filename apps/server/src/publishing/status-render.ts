@@ -1,5 +1,6 @@
 import {
   codeBlock,
+  findingTitle,
   renderNote,
   type Severity,
   severityIcon,
@@ -120,12 +121,6 @@ const total = (t: Totals) => `${t.unpriced ? "≥ " : "≈ "}${formatUsd(t.cost)
 
 const tokenCount = (t: Tokens) => t.input + t.output + t.cached + t.cacheWrite;
 
-const cell = (text: string) =>
-  text.replace(/\s+/g, " ").replaceAll("|", "\\|").trim();
-
-/** A table cell usable as link text: escapes backslashes with the brackets, so a title cannot undo an escape. */
-const linkText = (text: string) => cell(text.replace(/[\\[\]]/g, "\\$&"));
-
 const code = (text: string) => `\`${text.replaceAll("`", "")}\``;
 
 function details(summary: string, body: string[]) {
@@ -179,7 +174,7 @@ function findingsSection(review: ReviewSummary) {
       : "No open findings.";
   const summary = `Open findings: ${review.open.length}${review.fixed > 0 ? ` · ${fixed}` : ""}`;
   const rows = review.open.map((finding) => {
-    const title = linkText(finding.title);
+    const title = findingTitle(finding.title);
     const link = finding.url ? `[${title}](${finding.url})` : title;
     return `| ${severityIcon(finding.severity)} | ${link} | ${location(finding)} |`;
   });
