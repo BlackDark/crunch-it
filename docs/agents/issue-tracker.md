@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs live as GitHub issues in `BlackDark/review-ai-proto`. Use `gh` for all operations.
+Issues and specs live as GitHub issues in `BlackDark/crunch-it`. Use `gh` for all operations.
 
 ## Conventions
 
@@ -9,7 +9,7 @@ Issues and specs live as GitHub issues in `BlackDark/review-ai-proto`. Use `gh` 
 - **List**: `gh issue list --state open --json number,title,body,labels,comments`, add `--label` filters as needed.
 - **Sub-issue**: `gh issue edit <parent> --add-sub-issue <child>` (`gh` 2.94+). Without sub-issues, put `Part of #<parent>` atop the child body.
 - **Blocking**: `gh issue create --blocked-by <n>,<n>` or `gh issue edit <child> --add-blocked-by <n>` (`gh` 2.94+). Fallback: `Blocked by: #<n>` line atop child body. Unblocked when all blockers closed.
-- **Count open blockers**: `gh api repos/BlackDark/review-ai-proto/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 = startable).
+- **Count open blockers**: `gh api repos/BlackDark/crunch-it/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 = startable).
 - **Comment**: `gh issue comment <n> --body "..."`.
 - **Labels**: `gh issue edit <n> --add-label "..."` / `--remove-label "..."`.
 - **Close**: comment with reason, then `gh issue close <n>`.
