@@ -55,6 +55,10 @@ import {
   updateStatusComment,
 } from "./status-comment.ts";
 import { syncThreads } from "./thread-state.ts";
+import {
+  clearTriggersAfter,
+  markTriggersWorking,
+} from "./trigger-reactions.ts";
 
 export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
   Omit<PrepareDeps, "diffRefsRetryMs" | "budgets"> & {
@@ -177,7 +181,7 @@ type ActiveRun = {
 async function triggeredDiscussions(sql: Sql, runId: number) {
   const rows = await sql<{ discussionId: string }[]>`
     select discussion_id as "discussionId" from run_trigger
-    where run_id = ${runId}
+    where run_id = ${runId} and kind <> 'command'
     group by discussion_id order by min(id)`;
   return rows.map((row) => row.discussionId);
 }
@@ -529,23 +533,29 @@ export function reviewExecution(
           return { state: "failed", error: `thread state: ${synced.error}` };
       }
       const view: RunState = { notices: [] };
-      const executed =
-        run.state === "publishing"
-          ? await resume(deps, context.value, run, lease, view)
-          : await review(deps, engine.value, active, context.value, run, {
-              lease,
-              control,
-              view,
-            });
-      if (!executed.writeStatus) return executed.outcome;
+      await markTriggersWorking(deps.sql, context.value, run.id);
+      let executed: Executed;
+      try {
+        executed =
+          run.state === "publishing"
+            ? await resume(deps, context.value, run, lease, view)
+            : await review(deps, engine.value, active, context.value, run, {
+                lease,
+                control,
+                view,
+              });
+      } finally {
+        await clearTriggersAfter(deps.sql, deps.forge, run, lease.signal);
+      }
+      const { failure, state } = failureView(run, executed.outcome);
       const closing = await forgeContext(
         deps.sql,
         deps.forge,
         run.changeRequestId,
         lease.signal,
       );
+      if (!executed.writeStatus) return executed.outcome;
       if (closing.ok && !lease.signal.aborted) {
-        const { failure, state } = failureView(run, executed.outcome);
         const ended = await updateStatus(
           deps,
           { ...closing.value, statusCommentId: context.value.statusCommentId },

@@ -99,6 +99,13 @@
       "when": 1796726315622,
       "tag": "0013_finding_title",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796736783021,
+      "tag": "0014_command_trigger",
+      "breakpoints": true
     }
   ]
 }

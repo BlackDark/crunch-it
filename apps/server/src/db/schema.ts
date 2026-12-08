@@ -209,7 +209,11 @@ export const run = pgTable(
   ],
 );
 
-export const triggerKind = pgEnum("trigger_kind", ["question", "thread_reply"]);
+export const triggerKind = pgEnum("trigger_kind", [
+  "question",
+  "thread_reply",
+  "command",
+]);
 
 export const runTrigger = pgTable(
   "run_trigger",

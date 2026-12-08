@@ -290,7 +290,7 @@ async function runCommand(
   if (!facts.ok) return facts.error;
   return commit(deps, claim, "command", async (tx) => {
     await hydrate(tx, claim.changeRequestId, facts.value);
-    await deps.scheduler.scheduleRun(tx, {
+    const runId = await deps.scheduler.scheduleRun(tx, {
       changeRequestId: claim.changeRequestId,
       kind: command,
       window: "command",
@@ -298,7 +298,21 @@ async function runCommand(
       overrides,
       authorisedHeadSha: facts.value.authorisedHeadSha,
     });
+    await recordTrigger(tx, runId, claim.eventId, note, "command");
   });
+}
+
+/** The note that asked for a Run; the worker reacts to it while the Run works. */
+async function recordTrigger(
+  tx: postgres.TransactionSql,
+  runId: number,
+  eventId: number,
+  note: Note,
+  kind: "question" | "thread_reply" | "command",
+) {
+  await tx`
+    insert into run_trigger (run_id, event_id, discussion_id, note_id, kind)
+    values (${runId}, ${eventId}, ${note.discussion_id}, ${note.id}, ${kind})`;
 }
 
 async function scheduleReply(
@@ -320,9 +334,7 @@ async function scheduleReply(
       explicit: true,
       authorisedHeadSha: facts.value.authorisedHeadSha,
     });
-    await tx`
-      insert into run_trigger (run_id, event_id, discussion_id, note_id, kind)
-      values (${runId}, ${claim.eventId}, ${note.discussion_id}, ${note.id}, ${kind})`;
+    await recordTrigger(tx, runId, claim.eventId, note, kind);
   });
 }
 
