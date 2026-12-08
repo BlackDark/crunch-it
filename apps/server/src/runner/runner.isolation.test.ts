@@ -162,6 +162,7 @@ const reviewScenario: Scenario = {
           name: "submit_finding",
           args: {
             severity: "high",
+            title: "Finding",
             category: "correctness",
             path: "src/app.ts",
             startLine: 2,

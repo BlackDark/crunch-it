@@ -98,10 +98,10 @@ export async function stageReview(
     const { fingerprint, hunkHash, ...planned } = finding;
     const [row] = await tx<{ id: string }[]>`
       insert into finding (change_request_id, first_run_id, replaces_finding_id,
-        severity, category, message, suggestion, path, start_line, end_line,
+        severity, title, category, message, suggestion, path, start_line, end_line,
         side, fingerprint, hunk_hash, last_seen_head_sha)
       values (${run.changeRequestId}, ${run.id}, ${replaces},
-        ${planned.severity}, ${planned.category}, ${planned.message},
+        ${planned.severity}, ${planned.title}, ${planned.category}, ${planned.message},
         ${planned.suggestion ?? null}, ${planned.path}, ${planned.startLine},
         ${planned.endLine}, ${planned.side}, ${fingerprint}, ${hunkHash},
         ${headSha})
