@@ -94,7 +94,7 @@ mise install && pnpm install
 mise run check
 ```
 
-`mise run test:gitlab` runs the adapter and end-to-end tests against a GitLab CE container and needs about 3 GB of memory. CI runs it only before a release, so run it before committing GitLab-facing changes. More in [docs/testing.md](docs/testing.md).
+`mise run test:gitlab` runs the adapter and end-to-end tests against a GitLab CE container and needs about 3 GB of memory. CI runs it only on the release PR, so run it before committing GitLab-facing changes. More in [docs/testing.md](docs/testing.md).
 
 Issues and PRs are welcome; run `mise run check` first.
 

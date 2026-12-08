@@ -118,13 +118,16 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-  # Slow (5 minutes), so it runs only before a release (release.yml passes `ref`) and on manual runs; developers run
+  # Slow (about 20 minutes), so it runs only on the release-please PR and on manual runs; developers run
   # `mise run test:gitlab` locally before committing GitLab-facing changes. `check` treats the skip as success.
+  # On the release PR it gates the merge, before release-please tags; the release run after the merge skips it.
   # GitLab CE uses about 3 GB of memory. The standard runner for public repositories (4 vCPU, 16 GB)
   # fits; a private repository would need a larger runner than its default 2 vCPU one.
   test-gitlab:
     needs: changes
-    if: needs.changes.outputs.app == 'true' && (github.event_name == 'workflow_dispatch' || inputs.ref != '')
+    if: >-
+      needs.changes.outputs.app == 'true' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

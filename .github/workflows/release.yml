@@ -2,7 +2,7 @@
 # Called by release-please.yml with the tag it created; a tag pushed with GITHUB_TOKEN starts no workflows,
 # so there is no tag trigger. The GitHub release already exists: do not `gh release create`.
 # - The caller ref is main, so every job that reads the tree checks out `inputs.tag`.
-# - ci.yml gets `ref` = the tag, which also runs the GitLab tests (docs/testing.md).
+# - ci.yml gets `ref` = the tag. The GitLab tests already passed on the release PR, so they do not run here (docs/testing.md).
 # - Tag vX.Y.Z gives image tags x.y.z, x.y and latest. The tag must match package.json.
 # - amd64 and arm64 build on native runners (no QEMU); a merge job joins them into one manifest.
 # - Build cache lives in the registry (buildcache-<arch> tags): an Actions cache from tag v1.2.3 is unreadable on v1.2.4.
