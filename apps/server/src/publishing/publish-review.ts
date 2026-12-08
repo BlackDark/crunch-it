@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   codeBlock,
   type Finding,
-  findingBadges,
+  findingHeadline,
   findingMarker,
   noteMarker,
   renderNote,
@@ -57,18 +57,31 @@ export type PublishHooks = {
 
 const diffRefsAttempts = 5;
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** Set once a later push fixed the Finding: the note gets the rocket and the commit. */
+export type FixedIn = { sha: string; url: string };
 
-function findingBody(planned: PlannedFinding, anchored: boolean) {
+export function findingBody(
+  planned: PlannedFinding,
+  anchored: boolean,
+  fixedIn?: FixedIn,
+) {
   const { finding } = planned;
-  const heading = `#### ${oneLine(finding.title)}`;
-  const badges = findingBadges(finding.severity, finding.category);
+  const heading = findingHeadline(
+    // Plans staged before Findings had titles may still be resumed.
+    { ...finding, title: finding.title ?? finding.category },
+    fixedIn !== undefined,
+  );
   const marker = findingMarker(planned.id);
+  const fixedLine = fixedIn
+    ? [
+        `<sub>🚀 Fixed in [\`${fixedIn.sha.slice(0, 8)}\`](${fixedIn.url})</sub>`,
+      ]
+    : [];
   if (anchored) {
     return renderNote({
-      segments: [heading, badges, finding.message],
+      segments: [heading, finding.message, ...fixedLine],
       suggestion:
-        finding.suggestion === undefined
+        finding.suggestion === undefined || fixedIn
           ? undefined
           : {
               replacement: finding.suggestion,
@@ -81,10 +94,11 @@ function findingBody(planned: PlannedFinding, anchored: boolean) {
     finding.startLine === finding.endLine
       ? `line ${finding.startLine}`
       : `lines ${finding.startLine}-${finding.endLine}`;
-  const where = `${badges} · 📄 \`${finding.path.replaceAll("`", "")}\` ${lines} (${finding.side} side)`;
+  const where = `\`${finding.path.replaceAll("`", "")}\` ${lines} (${finding.side} side)`;
   const segments = [heading, where, finding.message];
-  if (finding.suggestion !== undefined)
-    segments.push("💡 Suggested replacement:", codeBlock(finding.suggestion));
+  if (finding.suggestion !== undefined && !fixedIn)
+    segments.push("Suggested replacement:", codeBlock(finding.suggestion));
+  segments.push(...fixedLine);
   return renderNote({ segments, marker });
 }
 
@@ -290,7 +304,12 @@ export async function publishReview(
   };
 }
 
-export type Resolution = { findingId: string; discussionId: string };
+export type Resolution = {
+  findingId: string;
+  discussionId: string;
+  /** Plans staged before fixed notes were edited lack it; their notes stay as they are. */
+  finding?: Finding;
+};
 
 export const isResolved = (discussion: GitlabDiscussion) =>
   discussion.notes.some((n) => n.resolvable) &&
@@ -300,12 +319,40 @@ export const isResolved = (discussion: GitlabDiscussion) =>
  * Step 7: resolves the discussions of fixed Findings and reports each one the
  * Forge confirms, also one an earlier attempt already resolved.
  */
+/** Marks the Finding note fixed: rocket in front, the fixing commit at the bottom, no suggestion. */
+async function markFixed(
+  target: MergeRequestTarget,
+  discussion: GitlabDiscussion,
+  resolution: Resolution,
+  fixedIn: FixedIn,
+) {
+  const root = discussion.notes[0];
+  if (!resolution.finding || !root || root.author.id !== target.botUserId)
+    return { ok: true as const, value: undefined };
+  const body = findingBody(
+    { id: resolution.findingId, finding: resolution.finding },
+    root.position != null,
+    fixedIn,
+  );
+  if (root.body === body) return { ok: true as const, value: undefined };
+  const edited = await target.forge.editNote(
+    target.projectId,
+    target.iid,
+    root.id,
+    body,
+  );
+  return !edited.ok && edited.status === 404
+    ? { ok: true as const, value: undefined }
+    : edited;
+}
+
 export async function resolveFixed(
   target: MergeRequestTarget,
   resolutions: Resolution[],
   hooks: {
     verify(): Promise<boolean>;
     fixed(findingId: string): Promise<void>;
+    fixedIn: FixedIn;
   },
 ): Promise<GitlabResult<void>> {
   if (resolutions.length === 0) return { ok: true, value: undefined };
@@ -313,9 +360,18 @@ export async function resolveFixed(
   const discussions = await forge.discussions(projectId, iid);
   if (!discussions.ok) return discussions;
   const byId = new Map(discussions.value.map((d) => [d.id, d]));
-  for (const { findingId, discussionId } of resolutions) {
+  for (const resolution of resolutions) {
+    const { findingId, discussionId } = resolution;
     const discussion = byId.get(discussionId);
     if (!discussion) continue;
+    if (!(await hooks.verify())) return lost;
+    const marked = await markFixed(
+      target,
+      discussion,
+      resolution,
+      hooks.fixedIn,
+    );
+    if (!marked.ok) return marked;
     if (!isResolved(discussion)) {
       if (!(await hooks.verify())) return lost;
       const resolved = await forge.resolveDiscussion(

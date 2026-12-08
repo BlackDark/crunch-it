@@ -1,4 +1,5 @@
 import {
+  type Finding,
   type Resolution as Resolved,
   type Severity,
   type Verdict,
@@ -10,7 +11,7 @@ import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
 import type { ClaimedRun, Lease, RunOutcome } from "../scheduling/worker.ts";
 import type { FingerprintedFinding } from "./fingerprint.ts";
-import type { ForgeContext } from "./forge-context.ts";
+import { commitUrl, type ForgeContext } from "./forge-context.ts";
 import { publishReplies, type Reply } from "./publish-replies.ts";
 import {
   approveHead,
@@ -111,13 +112,28 @@ export async function stageReview(
   const fixedIds = input.resolutions
     .filter((r) => r.status === "fixed" && /^\d+$/.test(r.findingId))
     .map((r) => r.findingId);
-  const resolve = await tx<Resolution[]>`
-    select id::text as "findingId", discussion_id as "discussionId"
+  const fixedRows = await tx<
+    (Omit<Resolution, "finding"> &
+      Omit<Finding, "suggestion"> & {
+        suggestion: string | null;
+      })[]
+  >`
+    select id::text as "findingId", discussion_id as "discussionId",
+           severity, coalesce(title, category) as title, category, message,
+           suggestion, path, start_line as "startLine", end_line as "endLine",
+           side
     from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and discussion_id is not null and id = any(${fixedIds}::bigint[])
       and path = any(${input.touchedPaths}::text[])
     order by id`;
+  const resolve: Resolution[] = fixedRows.map(
+    ({ findingId, discussionId, suggestion, ...finding }) => ({
+      findingId,
+      discussionId,
+      finding: { ...finding, ...(suggestion === null ? {} : { suggestion }) },
+    }),
+  );
   const stillOpen = await tx<{ severity: Severity }[]>`
     select severity from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
@@ -250,6 +266,7 @@ async function publishReviewPlan(
   }
   await recordThreads(sql, ids, published.value.threads);
   const resolved = await resolveFixed(context, plan.resolve, {
+    fixedIn: { sha: plan.headSha, url: commitUrl(context, plan.headSha) },
     verify: () => lease.verify(),
     fixed: async (findingId) => {
       await sql`

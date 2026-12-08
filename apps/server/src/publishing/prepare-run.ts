@@ -71,19 +71,27 @@ function snapshotThreads(
   });
 }
 
-async function openFindings(sql: Sql, changeRequestId: number) {
+/** Findings stored before titles were trimmed may lack a usable title and category. */
+export async function openFindings(sql: Sql, changeRequestId: number) {
   const rows = await sql<
-    (Omit<RunSnapshot["openFindings"][number], "side" | "severity"> & {
+    (Omit<
+      RunSnapshot["openFindings"][number],
+      "side" | "severity" | "title"
+    > & {
+      title: string | null;
       side: "old" | "new";
       severity: RunSnapshot["openFindings"][number]["severity"];
     })[]
   >`
-    select id::text, severity, coalesce(title, category) as title, category,
-           path, start_line as "startLine",
+    select id::text, severity, title, category, path, start_line as "startLine",
            end_line as "endLine", side, message
     from finding where change_request_id = ${changeRequestId} and state = 'open'
     order by id`;
-  return [...rows];
+  return rows.map(({ title, category, ...finding }) => ({
+    ...finding,
+    title: (title ?? "").trim() || category.trim() || "finding",
+    category: category.trim() || "other",
+  }));
 }
 
 export type PrepareDeps = {
