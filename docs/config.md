@@ -105,7 +105,7 @@ The worker stores every model call as it streams in (`model_call`: role, model, 
 Policy maps the Findings that stay open after a Review to its Verdict:
 
 - `requested_changes` when an open Finding is at or above `review.requestChangesAt` (default `high`, so critical and high) and the adapter reports the instance as able to request changes: GitLab 19.1 or later, where `bulk_publish` takes `reviewer_state`. Elsewhere the Verdict is `reviewed`.
-- `approved` when no Finding is open, `approval.enabled` is set by some layer and the host sets `approvalAllowed`, the Change Request is not from a fork and its author has at least Developer role (read from the live merge request and `members/all` when the Run starts).
+- `approved` when no open Finding is at or above `review.requestChangesAt`, `approval.enabled` is set by some layer and the host sets `approvalAllowed`, the Change Request is not from a fork and its author has at least Developer role (read from the live merge request and `members/all` when the Run starts).
 - `reviewed` otherwise.
 
 `approval.enabled` defaults to `false`, and command overrides cannot set it. An approval passes the head sha the Review covered. GitLab answers 409 when a push moved the head; the Review then skips the approval with a notice and completes. Every approving Run approves again unless the Bot User's approval still stands, because GitLab can reset approvals on a push. When the Verdict falls from approved, the Run unapproves before `bulk_publish`, so the new reviewer state is the last one set. A comment-only Run (ADR 0003) sends no reviewer state and never approves or unapproves. A failed Run leaves the reviewer state and the approval as they are.

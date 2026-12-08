@@ -107,7 +107,7 @@ describe("requesting changes", () => {
 });
 
 describe("approval", () => {
-  it("approves without open Findings, approves again after a push, and unapproves once a Finding is open", async () => {
+  it("approves without blocking Findings, approves again after a push, and unapproves once a blocking Finding is open", async () => {
     const setup = await setUp();
     await review(setup, [], approving);
     expect(await approvedBy(setup)).toEqual([
@@ -127,9 +127,14 @@ describe("approval", () => {
 
     await pushed(setup, "third");
     await review(setup, [submit(finding({ severity: "nit" }))], approving);
+    expect(await approvedBy(setup)).toHaveLength(1);
+    expect(await botState(setup)).toBe("approved");
+
+    await pushed(setup, "fourth");
+    await review(setup, [submit(finding({ severity: "high" }))], approving);
     expect(await approvedBy(setup)).toEqual([]);
-    expect(await botState(setup)).toBe("reviewed");
-    expect(await storedReviewerState(setup)).toBe("reviewed");
+    expect(await botState(setup)).toBe("requested_changes");
+    expect(await storedReviewerState(setup)).toBe("requested_changes");
   });
 
   it("does not approve unless the host and the project both enable it", async () => {

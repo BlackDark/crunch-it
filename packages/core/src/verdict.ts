@@ -19,6 +19,6 @@ export function verdict(policy: VerdictPolicy): Verdict {
     (severity) => rank(severity) <= rank(policy.requestChangesAt),
   );
   if (blocking && policy.canRequestChanges) return "requested_changes";
-  if (policy.open.length === 0 && policy.mayApprove) return "approved";
+  if (!blocking && policy.mayApprove) return "approved";
   return "reviewed";
 }
