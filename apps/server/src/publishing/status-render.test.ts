@@ -263,6 +263,20 @@ describe("renderStatus", () => {
     );
   });
 
+  it("shows a failure without its error, such as a Run out of publish attempts, as a warning", () => {
+    const rendered = body(
+      view({
+        current: { ...view().current, state: "failed" },
+        review: undefined,
+        history: [],
+      }),
+    );
+    expect(rendered.split("\n\n")[0]).toBe(
+      "> [!warning]\n> The review failed. The previous verdict stays.",
+    );
+    expect(rendered).not.toContain("No review published yet.");
+  });
+
   it("boxes a skip with its notice and leaves out empty sections", () => {
     const rendered = body(
       view({

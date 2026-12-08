@@ -83,6 +83,7 @@ const ended: Record<string, [Alert, string]> = {
   cancelled: ["NOTE", "Cancelled."],
   skipped: ["IMPORTANT", "Review skipped."],
   budget_exceeded: ["WARNING", "Stopped: the Run went over its budget."],
+  failed: ["WARNING", "The review failed. The previous verdict stays."],
   merged: ["NOTE", "Merge request merged."],
   closed: ["NOTE", "Merge request closed."],
 };
@@ -281,7 +282,7 @@ export function renderStatus(view: StatusView) {
     ? ` Comment \`@${view.botUsername} review\` to try again.`
     : "";
   if (view.failure) segments.push(...failureAlert(view.failure, retryHint));
-  const end = ended[view.current.state];
+  const end = view.failure ? undefined : ended[view.current.state];
   const notices = [...(end ? [end[1]] : []), ...view.notices];
   if (notices.length > 0)
     segments.push(alert(end?.[0] ?? "IMPORTANT", notices.join("\n\n")));
