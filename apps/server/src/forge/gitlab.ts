@@ -74,6 +74,8 @@ export type GitlabDiscussion = {
 
 export type GitlabDraftNote = { id: number; author_id: number };
 
+export type GitlabAward = { id: number; name: string; user: { id: number } };
+
 export type ReviewerState = "requested_changes" | "reviewed";
 
 export type GitlabClientOptions = {
@@ -332,6 +334,24 @@ export function gitlabClient(
       single<GitlabNote>("PUT", `${mr(projectId, iid)}/notes/${noteId}`, {
         body,
       }),
+    noteAwards: (projectId: number, iid: number, noteId: number) =>
+      all<GitlabAward>(`${mr(projectId, iid)}/notes/${noteId}/award_emoji`),
+    awardNote: (projectId: number, iid: number, noteId: number, name: string) =>
+      single<GitlabAward>(
+        "POST",
+        `${mr(projectId, iid)}/notes/${noteId}/award_emoji`,
+        { name },
+      ),
+    removeNoteAward: (
+      projectId: number,
+      iid: number,
+      noteId: number,
+      awardId: number,
+    ) =>
+      single<undefined>(
+        "DELETE",
+        `${mr(projectId, iid)}/notes/${noteId}/award_emoji/${awardId}`,
+      ),
     draftNotes: (projectId: number, iid: number) =>
       all<GitlabDraftNote>(`${mr(projectId, iid)}/draft_notes`),
     createDraftNote: (

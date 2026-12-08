@@ -8,6 +8,7 @@ import {
 import { reconcilePending } from "./reconcile.ts";
 import { runCost } from "./run-cost.ts";
 import { latestWalkthrough, updateStatusComment } from "./status-comment.ts";
+import { clearTriggersWorking } from "./trigger-reactions.ts";
 
 export type NoticeDeps = { sql: Sql; forge: ForgeAccess; simulated: boolean };
 
@@ -65,6 +66,7 @@ export function runNotices(deps: NoticeDeps) {
       notice.changeRequestId,
     );
     if (!reconciled.ok) console.error(`pending Findings: ${reconciled.error}`);
+    await clearTriggersWorking(deps.sql, context.value, notice.runId);
     const skipped = notice.state === "skipped";
     const edited = await editStatus(
       deps,
