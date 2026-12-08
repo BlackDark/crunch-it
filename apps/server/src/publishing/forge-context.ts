@@ -108,3 +108,12 @@ export function gitlabLiveState(
     };
   };
 }
+
+const webBase = (context: ForgeContext) =>
+  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}`;
+
+export const noteUrl = (context: ForgeContext, noteId: number) =>
+  `${webBase(context)}/-/merge_requests/${context.iid}#note_${noteId}`;
+
+export const commitUrl = (context: ForgeContext, sha: string) =>
+  `${webBase(context)}/-/commit/${sha}`;

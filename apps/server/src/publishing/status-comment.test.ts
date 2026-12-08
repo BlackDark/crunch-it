@@ -143,7 +143,7 @@ describe("updateStatusComment", () => {
     expect(written.ok).toBe(true);
     const body = s.gitlab.notes[0]?.body ?? "";
     expect(body).toContain("🛑 **Changes requested** · 2 open findings");
-    expect(body).toContain("📋 Open findings: 2 · ✅ 1 fixed by the last push");
+    expect(body).toContain("Open findings: 2 · 1 fixed by the last push");
     const critical = body.indexOf(
       "| 🔴 | [SQL injection](https://gitlab.example.com/acme/app/-/merge_requests/7#note_40) | `src/app.ts:3-4` |",
     );
@@ -183,7 +183,7 @@ describe("updateStatusComment", () => {
     });
 
     const body = s.gitlab.notes[0]?.body ?? "";
-    expect(body).toContain("⏳ Reviewing `a71d2c0f` (Run 1, started");
-    expect(body).toMatch(/\| 1 \| [^|]+\| review `a71d2c0f` \| ⏳ running \|/);
+    expect(body).toContain("Reviewing `a71d2c0f` (Run 1, started");
+    expect(body).not.toContain("Run history");
   });
 });

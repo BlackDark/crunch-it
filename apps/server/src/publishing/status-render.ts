@@ -56,6 +56,8 @@ export type StatusView = {
   failure?: RunFailure;
   /** Builds a link to a commit on the Forge. */
   commitUrl: (sha: string) => string;
+  /** For the retry hint after a permanent failure. */
+  botUsername?: string;
 };
 
 const errorLimit = 500;
@@ -67,19 +69,19 @@ const alert = (kind: Alert, text: string) =>
   `> [!${kind.toLowerCase()}]\n> ${text.split("\n").join("\n> ")}`;
 
 const busy: Record<string, string> = {
-  running: "⏳ Reviewing",
-  publishing: "📤 Publishing the Review of",
-  retry_wait: "🔁 Retrying the Review of",
-  publish_retry: "🔁 Publishing again the Review of",
+  running: "Reviewing",
+  publishing: "Publishing the review of",
+  retry_wait: "Retrying the review of",
+  publish_retry: "Publishing again the review of",
 };
 
 const ended: Record<string, [Alert, string]> = {
-  superseded: ["NOTE", "⏭️ Superseded by a newer push."],
-  cancelled: ["NOTE", "⏹️ Cancelled."],
-  skipped: ["IMPORTANT", "⏸️ Skipped."],
-  budget_exceeded: ["CAUTION", "💸 Stopped: budget exceeded."],
-  merged: ["NOTE", "🎉 Merge request merged."],
-  closed: ["NOTE", "🚪 Merge request closed."],
+  superseded: ["NOTE", "Superseded by a newer push."],
+  cancelled: ["NOTE", "Cancelled."],
+  skipped: ["IMPORTANT", "Review skipped."],
+  budget_exceeded: ["WARNING", "Stopped: the Run went over its budget."],
+  merged: ["NOTE", "Merge request merged."],
+  closed: ["NOTE", "Merge request closed."],
 };
 
 const runStates: Record<string, string> = {
@@ -121,33 +123,44 @@ const tokenCount = (t: Tokens) => t.input + t.output + t.cached + t.cacheWrite;
 const cell = (text: string) =>
   text.replace(/\s+/g, " ").replaceAll("|", "\\|").trim();
 
+/** A table cell usable as link text: escapes backslashes with the brackets, so a title cannot undo an escape. */
+const linkText = (text: string) => cell(text.replace(/[\\[\]]/g, "\\$&"));
+
 const code = (text: string) => `\`${text.replaceAll("`", "")}\``;
 
 function details(summary: string, body: string[]) {
   return `<details><summary>${summary}</summary>\n\n${body.join("\n")}\n\n</details>`;
 }
 
-function headline(view: StatusView) {
-  const sha = view.review?.headSha ?? view.current.headSha;
-  const commit = sha
-    ? ` · [${code(shortSha(sha))}](${view.commitUrl(sha)})`
-    : "";
-  return `#### 🦀 crunch-it review${commit}`;
-}
+const findingCount = (n: number) =>
+  n === 1 ? "1 open finding" : `${n} open findings`;
 
-function verdictAlert(review: ReviewSummary) {
+function verdictLine(review: ReviewSummary) {
   const open = review.open.length;
-  const findings = open === 1 ? "1 open finding" : `${open} open findings`;
   switch (review.verdict) {
     case "requested_changes":
-      return alert("WARNING", `🛑 **Changes requested** · ${findings}`);
+      return `🛑 **Changes requested** · ${findingCount(open)}`;
     case "approved":
-      return alert("TIP", "✅ **No concerns found** · approved");
+      return open === 0
+        ? "✅ **No concerns found** · approved"
+        : `✅ **Approved** · ${findingCount(open)} below the blocking severity`;
     default:
       return open === 0
-        ? alert("TIP", "✅ **No concerns found**")
-        : alert("NOTE", `👀 **Needs review** · ${findings}`);
+        ? "✅ **No concerns found**"
+        : `👀 **Reviewed** · ${findingCount(open)}`;
   }
+}
+
+function footer(view: StatusView) {
+  const reviewed = view.review?.headSha;
+  const sha = reviewed ?? view.current.headSha;
+  const commit = sha
+    ? ` · ${reviewed ? "reviewed" : "head"} [${code(shortSha(sha))}](${view.commitUrl(sha)})`
+    : "";
+  const prices = view.cost?.changeRequest.calls
+    ? " · prices are estimates"
+    : "";
+  return `<sub>crunch-it${commit}${prices}</sub>`;
 }
 
 function location(finding: OpenFinding) {
@@ -159,20 +172,20 @@ function location(finding: OpenFinding) {
 }
 
 function findingsSection(review: ReviewSummary) {
-  const fixed = review.fixed === 1 ? "1 fixed" : `${review.fixed} fixed`;
+  const fixed = `${review.fixed} fixed by the last push`;
   if (review.open.length === 0)
     return review.fixed > 0
-      ? `🎉 No open findings. ${fixed}, threads resolved.`
-      : "🎉 No open findings.";
-  const summary = `📋 Open findings: ${review.open.length}${review.fixed > 0 ? ` · ✅ ${fixed} by the last push` : ""}`;
+      ? `🚀 No open findings. ${fixed}, threads resolved.`
+      : "No open findings.";
+  const summary = `Open findings: ${review.open.length}${review.fixed > 0 ? ` · ${fixed}` : ""}`;
   const rows = review.open.map((finding) => {
-    const title = cell(finding.title).replace(/[[\]]/g, "\\$&");
+    const title = linkText(finding.title);
     const link = finding.url ? `[${title}](${finding.url})` : title;
     return `| ${severityIcon(finding.severity)} | ${link} | ${location(finding)} |`;
   });
   const body = ["| | Finding | Where |", "|---|---|---|", ...rows];
   if (review.fixed > 0)
-    body.push("", "Threads of fixed findings are resolved.");
+    body.push("", "🚀 Threads of fixed findings are resolved.");
   return details(summary, body);
 }
 
@@ -190,23 +203,15 @@ function busyAlert(view: StatusView) {
   return alert("NOTE", `${label}${target}${since}.${result}`);
 }
 
-function failureAlert(failure: RunFailure) {
-  const error = codeBlock(failure.error.slice(0, errorLimit));
-  if (failure.attempt < failure.maxAttempts)
-    return [
-      alert(
-        "WARNING",
-        `⚠️ Attempt ${failure.attempt} of ${failure.maxAttempts} failed; the Run tries again.`,
-      ),
-      error,
-    ];
-  return [
-    alert(
-      "CAUTION",
-      `❌ The Review failed after ${failure.attempt} attempts. The previous Verdict stays.`,
-    ),
-    error,
-  ];
+function failureAlert(failure: RunFailure, retryHint: string) {
+  const error = details("Error", [
+    codeBlock(failure.error.slice(0, errorLimit)),
+  ]);
+  const text =
+    failure.attempt < failure.maxAttempts
+      ? `Attempt ${failure.attempt} of ${failure.maxAttempts} failed. The Run tries again.`
+      : `The review failed after ${failure.attempt} attempts. The previous verdict stays.${retryHint}`;
+  return [alert("WARNING", text), error];
 }
 
 function utcTime(date: Date) {
@@ -228,8 +233,8 @@ function historySection(view: StatusView) {
   const runs = [view.current, ...view.history];
   const changeRequest = view.cost?.changeRequest;
   const summary = changeRequest?.calls
-    ? `📊 Run history: ${count(tokenCount(changeRequest))} tokens · ${total(changeRequest)}`
-    : "📊 Run history";
+    ? `Run history: ${count(tokenCount(changeRequest))} tokens · ${total(changeRequest)}`
+    : "Run history";
   const body = [
     "| Run | When (UTC) | Command | State | Tokens | Cost |",
     "|---|---|---|---|---|---|",
@@ -251,7 +256,6 @@ function historySection(view: StatusView) {
           `| ${call.role} | ${code(call.model)} | ${count(call.input)} | ${count(call.output)} | ${count(call.cached)} | ${count(call.cacheWrite)} | ${call.cost === null ? "n/a" : formatUsd(call.cost)} |`,
       ),
     );
-  body.push("", "Prices from the host price table. Estimate, not an invoice.");
   return details(summary, body);
 }
 
@@ -263,32 +267,35 @@ function withoutHeading(text: string) {
   return text.replace(walkthroughHeading, "").trim();
 }
 
-/** The Status Comment: verdict, open Findings, walkthrough and Run history. */
+/** The Status Comment: alerts, verdict, open Findings, walkthrough, Run history and a footer. */
 export function renderStatus(view: StatusView) {
-  const segments = [headline(view)];
+  const segments: string[] = [];
   if (view.simulated)
     segments.push(
       alert(
         "IMPORTANT",
-        "🧪 Simulated Review: a scenario model wrote it, not a real one.",
+        "Simulated review: a scenario model wrote it, not a real one.",
       ),
     );
   const busyNote = busyAlert(view);
   if (busyNote) segments.push(busyNote);
-  if (view.failure) segments.push(...failureAlert(view.failure));
+  const retryHint = view.botUsername
+    ? ` Comment \`@${view.botUsername} review\` to try again.`
+    : "";
+  if (view.failure) segments.push(...failureAlert(view.failure, retryHint));
   const end = ended[view.current.state];
-  if (end) segments.push(alert(...end));
-  if (view.notices.length > 0)
-    segments.push(
-      alert("IMPORTANT", view.notices.map((n) => `ℹ️ ${n}`).join("\n\n")),
-    );
+  const notices = [...(end ? [end[1]] : []), ...view.notices];
+  if (notices.length > 0)
+    segments.push(alert(end?.[0] ?? "IMPORTANT", notices.join("\n\n")));
   if (view.review) {
-    segments.push(verdictAlert(view.review), findingsSection(view.review));
-  } else if (!busyNote && !view.failure && !end) {
-    segments.push("No Review published yet.");
+    segments.push(verdictLine(view.review), findingsSection(view.review));
+  } else if (!busyNote && !view.failure && notices.length === 0) {
+    segments.push("No review published yet.");
   }
   const walkthrough = view.walkthrough && withoutHeading(view.walkthrough);
-  if (walkthrough) segments.push(details("🧭 Walkthrough", [walkthrough]));
-  segments.push(historySection(view));
+  if (walkthrough) segments.push(details("Walkthrough", [walkthrough]));
+  if (view.review || view.history.length > 0 || view.cost?.calls.length)
+    segments.push(historySection(view));
+  segments.push(footer(view));
   return renderNote({ segments, marker: statusMarker });
 }

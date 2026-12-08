@@ -146,7 +146,9 @@ describe("per-Run cost cap", () => {
     expect(
       await setup.sql`select id from finding where change_request_id = ${setup.changeRequestId}`,
     ).toHaveLength(0);
-    expect(await statusBody(setup)).toContain("Stopped: budget exceeded");
+    expect(await statusBody(setup)).toContain(
+      "Stopped: the Run went over its budget.",
+    );
   });
 });
 
