@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/BlackDark/crunch-it/compare/v0.1.0...v0.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* show a failed Run in the Status Comment when it has no error to show ([1badfc3](https://github.com/BlackDark/crunch-it/commit/1badfc35f3b6c817b6453011c121d49689b5926f))
+
 ## 0.1.0 (2026-12-08)
 
 
