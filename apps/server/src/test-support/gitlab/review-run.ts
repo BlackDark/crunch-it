@@ -55,15 +55,11 @@ export async function setUpReview(gitlab: GitlabAdmin): Promise<ReviewSetup> {
   await commit(project.defaultBranch, "create", lines(30, "line"));
   const branch = uniqueName("change");
   await commit(branch, "update", lines(30, "changed"));
-  const mr = await gitlab.api<{ iid: number }>(
-    "POST",
-    `projects/${project.id}/merge_requests`,
-    {
-      source_branch: branch,
-      target_branch: project.defaultBranch,
-      title: "Change app",
-    },
-  );
+  const mr = await gitlab.openMergeRequest(project.id, {
+    source_branch: branch,
+    target_branch: project.defaultBranch,
+    title: "Change app",
+  });
   const bot = await gitlab.createProjectAccessToken(
     project.id,
     accessLevel.developer,

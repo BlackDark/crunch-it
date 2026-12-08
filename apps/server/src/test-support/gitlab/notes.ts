@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { deriveSigningToken } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { expect, onTestFinished } from "vitest";
@@ -97,6 +98,8 @@ export type NotesSetup = Setup & {
   delivered(noteId: number): Promise<number>;
   /** Waits until every stored Note event is processed. */
   processed(): Promise<{ id: number; outcome: string | null }[]>;
+  /** Waits until GitLab delivered the late events of the merge request's creation, so their Runs exist. */
+  mergeRequestEventsSettled(): Promise<void>;
   startNoteWorker(options?: {
     owner?: string;
     fetch?: typeof fetch;
@@ -201,6 +204,27 @@ export async function setUpNotes(
     },
     discussion,
     delivered,
+    async mergeRequestEventsSettled() {
+      const hookEvents = async () => {
+        const [hook] = await gitlab().api<{ id: number }[]>(
+          "GET",
+          `projects/${setup.project.id}/hooks`,
+        );
+        return gitlab().api<{ trigger: string }[]>(
+          "GET",
+          `projects/${setup.project.id}/hooks/${hook?.id}/events?per_page=20`,
+        );
+      };
+      let seen = -1;
+      for (let quiet = 0; quiet < 8; ) {
+        await sleep(250);
+        const count = (await hookEvents()).filter(
+          (e) => e.trigger === "merge_request_hooks",
+        ).length;
+        quiet = count === seen ? quiet + 1 : 0;
+        seen = count;
+      }
+    },
     async processed() {
       let rows: { id: number; outcome: string | null }[] = [];
       await expect

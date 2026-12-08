@@ -149,10 +149,10 @@ async function signedDeliveryVerifies(
   keyring: WebhookKeyring,
 ) {
   const row = await projectRow(gitlabProjectId);
+  const path = new URL(`${publicUrl}/webhooks/${row.id}`).pathname;
+  await receiver.drain(path);
   await gitlab.testHook(gitlabProjectId, hookId);
-  const delivery = await receiver.next(
-    new URL(`${publicUrl}/webhooks/${row.id}`).pathname,
-  );
+  const delivery = await receiver.next(path);
   return verifyWebhook(
     keyring,
     { forgeInstanceId: row.forgeInstanceId, projectId: row.id },

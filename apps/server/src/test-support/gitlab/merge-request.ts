@@ -108,33 +108,17 @@ export async function pushCommit(
   await headMoved(setup, before);
 }
 
+// GitLab moves the merge request `sha` before `diff_refs`; a Run reading the stale diff_refs ends superseded.
 export async function headMoved(setup: Setup, before: string) {
   for (let i = 0; i < 120; i++) {
-    if ((await mergeRequestSha(setup.project.id, setup.iid)) !== before) return;
+    const mr = await gitlab().api<{
+      sha: string;
+      diff_refs: { head_sha: string } | null;
+    }>("GET", `projects/${setup.project.id}/merge_requests/${setup.iid}`);
+    if (mr.sha !== before && mr.diff_refs?.head_sha === mr.sha) return;
     await sleep(250);
   }
   throw new Error("merge request head did not move");
-}
-
-// GitLab acknowledges the commit that creates a branch before the merge request API can see the branch.
-async function createMergeRequest(
-  projectId: number,
-  body: { source_branch: string; target_branch: string; title: string },
-) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await gitlab().api<{ iid: number }>(
-        "POST",
-        `projects/${projectId}/merge_requests`,
-        body,
-      );
-    } catch (error) {
-      const branchNotVisibleYet =
-        error instanceof Error && error.message.includes("does not exist");
-      if (!branchNotVisibleYet || attempt >= 40) throw error;
-      await sleep(250);
-    }
-  }
 }
 
 export async function setUp(
@@ -173,7 +157,7 @@ export async function setUp(
       },
     ],
   });
-  const mr = await createMergeRequest(project.id, {
+  const mr = await gitlab().openMergeRequest(project.id, {
     source_branch: branch,
     target_branch: target,
     title: options.title ?? "Change app",

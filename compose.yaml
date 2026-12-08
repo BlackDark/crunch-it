@@ -32,6 +32,8 @@ services:
         registry['enable'] = false
         gitlab_kas['enable'] = false
         gitlab_rails['usage_ping_enabled'] = false
+        # The harness allows webhooks to the host at startup; Sidekiq would keep blocking them for the 60 s default.
+        gitlab_rails['application_settings_cache_seconds'] = 0
     ports:
       - "127.0.0.1:58080:58080"
     extra_hosts:
