@@ -47,6 +47,8 @@ Consequence: on CE the reviewer state is a label without merge effect; the Verdi
 
 ### Q4. Can the bot request changes?
 
+On EE 19.6.2 Premium with a merge request approval rule, and again with a project approval rule, that requires one approval from the bot: `requested_changes` (204) blocked the merge (`detailed_merge_status: requested_changes`). `reviewed` lifted that block, but the status became `not_approved` because the rule still needed the approval. `POST .../approve` (201) satisfied the rule, and the status became `mergeable`. A bot named in an approval rule must approve; `reviewed` alone leaves the merge request blocked. A project rule added while a merge request is open applies to it but is not copied into its own rules (`GET .../merge_requests/:iid/approval_rules` stays empty).
+
 A Developer bot can: `requested_changes` is stored and `POST .../approve` answers 201. A Reporter bot gets 403 on `approve`, and `bulk_publish` with `requested_changes` still answers 204 but stores `reviewed` (`UpdateReviewerStateService` with `fall_back_to_reviewed: true`). Approval rules do not exist on CE; the case with rules needs Premium.
 
 Consequence: a Reporter credential never fails loudly; check the role, or read the reviewer state back, before claiming "changes requested" in the Status Comment.
@@ -71,7 +73,9 @@ Merge request with bob as reviewer (`bob: unreviewed`):
 
 Source: `MergeRequests::BaseService` keeps `reviewer_ids.first(1)` when `allows_multiple_reviewers?` is false, which `Project#allows_multiple_merge_request_reviewers?` always returns on CE. The quick action reports success without adding anyone.
 
-Consequence: matches the design. With a human reviewer, the bot is not added and the Review publishes without a reviewer state (the call still answers 204, so detect it by reading `GET .../reviewers`).
+On EE 19.6.2 Premium, with a human reviewer already set, the bot's `bulk_publish?reviewer_state=requested_changes` added the bot as a second reviewer with that state and kept the human (`unreviewed`). `reviewer_ids: [human, bot]` kept both. The adapter reads `GET .../reviewers` after `bulk_publish` either way (`publish-run.ts`), so it handles both tiers.
+
+Consequence: matches the design. On CE, with a human reviewer, the bot is not added and the Review publishes without a reviewer state (the call still answers 204, so detect it by reading `GET .../reviewers`).
 
 ### Q7. Draft and target branch changes in the Merge Request Hook
 
@@ -91,13 +95,23 @@ Consequence: fetching the ref is safe; when comparing heads, re-read the merge r
 
 Consequence: send `sha` on every approve and treat 409 as "skip approval", as step 8 plans. On CE, a stale approval survives pushes, so an approve-capable Run must unapprove when its Verdict is no longer "approved".
 
+On EE 19.6.2 Premium with "Remove all approvals when commits are added" on (`reset_approvals_on_push: true`), a normal push removed the bot's approval and set its reviewer state to `unapproved`. The reset runs asynchronously: a read 12 seconds after the push still listed the bot in `approved_by`, and a read 15 to 30 seconds after showed it removed. Approving with the pre-push `sha` answered 409 after a normal push and after a force push alike.
+
 ### Q10. Premium merge block
 
-Needs Premium. See "Not verifiable here".
+Observed on GitLab EE 19.6.2 Premium (`git.tech.rz.db.de`, revision `4241a0b6b77`) with a Developer project access token, on a merge request without approval rules:
+
+| Bot call | `detailed_merge_status` | Bot reviewer state |
+| --- | --- | --- |
+| `bulk_publish?reviewer_state=requested_changes` (204) | `requested_changes` | `requested_changes` |
+| `bulk_publish?reviewer_state=reviewed` (204) | `mergeable` | `reviewed` |
+| `requested_changes` again, then `POST .../approve` (201) | `mergeable` | `approved` |
+
+Consequence: on Premium a `requested_changes` Verdict blocks the merge until the next Run sends `reviewed` or approves. Both lift it without a human.
 
 ### Q11. Clearing `requested_changes`
 
-`bulk_publish` with `reviewed` and no drafts changed the bot's state from `requested_changes` to `reviewed` (Q3). `POST .../approve` changed it to `approved` and added the bot to `approved_by`; `POST .../unapprove` then set `unapproved`. On CE there is no merge block to clear; whether either call lifts the block is the Premium half of the question.
+`bulk_publish` with `reviewed` and no drafts changed the bot's state from `requested_changes` to `reviewed` (Q3). `POST .../approve` changed it to `approved` and added the bot to `approved_by`; `POST .../unapprove` then set `unapproved`. On CE there is no merge block to clear. On Premium both calls lift it (Q10).
 
 ### Q12. Positionless discussion, human reply, resolve
 
@@ -203,7 +217,7 @@ Consequence: read `GET .../approvals` before approving or unapproving instead of
 
 These need a paid tier or another version. Commands assume `GITLAB=https://gitlab.example.com`, a test project id `$P`, a merge request `$MR` and a Developer project access token `$BOT`.
 
-- Q10 and the Premium half of Q4 and Q11 (Premium or Ultimate). On a merge request in a project with and without an approval rule that includes the bot:
+- Q10, the Premium half of Q4 and Q11, step 6 (multiple reviewers) and step 7 (approval reset on push) were run on EE 19.6.2 Premium; the answers are in those sections. Ultimate-only behaviour is still open. The original procedure, kept for another instance:
   1. `curl -s -X POST -H "PRIVATE-TOKEN: $BOT" "$GITLAB/api/v4/projects/$P/merge_requests/$MR/draft_notes/bulk_publish?reviewer_state=requested_changes" -w '%{http_code}\n'`
   2. `curl -s -H "PRIVATE-TOKEN: $BOT" "$GITLAB/api/v4/projects/$P/merge_requests/$MR" | jq .detailed_merge_status` (expect `requested_changes` if it blocks)
   3. `curl -s -H "PRIVATE-TOKEN: $BOT" "$GITLAB/api/v4/projects/$P/merge_requests/$MR/reviewers" | jq '.[] | {u: .user.username, state}'` (did the bot get the state, or `reviewed` as a fallback?)
