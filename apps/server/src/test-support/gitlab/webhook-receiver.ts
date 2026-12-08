@@ -52,6 +52,16 @@ export async function startWebhookReceiver() {
         });
       }
     },
+    /** Drops deliveries on `path` once none arrived for `quietMs`, such as a late event of the merge request's creation. */
+    async drain(path: string, quietMs = 2000) {
+      let count = -1;
+      while (count !== received.length) {
+        count = received.length;
+        await new Promise((resolve) => setTimeout(resolve, quietMs));
+      }
+      for (let i = received.length - 1; i >= 0; i--)
+        if (received[i]?.path === path) received.splice(i, 1);
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

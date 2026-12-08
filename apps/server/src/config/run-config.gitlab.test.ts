@@ -160,17 +160,13 @@ async function setUp(options: Options = {}): Promise<Setup> {
     targetFiles,
     targetSha,
   );
-  const mr = await gitlab.api<{ iid: number }>(
-    "POST",
-    `projects/${sourceProject}/merge_requests`,
-    {
-      source_branch: branch,
-      target_branch: target,
-      target_project_id: project.id,
-      title: "Change app",
-      labels: options.labels?.join(","),
-    },
-  );
+  const mr = await gitlab.openMergeRequest(sourceProject, {
+    source_branch: branch,
+    target_branch: target,
+    target_project_id: project.id,
+    title: "Change app",
+    labels: options.labels?.join(","),
+  });
   const bot = await gitlab.createProjectAccessToken(
     project.id,
     accessLevel.developer,

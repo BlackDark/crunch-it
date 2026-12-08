@@ -282,6 +282,7 @@ describe("commands", () => {
   it("stops automatic Runs on `pause`, including one in retry_wait, until `resume`", async () => {
     const setup = await setUpNotes({ mergeRequestEvents: true });
     const developer = await human(setup, accessLevel.developer);
+    await setup.mergeRequestEventsSettled();
     const retrying = await setup.sql.begin((tx) =>
       createScheduler().scheduleRun(tx, {
         changeRequestId: setup.changeRequestId,
@@ -362,16 +363,12 @@ describe("a fork merge request", () => {
         actions: [{ action: "update", file_path: "src/app.ts", content }],
       });
     await commit(lines(changedFile), true);
-    const mr = await gitlab().api<{ iid: number; sha: string }>(
-      "POST",
-      `projects/${fork.id}/merge_requests`,
-      {
-        source_branch: branch,
-        target_branch: setup.project.defaultBranch,
-        target_project_id: setup.project.id,
-        title: "Fork change",
-      },
-    );
+    const mr = await gitlab().openMergeRequest(fork.id, {
+      source_branch: branch,
+      target_branch: setup.project.defaultBranch,
+      target_project_id: setup.project.id,
+      title: "Fork change",
+    });
     setup.startNoteWorker();
 
     const command = await developer.api<{ id: number }>(

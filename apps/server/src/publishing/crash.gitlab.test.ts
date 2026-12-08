@@ -354,9 +354,9 @@ describe("reconciling a Run that ends without completing", () => {
     await expect
       .poll(() => findingRows(setup))
       .toEqual([{ id: posted, state: "open", discussionId: discussion.id }]);
-    const notes = await statusNotes(setup);
-    expect(notes).toHaveLength(1);
-    expect(notes[0]?.body).toContain("failed");
+    await expect
+      .poll(async () => (await statusNotes(setup)).map((n) => n.body))
+      .toEqual([expect.stringContaining("The review failed.")]);
   });
 
   it("keeps the rows pending while GitLab is unreachable, and the next Run reconciles them first", async () => {
