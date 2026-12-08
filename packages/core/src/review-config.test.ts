@@ -237,6 +237,7 @@ describe("configJsonSchema", () => {
 describe("selectFindings", () => {
   const finding = (severity: Finding["severity"], path = "src/app.ts") => ({
     severity,
+    title: "Finding",
     category: "correctness",
     path,
     startLine: 1,

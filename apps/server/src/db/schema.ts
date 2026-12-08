@@ -252,6 +252,7 @@ export const finding = pgTable(
       mode: "number",
     }).references((): AnyPgColumn => finding.id),
     severity: text("severity").notNull(),
+    title: text("title"),
     category: text("category").notNull(),
     message: text("message").notNull(),
     suggestion: text("suggestion"),

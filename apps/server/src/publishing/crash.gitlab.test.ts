@@ -163,6 +163,7 @@ describe("a pod killed while publishing a Review", () => {
     const ghost = finding({
       startLine: 9,
       endLine: 9,
+      title: "Finding",
       category: "style",
       message: "Ghost.",
     });

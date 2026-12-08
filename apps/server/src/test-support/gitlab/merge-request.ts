@@ -223,6 +223,7 @@ export async function setUp(
 
 export const finding = (overrides: Partial<Finding>): Finding => ({
   severity: "medium",
+  title: "Finding",
   category: "correctness",
   path: "src/app.ts",
   startLine: 1,

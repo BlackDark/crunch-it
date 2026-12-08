@@ -78,7 +78,8 @@ async function openFindings(sql: Sql, changeRequestId: number) {
       severity: RunSnapshot["openFindings"][number]["severity"];
     })[]
   >`
-    select id::text, severity, category, path, start_line as "startLine",
+    select id::text, severity, coalesce(title, category) as title, category,
+           path, start_line as "startLine",
            end_line as "endLine", side, message
     from finding where change_request_id = ${changeRequestId} and state = 'open'
     order by id`;

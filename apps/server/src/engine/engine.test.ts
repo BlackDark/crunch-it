@@ -60,6 +60,7 @@ describe("engine", () => {
               name: "submit_finding",
               args: {
                 severity: "high",
+                title: "Finding",
                 category: "correctness",
                 path: "src/app.ts",
                 startLine: 2,
@@ -429,6 +430,7 @@ describe("engine run control", () => {
               name: "submit_finding",
               args: {
                 severity: "low",
+                title: "Finding",
                 category: "style",
                 path: "src/app.ts",
                 startLine: 3,
@@ -463,6 +465,7 @@ describe("engine run control", () => {
   it("rejects a suggestion on the old side or over the line limit", async () => {
     const finding = {
       severity: "low",
+      title: "Finding",
       category: "style",
       path: "src/app.ts",
       startLine: 1,
@@ -517,6 +520,7 @@ describe("engine run control", () => {
                 name: "submit_finding",
                 args: {
                   severity: "high",
+                  title: "Finding",
                   category: "x",
                   path: "src/app.ts",
                   startLine: 1,
