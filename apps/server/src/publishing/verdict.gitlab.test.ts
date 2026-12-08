@@ -345,5 +345,7 @@ describe("approval", () => {
     expect(status?.body).toContain(
       "New commits arrived before the approval, so this Review does not approve. The next Run decides again.",
     );
+    expect(status?.body).toContain("✅ **No concerns found**");
+    expect(status?.body).not.toContain("· approved");
   });
 });

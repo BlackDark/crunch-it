@@ -127,6 +127,19 @@ async function runLines(
   };
 }
 
+/** Whether the open Findings are exactly those the Verdict weighed: none reopened or added since. */
+function weighedByVerdict(
+  plan: ReviewRunPlan,
+  runId: string,
+  open: { id: string; firstRunId: string }[],
+) {
+  if (plan.weighed === undefined) return false;
+  const weighed = new Set(plan.weighed);
+  return open.every(
+    (finding) => finding.firstRunId === runId || weighed.has(finding.id),
+  );
+}
+
 /** The newest published Review: its head, Verdict, open Findings and the fixes it found. */
 async function reviewSummary(
   sql: Sql,
@@ -135,26 +148,31 @@ async function reviewSummary(
   /** A Run that just published; its row is still `publishing` until the worker ends it. */
   publishedRunId: number | undefined,
 ): Promise<ReviewSummary | undefined> {
-  const [latest] = await sql<{ plan: ReviewRunPlan }[]>`
-    select plan from run
+  const [latest] = await sql<{ id: string; plan: ReviewRunPlan }[]>`
+    select id, plan from run
     where change_request_id = ${changeRequestId} and plan->>'kind' = 'review'
       and (state = 'completed' or id = ${publishedRunId ?? null})
     order by id desc limit 1`;
   if (!latest) return undefined;
   const open = await sql<
-    (Omit<OpenFinding, "url"> & { noteId: string | null })[]
+    (Omit<OpenFinding, "url"> & {
+      id: string;
+      noteId: string | null;
+      firstRunId: string;
+    })[]
   >`
-    select coalesce(title, category) as title, severity, path,
+    select id::text, coalesce(title, category) as title, severity, path,
            start_line as "startLine", end_line as "endLine",
-           note_id::text as "noteId"
+           note_id::text as "noteId", first_run_id::text as "firstRunId"
     from finding
     where change_request_id = ${changeRequestId} and state = 'open'
     order by array_position(array['critical','high','medium','low','nit'], severity), id`;
   return {
     headSha: latest.plan.headSha,
     verdict: latest.plan.verdict,
-    fixed: latest.plan.resolve.length,
-    open: open.map(({ noteId, ...finding }) => ({
+    fixed: latest.plan.fixed ?? latest.plan.resolve.length,
+    weighed: weighedByVerdict(latest.plan, latest.id, open),
+    open: open.map(({ id: _, noteId, firstRunId: __, ...finding }) => ({
       ...finding,
       url: noteId === null ? undefined : noteUrl(context, Number(noteId)),
     })),
