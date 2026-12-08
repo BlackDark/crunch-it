@@ -116,6 +116,27 @@ export async function headMoved(setup: Setup, before: string) {
   throw new Error("merge request head did not move");
 }
 
+// GitLab acknowledges the commit that creates a branch before the merge request API can see the branch.
+async function createMergeRequest(
+  projectId: number,
+  body: { source_branch: string; target_branch: string; title: string },
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await gitlab().api<{ iid: number }>(
+        "POST",
+        `projects/${projectId}/merge_requests`,
+        body,
+      );
+    } catch (error) {
+      const branchNotVisibleYet =
+        error instanceof Error && error.message.includes("does not exist");
+      if (!branchNotVisibleYet || attempt >= 40) throw error;
+      await sleep(250);
+    }
+  }
+}
+
 export async function setUp(
   options: { title?: string; targetBranch?: string } = {},
 ) {
@@ -152,15 +173,11 @@ export async function setUp(
       },
     ],
   });
-  const mr = await gitlab().api<{ iid: number }>(
-    "POST",
-    `projects/${project.id}/merge_requests`,
-    {
-      source_branch: branch,
-      target_branch: target,
-      title: options.title ?? "Change app",
-    },
-  );
+  const mr = await createMergeRequest(project.id, {
+    source_branch: branch,
+    target_branch: target,
+    title: options.title ?? "Change app",
+  });
   const bot = await gitlab().createProjectAccessToken(
     project.id,
     accessLevel.developer,
