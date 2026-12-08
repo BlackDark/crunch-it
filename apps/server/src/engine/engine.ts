@@ -46,6 +46,8 @@ type RoleModel = EngineStartParsed["models"][ModelRole];
 const providerFor = (role: ModelRole, spec: RoleModel) =>
   "provider" in spec ? spec.provider : `crunch-${role}`;
 
+const extendedLevels = new Set(["xhigh", "max"]);
+
 function providerEntry(spec: RoleModel) {
   const apiKey = `$${spec.apiKeyEnv}`;
   if ("provider" in spec)
@@ -59,6 +61,11 @@ function providerEntry(spec: RoleModel) {
         id: spec.model,
         contextWindow: spec.contextWindow,
         maxTokens: spec.maxTokens,
+        reasoning: spec.thinking !== "off",
+        // pi offers xhigh and max only to models that map them.
+        ...(extendedLevels.has(spec.thinking) && {
+          thinkingLevelMap: { [spec.thinking]: spec.thinking },
+        }),
       },
     ],
   };
@@ -216,6 +223,7 @@ async function createSession(start: EngineStartParsed) {
     authPath: join(agentDir, "auth.json"),
     modelsPath: join(agentDir, "models.json"),
   });
+  const thinking = (role: ModelRole) => start.models[role].thinking;
   const model = (role: ModelRole) => {
     const spec = start.models[role];
     const found = modelRuntime.getModel(providerFor(role, spec), spec.model);
@@ -227,6 +235,7 @@ async function createSession(start: EngineStartParsed) {
     context,
     skillRoots,
     model,
+    thinking,
     open: async (
       customTools: Awaited<ReturnType<typeof createConfinedTools>>,
     ) =>
@@ -235,7 +244,7 @@ async function createSession(start: EngineStartParsed) {
           cwd: repo,
           agentDir,
           model: model("review"),
-          thinkingLevel: "off",
+          thinkingLevel: thinking("review"),
           modelRuntime,
           settingsManager,
           resourceLoader,
@@ -299,6 +308,7 @@ export async function executeRun(input: unknown, emit: Emit) {
 
       phase = { role: "summary", messages: [] };
       await session.setModel(built.model("summary"));
+      session.setThinkingLevel(built.thinking("summary"));
       const walkthrough = await ask(
         prompt(snapshot.config, "walkthrough", { language }),
       );
@@ -318,6 +328,7 @@ export async function executeRun(input: unknown, emit: Emit) {
 
     phase = { role: "summary", messages: [] };
     await session.setModel(built.model("summary"));
+    session.setThinkingLevel(built.thinking("summary"));
     for (const discussionId of start.discussionIds) {
       const reply = await ask(
         prompt(snapshot.config, "reply", { language, discussionId }),

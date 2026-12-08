@@ -363,6 +363,65 @@ describe("engine run control", () => {
       ]);
   });
 
+  it("sends each role's reasoning level to its model: review thinks, summary does not", async () => {
+    const { model, request, env } = await setup({
+      replies: [{ text: "done" }, { text: "Walkthrough." }],
+    });
+    const deepseek = (thinking: "off" | "high") => ({
+      provider: "deepseek",
+      model: "deepseek-flash",
+      apiKeyEnv: model.models.review.apiKeyEnv,
+      baseUrl: model.baseUrl,
+      thinking,
+    });
+
+    const result = await runEngine({
+      start: {
+        ...request,
+        models: { review: deepseek("high"), summary: deepseek("off") },
+      },
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed" },
+    });
+    const [review, summary] = model.requests.map(
+      (r) => r.body as { thinking?: unknown; reasoning_effort?: unknown },
+    );
+    expect(review).toMatchObject({
+      thinking: { type: "enabled" },
+      reasoning_effort: "high",
+    });
+    expect(summary).toMatchObject({ thinking: { type: "disabled" } });
+    expect(summary).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("sends the reasoning level to an endpoint model too", async () => {
+    const { model, request, env } = await setup({
+      replies: [{ text: "done" }, { text: "Walkthrough." }],
+    });
+
+    const result = await runEngine({
+      start: {
+        ...request,
+        models: {
+          review: { ...model.models.review, thinking: "xhigh" },
+          summary: { ...model.models.summary, thinking: "off" },
+        },
+      },
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({ ok: true });
+    const [review, summary] = model.requests.map(
+      (r) => r.body as { reasoning_effort?: unknown },
+    );
+    expect(review).toMatchObject({ reasoning_effort: "xhigh" });
+    expect(summary).not.toHaveProperty("reasoning_effort");
+  });
+
   it("stops at the turn cap with every usage event streamed", async () => {
     const { model, request, env } = await setup(
       {

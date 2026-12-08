@@ -3,6 +3,18 @@ import { z } from "zod";
 export const runProtocolVersion = 1;
 
 const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+
+/** pi's reasoning levels; the provider clamps a level the model lacks. */
+export const thinkingLevels = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+const thinking = z.enum(thinkingLevels).default("off");
 const lineNumber = z.number().int().positive();
 
 export const modelRoles = ["review", "summary"] as const;
@@ -15,6 +27,7 @@ const endpointModelSchema = z.strictObject({
   apiKeyEnv: envName,
   contextWindow: z.number().int().positive().default(128_000),
   maxTokens: z.number().int().positive().default(8_192),
+  thinking,
 });
 
 /** A provider pi knows by name, such as `anthropic`, with its own API. */
@@ -23,6 +36,7 @@ const namedProviderModelSchema = z.strictObject({
   model: z.string().min(1),
   apiKeyEnv: envName,
   baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+  thinking,
 });
 
 export const engineModelSchema = z.union([
