@@ -147,20 +147,37 @@ export function gitlabClient(
       };
     }
     if (!response.ok) {
-      const text = await response.text();
+      const text = await response.text().catch(() => "");
       return {
         ok: false,
         status: response.status,
         error: `${method} ${path}: ${response.status} ${text.slice(0, 200)}`,
       };
     }
+    try {
+      return await readBody<T>(response, `${method} ${path}`, raw, maxBytes);
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        error: `${method} ${path}: reading the response: ${(error as Error).message}`,
+      };
+    }
+  }
+
+  async function readBody<T>(
+    response: Response,
+    call: string,
+    raw: boolean,
+    maxBytes: number | undefined,
+  ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
     if (maxBytes !== undefined) {
       const text = await boundedText(response, maxBytes);
       if (text === undefined)
         return {
           ok: false,
           status: diffTooLarge,
-          error: `${method} ${path}: the response exceeds ${maxBytes} bytes`,
+          error: `${call}: the response exceeds ${maxBytes} bytes`,
         };
       return {
         ok: true,

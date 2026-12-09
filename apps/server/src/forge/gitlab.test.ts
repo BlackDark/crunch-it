@@ -44,3 +44,37 @@ describe("compare", () => {
     });
   });
 });
+
+describe("request", () => {
+  const broken = (status: number) =>
+    (async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error("connection reset"));
+          },
+        }),
+        { status },
+      )) as typeof fetch;
+
+  it("returns a body that breaks off as a transient failure, not a throw", async () => {
+    const client = gitlabClient("http://gitlab.invalid", "token", {
+      fetch: broken(200),
+    });
+    expect(await client.mergeRequest(1, 2)).toMatchObject({
+      ok: false,
+      status: 0,
+      error: expect.stringContaining("connection reset"),
+    });
+  });
+
+  it("keeps the status of an error response whose body breaks off", async () => {
+    const client = gitlabClient("http://gitlab.invalid", "token", {
+      fetch: broken(404),
+    });
+    expect(await client.deleteHook(1, 2)).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+  });
+});
