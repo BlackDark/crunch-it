@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { type Budgets, defaultBudgets } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import type { Scenario } from "../engine/scenario-model.ts";
@@ -5,6 +6,7 @@ import { createScheduler } from "../scheduling/scheduler.ts";
 import {
   botDiscussions,
   finding,
+  gitlab,
   pushCommit,
   type Setup,
   settledRun,
@@ -187,6 +189,64 @@ describe("daily cap", () => {
     expect(await run(setup, quiet(), caps)).toMatchObject({
       state: "skipped",
       stopReason: "daily_cap",
+    });
+  });
+});
+
+describe("group caps", () => {
+  it("refuses a Run when another Project of the group spent the group's monthly cap, without counting it towards hourlyRuns", async () => {
+    const setup = await setUp();
+    const group = dirname(setup.project.path);
+    const [other] = await setup.sql<{ id: string }[]>`
+      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+      select forge_instance_id, credential_id, 999999, ${`${group}/other`}, false
+      from project where id = ${setup.projectRowId}
+      returning id`;
+    const [changeRequest] = await setup.sql<{ id: string }[]>`
+      insert into change_request (project_id, iid) values (${other?.id ?? 0}, 1)
+      returning id`;
+    await setup.sql`
+      with spent as (
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+        values (${changeRequest?.id ?? 0}, ${`${group}/other`}, 'review', 'completed', now(), now())
+        returning id)
+      insert into model_call (run_id, role, model, input_tokens, output_tokens,
+        cached_tokens, cache_write_tokens, cost)
+      select id, 'review', 'm', 1, 1, 0, 0, 2 from spent`;
+    const forges = (monthlyCostUsd: number) => ({
+      host: {
+        budgets: { ...defaultBudgets, hourlyRuns: 1 },
+        forges: [
+          {
+            kind: "gitlab" as const,
+            baseUrl: gitlab().baseUrl,
+            credentials: { bot: { tokenEnv: "BOT_TOKEN" } },
+            projects: [],
+            groups: [
+              {
+                group,
+                credential: "bot",
+                registerWebhook: false,
+                includeSubgroups: false,
+                budgets: { monthlyCostUsd },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const skipped = await run(setup, quiet(), forges(1));
+    expect(skipped).toMatchObject({
+      state: "skipped",
+      stopReason: "group_monthly_cap",
+    });
+    expect(skipped.requests).toEqual([]);
+    expect(await statusBody(setup)).toContain(
+      `The group \`${group}\` reached its monthly cap ($1.00), so no Run starts until`,
+    );
+    expect(await run(setup, quiet(), forges(5))).toMatchObject({
+      state: "completed",
     });
   });
 });

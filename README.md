@@ -17,7 +17,7 @@ Hosted AI reviewers need your source code and a token for your Forge on someone 
 
 - Credentials stay with the worker. The agent runs in a separate runner container with no database access, no Forge token and a read-only view of the checked-out change ([ADR 0002](docs/adr/0002-agent-holds-no-forge-credentials.md)).
 - Pushes are reviewed incrementally. A Finding keeps its thread across pushes, resolves when the code is fixed and stays dismissed when a human resolves it.
-- Costs have a ceiling. Per-Run, per-day and per-hour caps apply to tokens and money, using prices you set.
+- Costs have a ceiling. Per-Run, per-hour, per-day and per-month caps apply to tokens and money, using prices you set, and a host can give a Project or a whole group its own daily and monthly caps.
 - One dependency besides the Forge: PostgreSQL. Several replicas share state through it.
 
 ## Install

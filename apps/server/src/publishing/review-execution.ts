@@ -432,10 +432,13 @@ async function review(
   const replies = run.kind === "reply";
   const writeStatus = !replies;
   view.notices.push(...runConfig.notices);
-  const capped = await spendingCap(deps.sql, deps.host.budgets, {
+  const capped = await spendingCap(deps.sql, deps.host, {
     id: run.id,
     changeRequestId: run.changeRequestId,
     projectRowId: context.projectRowId,
+    baseUrl: context.baseUrl,
+    projectPath: context.projectPath,
+    projectExternalId: context.projectId,
   });
   if (!capped.ok) return early({ state: "failed", error: capped.error });
   if (capped.value) {

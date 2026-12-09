@@ -263,6 +263,119 @@ describe("host config budgets", () => {
     ]);
   });
 
+  it("takes monthly caps per Project, with no default", () => {
+    expect(hostConfigSchema.parse(runner).budgets).not.toHaveProperty(
+      "monthlyCostUsd",
+    );
+    expect(
+      hostConfigSchema.parse({
+        ...runner,
+        budgets: { monthlyCostUsd: 300, monthlyTokens: 1_000_000 },
+      }).budgets,
+    ).toMatchObject({ monthlyCostUsd: 300, monthlyTokens: 1_000_000 });
+  });
+
+  const forge = (entries: object) => ({
+    baseUrl: "https://gitlab.example.com",
+    credentials: { bot: { tokenEnv: "GITLAB_BOT_TOKEN" } },
+    ...entries,
+  });
+  const withForge = (entries: object) => ({
+    command: "builder",
+    databaseUrl,
+    forges: [forge(entries)],
+  });
+
+  it("takes spend caps on a projects entry and on a groups entry with its subgroups", () => {
+    const config = hostConfigSchema.parse(
+      withForge({
+        projects: [
+          {
+            project: "team/app",
+            credential: "bot",
+            registerWebhook: false,
+            budgets: { dailyCostUsd: 80, monthlyTokens: 5 },
+          },
+        ],
+        groups: [
+          {
+            group: "platform",
+            credential: "bot",
+            registerWebhook: false,
+            includeSubgroups: true,
+            budgets: {
+              monthlyCostUsd: 500,
+              subgroups: [{ group: "platform/backend", monthlyCostUsd: 200 }],
+            },
+          },
+        ],
+      }),
+    );
+    expect(config.forges[0]?.projects[0]?.budgets).toEqual({
+      dailyCostUsd: 80,
+      monthlyTokens: 5,
+    });
+    expect(config.forges[0]?.groups[0]?.budgets).toEqual({
+      monthlyCostUsd: 500,
+      subgroups: [{ group: "platform/backend", monthlyCostUsd: 200 }],
+    });
+  });
+
+  it("rejects two forges entries for the same Forge", () => {
+    expect(
+      issuesFor({
+        command: "builder",
+        databaseUrl,
+        forges: [
+          forge({}),
+          { ...forge({}), baseUrl: "https://gitlab.example.com//" },
+        ],
+      }),
+    ).toEqual(["forges.1.baseUrl"]);
+  });
+
+  it("rejects a per-Run cap on an entry and a subgroup outside its group", () => {
+    const group = (budgets: object) =>
+      withForge({
+        groups: [
+          {
+            group: "platform",
+            credential: "bot",
+            registerWebhook: false,
+            budgets,
+          },
+        ],
+      });
+    expect(issuesFor(group({ maxCostUsd: 1 }))).toEqual([
+      "forges.0.groups.0.budgets",
+    ]);
+    expect(
+      issuesFor(
+        group({ subgroups: [{ group: "platform-ops", dailyTokens: 1 }] }),
+      ),
+    ).toEqual(["forges.0.groups.0.budgets.subgroups.0.group"]);
+    expect(
+      issuesFor(group({ subgroups: [{ group: "Platform/Backend" }] })),
+    ).toEqual([]);
+    expect(issuesFor(group({ subgroups: [{ group: "platform" }] }))).toEqual([
+      "forges.0.groups.0.budgets.subgroups.0.group",
+    ]);
+    expect(
+      issuesFor(
+        withForge({
+          projects: [
+            {
+              project: "team/app",
+              credential: "bot",
+              registerWebhook: false,
+              budgets: { monthlyCostUsd: 0 },
+            },
+          ],
+        }),
+      ),
+    ).toEqual(["forges.0.projects.0.budgets.monthlyCostUsd"]);
+  });
+
   it("keeps approval off unless the host allows it", () => {
     expect(hostConfigSchema.parse(runner).approvalAllowed).toBe(false);
   });

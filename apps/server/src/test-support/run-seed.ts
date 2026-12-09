@@ -15,6 +15,8 @@ export type SeedCall = {
   cacheRead?: number;
   cacheWrite?: number;
   cost: number | null;
+  /** When the call was made; now by default. */
+  at?: string;
 };
 
 export type SeedRun = {
@@ -86,10 +88,10 @@ export async function seedRuns(runs: SeedRun[]) {
     for (const call of run.calls ?? [])
       await sql`
         insert into model_call (run_id, role, model, input_tokens, output_tokens,
-          cached_tokens, cache_write_tokens, cost)
+          cached_tokens, cache_write_tokens, cost, created_at)
         values (${runId}, 'review', ${call.model ?? "m"}, ${call.input},
           ${call.output}, ${call.cacheRead ?? 3}, ${call.cacheWrite ?? 4},
-          ${call.cost})`;
+          ${call.cost}, ${call.at ?? sql`now()`})`;
     for (const seeded of run.findings ?? []) {
       const finding = typeof seeded === "string" ? { state: seeded } : seeded;
       await sql`

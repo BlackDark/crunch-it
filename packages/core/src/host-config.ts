@@ -48,6 +48,26 @@ const contains = (parent: string, child: string) => {
 };
 const masterSecret = z.string().min(32);
 
+const cap = z.number().positive();
+const countCap = z.number().int().positive();
+
+/** Spend caps over a UTC day and a UTC calendar month. */
+const spendCaps = {
+  dailyCostUsd: cap.optional(),
+  dailyTokens: countCap.optional(),
+  monthlyCostUsd: cap.optional(),
+  monthlyTokens: countCap.optional(),
+};
+const spendCapsSchema = z.strictObject(spendCaps);
+export type SpendCaps = z.infer<typeof spendCapsSchema>;
+
+const groupBudgetsSchema = z.strictObject({
+  ...spendCaps,
+  subgroups: z
+    .array(z.strictObject({ group: z.string().min(1), ...spendCaps }))
+    .optional(),
+});
+
 const allowListEntry = {
   credential: credentialName,
   registerWebhook: z.boolean().default(true),
@@ -64,16 +84,38 @@ const forgeSchema = z.strictObject({
   ),
   groups: z
     .array(
-      z.strictObject({
-        ...allowListEntry,
-        group: z.string().min(1),
-        includeSubgroups: z.boolean().default(false),
-        discoveryCredential: credentialName.optional(),
-      }),
+      z
+        .strictObject({
+          ...allowListEntry,
+          group: z.string().min(1),
+          includeSubgroups: z.boolean().default(false),
+          discoveryCredential: credentialName.optional(),
+          budgets: groupBudgetsSchema.optional(),
+        })
+        .superRefine((entry, ctx) => {
+          entry.budgets?.subgroups?.forEach((subgroup, i) => {
+            // GitLab paths ignore case, and so does matching them at Run time.
+            const inside = subgroup.group
+              .toLowerCase()
+              .startsWith(`${entry.group.toLowerCase()}/`);
+            if (!inside)
+              ctx.addIssue({
+                code: "custom",
+                path: ["budgets", "subgroups", i, "group"],
+                message: `must be a subgroup of ${entry.group}`,
+              });
+          });
+        }),
     )
     .default([]),
   projects: z
-    .array(z.strictObject({ ...allowListEntry, project: z.string().min(1) }))
+    .array(
+      z.strictObject({
+        ...allowListEntry,
+        project: z.string().min(1),
+        budgets: spendCapsSchema.optional(),
+      }),
+    )
     .default([]),
 });
 
@@ -99,9 +141,6 @@ export const overridableKeys = [
   "web.enabled",
 ] as const;
 
-const cap = z.number().positive();
-const countCap = z.number().int().positive();
-
 const learningCapsSchema = z.strictObject({
   /** Active Learnings that reach one Project, its groups' included. */
   maxActive: countCap.default(50),
@@ -123,6 +162,8 @@ const budgetsSchema = z.strictObject({
   rawDiffMaxBytes: countCap.default(50 * 1024 * 1024),
   dailyCostUsd: cap.default(50),
   dailyTokens: countCap.default(50_000_000),
+  monthlyCostUsd: cap.optional(),
+  monthlyTokens: countCap.optional(),
   hourlyRuns: countCap.default(20),
   hourlyCostUsd: cap.default(20),
 });
@@ -278,6 +319,14 @@ export const hostConfigSchema = z
     ) {
       issue(["publicUrl"], "required to register webhooks");
     }
+
+    const forgeUrls = new Set<string>();
+    config.forges.forEach((forge, index) => {
+      const url = forge.baseUrl.replace(/\/+$/, "");
+      if (forgeUrls.has(url))
+        issue(["forges", index, "baseUrl"], `${url} is already a forges entry`);
+      forgeUrls.add(url);
+    });
 
     config.forges.forEach((forge, index) => {
       const entries = [

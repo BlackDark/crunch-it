@@ -1,0 +1,1 @@
+CREATE INDEX "model_call_created_at" ON "model_call" USING btree ("created_at");

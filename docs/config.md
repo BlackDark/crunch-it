@@ -57,7 +57,7 @@ A group settings file or project file that sets a host-only key (any host config
 | `approvalAllowed` | (file only) | Whether the Bot User may approve at all, default `false`. The ceiling on `approval.enabled` |
 | `learningsAllowed` | (file only) | Whether Learnings work at all, default `false`. Experimental, see Learnings |
 | `learningCaps` | (file only) | `maxActive` (50) and `maxActiveBytes` (8192) on the active Learnings that reach one Project, its groups' included; `maxPending` (20) on the pending Learnings of one Project |
-| `budgets` | (file only) | The caps of Budgets and failures below: `maxFiles` (300), `maxLines` (20,000), `maxBytes` (2,000,000), `maxTokens` (1,000,000), `maxCostUsd` (5) per Run; `rawDiffMaxBytes` (52,428,800) on the raw diff; `dailyCostUsd` (50) and `dailyTokens` (50,000,000) per Project; `hourlyRuns` (20) and `hourlyCostUsd` (20) per Change Request. Each key is optional |
+| `budgets` | (file only) | The caps of Budgets and failures below: `maxFiles` (300), `maxLines` (20,000), `maxBytes` (2,000,000), `maxTokens` (1,000,000), `maxCostUsd` (5) per Run; `rawDiffMaxBytes` (52,428,800) on the raw diff; `dailyCostUsd` (50) and `dailyTokens` (50,000,000) per Project; `monthlyCostUsd` and `monthlyTokens` per Project (no default: off); `hourlyRuns` (20) and `hourlyCostUsd` (20) per Change Request. Each key is optional |
 
 Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode and requires `runnerSocket`. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. `crunch-it profile`, `crunch-it usage` and `crunch-it learnings` need only `databaseUrl`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode without `runnerSocket`, they start but fail every Run with the reason.
 
@@ -129,8 +129,29 @@ All caps live under the host-only `budgets` key.
 - A hard byte ceiling on the raw diff (`rawDiffMaxBytes`): the worker reads GitLab's compare responses only up to it and refuses the Run past it (stop reason `diff_too_large`, with a notice), without holding the rest in memory. `full review` does not override it.
 - Per-Run caps on tokens and cost (`maxTokens`, `maxCostUsd`). The runner stops at the token cap; the worker prices each usage event as it streams in and stops the engine once the Run's cost passes `maxCostUsd`. Partial Findings are discarded and the Run ends as `budget_exceeded`. Reply Runs keep their own lower token cap of 200,000, or `maxTokens` when that is lower.
 - A daily cap per Project on the UTC day: `dailyCostUsd` over priced calls, and `dailyTokens` over the calls of unpriced models, so unpriced models are not unlimited.
+- A monthly cap per Project on the UTC calendar month: `monthlyCostUsd` and `monthlyTokens`, counted the same way. Both are off unless set.
+- Caps per Project and per group in the allow-list. A `projects` entry can set `budgets` with `dailyCostUsd`, `dailyTokens`, `monthlyCostUsd` and `monthlyTokens`; each replaces the global per-Project value for that Project, higher or lower, and a key it leaves out keeps the global value. A `groups` entry can set the same four keys as one cap on all Projects under the group together, plus caps for subgroups inside it:
+
+  ```yaml
+  forges:
+    - baseUrl: https://gitlab.example.com
+      credentials: { bot: { tokenEnv: GITLAB_BOT_TOKEN } }
+      projects:
+        - { project: team/busy-app, credential: bot, budgets: { dailyCostUsd: 150 } }
+      groups:
+        - group: platform
+          credential: bot
+          includeSubgroups: true
+          budgets:
+            monthlyCostUsd: 500
+            subgroups:
+              - { group: platform/backend, monthlyCostUsd: 200 }
+  ```
+
+  A group's spend counts every Run on the same Forge whose Project path, as stored on the Run, starts with `<group>/`, so `platform-ops` does not count towards `platform` and a Project with the same path on another Forge does not count either. A group cap applies to every Project below the group, whether or not the entry has `includeSubgroups`. A `projects` entry matches its Project by id or by path, and paths and group names match in any case, as GitLab's do. A subgroup must lie inside its entry's group, and two `forges` entries for the same Forge are refused, so a cap is never dropped for the other entry. These keys are host-only like every budget: `.crunch-it.yml` and group settings Projects cannot set them.
+- Group caps are soft. The check runs when a Run starts, without a lock across the group's Projects, so Runs that start at the same time in different Projects of one group can overshoot the cap by up to one Run's cost each.
 - Caps per Change Request over the last hour: `hourlyRuns` Runs and `hourlyCostUsd` of cost, so repeated pushes cannot drain the budget. Only Runs that entered `running` and were neither skipped nor cancelled count towards `hourlyRuns`, so skipped and cancelled Runs never extend a lockout.
-- Daily and hourly caps count every Run kind except `cleanup`, reply Runs included, so a stream of questions cannot bypass them, and a reached cap stops reply Runs too. A Run checks them before it starts (stop reason `daily_cap` or `hourly_cap`). The notice goes into the Status Comment, not a new comment.
+- Daily, monthly, group and hourly caps count every Run kind except `cleanup`, reply Runs included, so a stream of questions cannot bypass them, and a reached cap stops reply Runs too. A Run checks them before it starts, the Project's caps first, then each group outermost first, then the hourly caps. A refused Run is `skipped` with the stop reason of the cap it hit: `daily_cap`, `monthly_cap`, `group_daily_cap`, `group_monthly_cap` or `hourly_cap`. The notice names the cap and when it resets, and goes into the Status Comment, not a new comment. A Run already working finishes; only the next Run is refused.
 - Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - A failed attempt that is not the last shows the error in the Status Comment and says the Run tries again. A permanent failure shows a warning with the error and a hint to comment `@<bot> review`, and leaves the previous Verdict untouched.
 
@@ -148,7 +169,7 @@ Labels `forge` (the Forge's base URL), `group` (the top-level group) and `projec
 | `crunch_it_queue_due_runs` | gauge | none | Runs in `queued` or `retry_wait` whose start time has come |
 | `crunch_it_queue_oldest_due_age_seconds` | gauge | none | How long the oldest due Run has been due; 0 with none |
 | `crunch_it_findings` | gauge | `state` (`open`, `fixed`, `dismissed`), `severity`, `category`, forge, group, project | Findings by current state |
-| `crunch_it_runs_finished_total` | counter | `kind`, `state`, `stop_reason` (`none` when unset), forge, group, project | Runs in a terminal state. Budget refusals are the stop reasons `daily_cap`, `hourly_cap`, `size_cap` and `budget_exceeded` |
+| `crunch_it_runs_finished_total` | counter | `kind`, `state`, `stop_reason` (`none` when unset), forge, group, project | Runs in a terminal state. Budget refusals are the stop reasons `daily_cap`, `monthly_cap`, `group_daily_cap`, `group_monthly_cap`, `hourly_cap`, `size_cap` and `budget_exceeded` |
 | `crunch_it_run_duration_seconds` | histogram | `kind`, forge, group, project | `finished_at - started_at` of every finished Run that started, cumulative over all time. A Run cancelled while queued never started and is left out. `started_at` is reset on each retry, so this is the duration of the last attempt |
 | `crunch_it_model_tokens_total` | counter | `model`, `type` (`input`, `output`, `cache_read`, `cache_write`), `priced` (`true`, `false`), forge, group, project | Tokens of every model call; `input` is uncached input |
 | `crunch_it_model_cost_usd_total` | counter | `model`, forge, group, project | Cost in USD of priced calls only; `crunch_it_model_tokens_total{priced="false"}` shows what it leaves out |
