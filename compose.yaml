@@ -39,15 +39,12 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
+      # Readiness passes up to ~10 s before the boot's `gitlab-ctl reconfigure` ends, and requests in that window
+      # got 502. On a seeded data volume, no slow first setup covers it.
       test:
-        [
-          "CMD",
-          "curl",
-          "--fail",
-          "--silent",
-          "http://127.0.0.1:58080/-/readiness",
-        ]
-      interval: 10s
+        - CMD-SHELL
+        - "! pgrep -f '[g]itlab-ctl reconfigure' > /dev/null && curl --fail --silent http://127.0.0.1:58080/-/readiness"
+      interval: 3s
       timeout: 5s
       start_period: 15m
       retries: 3
