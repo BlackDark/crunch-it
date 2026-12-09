@@ -18,12 +18,12 @@
   // Later rules override earlier ones, and these override renovate-base: general first, specific after.
   packageRules: [
     {
-      description: "Node runtime (mise + node images) in one PR",
-      matchManagers: ["mise", "dockerfile", "docker-compose", "nodenv", "nvm"],
-      matchPackageNames: ["node", "docker.io/library/node"],
+      description: "Bun runtime (mise + bun images) in one PR",
+      matchManagers: ["mise", "dockerfile", "docker-compose"],
+      matchPackageNames: ["bun", "oven/bun", "docker.io/oven/bun"],
       matchUpdateTypes: ["minor", "patch", "digest", "pinDigest"],
-      groupName: "node runtime",
-      groupSlug: "node-runtime",
+      groupName: "runtime",
+      groupSlug: "runtime",
       automerge: true,
     },
     {

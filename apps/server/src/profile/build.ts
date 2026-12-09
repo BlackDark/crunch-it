@@ -75,7 +75,7 @@ export function run(
   });
 }
 
-/** npm settings and proxies the operator gave the builder; never anything that runs scripts. */
+/** Registry settings and proxies the operator gave the builder; never anything that runs scripts. */
 function npmEnv(env: Env) {
   return Object.fromEntries(
     Object.entries(env).filter(
@@ -86,11 +86,17 @@ function npmEnv(env: Env) {
   );
 }
 
+// @types/bun is left out: its `fetch` type rejects the plain fetch stubs the tests pass around.
+declare const Bun: { JSONC: { parse(text: string): unknown } };
+
+/** A registry entry in `bun.lock`: resolution, registry, metadata, integrity. */
+type LockedPackage = [string, string, unknown, string?];
+
 async function installedIntegrity(profileDir: string) {
-  const lock = JSON.parse(
-    await readFile(join(profileDir, "npm", "package-lock.json"), "utf8"),
-  ) as { packages?: Record<string, { integrity?: string }> };
-  return (name: string) => lock.packages?.[`node_modules/${name}`]?.integrity;
+  const lock = Bun.JSONC.parse(
+    await readFile(join(profileDir, "npm", "bun.lock"), "utf8"),
+  ) as { packages?: Record<string, LockedPackage> };
+  return (name: string) => lock.packages?.[name]?.[3];
 }
 
 async function checkIntegrity(
@@ -107,7 +113,7 @@ async function checkIntegrity(
     const pin = `${name}@${version}`;
     const actual = integrityOf(name);
     if (actual === undefined)
-      return { ok: false, error: `${pin}: npm reported no integrity hash` };
+      return { ok: false, error: `${pin}: bun reported no integrity hash` };
     const expected = spec.integrity?.[pin];
     if (expected !== undefined && expected !== actual)
       return {
@@ -140,11 +146,7 @@ async function install(
     PATH: env.PATH,
     HOME: join(work, "home"),
     PI_CODING_AGENT_DIR: profileDir,
-    npm_config_ignore_scripts: "true",
-    npm_config_cache: join(work, "npm-cache"),
-    npm_config_update_notifier: "false",
-    npm_config_audit: "false",
-    npm_config_fund: "false",
+    BUN_INSTALL_CACHE_DIR: join(work, "bun-cache"),
   };
   for (const source of spec.packages ?? []) {
     const installed = await run(process.execPath, [piCli, "install", source], {
@@ -226,7 +228,7 @@ async function steps(
   await mkdir(profileDir);
   await writeFile(
     join(profileDir, "settings.json"),
-    JSON.stringify({ npmCommand: ["npm", "--ignore-scripts"] }),
+    JSON.stringify({ npmCommand: ["bun", "--ignore-scripts"] }),
   );
   const installed = await install(work, profileDir, spec, env, signal);
   if (!installed.ok) return installed;

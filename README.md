@@ -28,10 +28,10 @@ Until then, run it from source:
 
 ```bash
 git clone https://github.com/BlackDark/crunch-it && cd crunch-it
-mise install && pnpm install
+mise install && bun install
 mise run db:up
 CRUNCH_IT_MODE=development DATABASE_URL=postgres://crunch:crunch@127.0.0.1:55432/crunch \
-  node apps/server/src/main.ts all
+  bun apps/server/src/main.ts all
 ```
 
 That starts every role in one process on port 8080. Runs need a model, so set `models` or `scenarioFile` in the host config. Host settings, onboarding a GitLab group and the role layout are in [docs/config.md](docs/config.md) and [docs/deployment-options.md](docs/deployment-options.md).
@@ -90,7 +90,7 @@ Requires [mise](https://mise.jdx.dev) and Docker.
 
 ```bash
 git clone https://github.com/BlackDark/crunch-it && cd crunch-it
-mise install && pnpm install
+mise install && bun install
 mise run check
 ```
 

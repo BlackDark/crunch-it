@@ -64,6 +64,8 @@ function childEnv(
     TMPDIR: join(dir, "tmp"),
     PI_CODING_AGENT_DIR: join(dir, "agent"),
     PI_OFFLINE: "1",
+    // Bun caches transpiled files under HOME with group-unwritable modes, which the worker could not delete.
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
   };
   for (const model of Object.values(start.models)) {
     const value = source[model.apiKeyEnv];

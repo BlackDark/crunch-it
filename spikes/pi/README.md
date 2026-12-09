@@ -2,7 +2,7 @@
 
 Evidence for the answers in `docs/pi-profile.md`. Not product code and not part of `mise run check`.
 
-Run from the repository root after `pnpm install`:
+Run from the repository root after `bun install`:
 
 ```sh
 for s in spikes/pi/q*.mjs; do node "$s"; done

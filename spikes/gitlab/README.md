@@ -6,8 +6,8 @@ The spikes are not part of `mise run check` or `mise run test:gitlab`. Run them 
 
 ```sh
 docker compose --profile gitlab up --detach --wait --wait-timeout 900 gitlab
-pnpm vitest run --config spikes/gitlab/vitest.config.ts            # all spikes
-pnpm vitest run --config spikes/gitlab/vitest.config.ts webhooks   # one spike
+bun --bun vitest run --config spikes/gitlab/vitest.config.ts            # all spikes
+bun --bun vitest run --config spikes/gitlab/vitest.config.ts webhooks   # one spike
 docker compose --profile gitlab rm --stop --force --volumes gitlab
 ```
 

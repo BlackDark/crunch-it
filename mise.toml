@@ -1,8 +1,7 @@
 [tools]
 actionlint = "1.7.12"
+bun = "1.4.5"
 fd = "10.5.2"
-node = "26.14.0"
-pnpm = "12.26.0"
 ripgrep = "16.0.0"
 
 [env]
@@ -20,7 +19,7 @@ run = "docker compose down"
 description = "Everything CI checks"
 shell = "bash -c"
 depends = ["db:up"]
-run = "pnpm check"
+run = "bun run check"
 
 [tasks."test:gitlab"]
 description = "Adapter and end-to-end tests against a real GitLab CE container (docs/testing.md)"
@@ -30,9 +29,9 @@ run = """
 set -euo pipefail
 trap 'docker compose --profile gitlab rm --stop --force --volumes gitlab' EXIT
 docker compose --profile gitlab up --detach --wait --wait-timeout 900 gitlab
-pnpm vitest run --config vitest.gitlab.config.ts
+bun --bun vitest run --config vitest.gitlab.config.ts
 """
 
 [tasks."test:isolation"]
 description = "Runner container isolation tests (docs/testing.md)"
-run = "pnpm vitest run --config vitest.isolation.config.ts"
+run = "bun --bun vitest run --config vitest.isolation.config.ts"

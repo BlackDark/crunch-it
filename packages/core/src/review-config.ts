@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { basename, matchesGlob } from "node:path";
+import { basename } from "node:path";
+import { minimatch } from "minimatch";
 import { parse } from "yaml";
 import type { z } from "zod";
 import {
@@ -170,9 +171,12 @@ export function readConfigLayer(source: string, text: string): ReadLayer {
   return { layer: parsed.data, notices };
 }
 
+// The options of Node's `path.matchesGlob`, which Bun's version does not follow: it lets `*` match dotfiles.
+const globOptions = { nonegate: true, nocomment: true, optimizationLevel: 2 };
+
 export function isIgnoredPath(config: ReviewConfig, path: string) {
   return config.review.ignoreGlobs.some((glob) =>
-    matchesGlob(glob.includes("/") ? path : basename(path), glob),
+    minimatch(glob.includes("/") ? path : basename(path), glob, globOptions),
   );
 }
 
