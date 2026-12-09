@@ -150,7 +150,7 @@ describe("readConfigLayer", () => {
       const read = readConfigLayer("project file", text);
       expect(read.layer).toBeUndefined();
       expect(read.notices).toEqual([
-        expect.stringMatching(/project file is invalid.*layers below/s),
+        expect.stringMatching(/project file is invalid.*so it is ignored\./s),
       ]);
     }
     expect(readConfigLayer("project file", "language: [").notices).toEqual([
