@@ -45,6 +45,8 @@ type Options = {
   labels?: string[];
   groupSettings?: string;
   subgroupSettings?: string;
+  /** Puts the project one subgroup deeper, below the subgroup's settings. */
+  nested?: boolean;
 };
 
 type Setup = {
@@ -119,7 +121,13 @@ async function forkOf(projectId: number) {
 async function setUp(options: Options = {}): Promise<Setup> {
   const group = await gitlab.createGroup(uniqueName("crunch-it-config"));
   const subgroup = await gitlab.createGroup(uniqueName("sub"), group.id);
-  const project = await gitlab.createProject(subgroup.id, uniqueName("app"));
+  const projectGroup = options.nested
+    ? await gitlab.createGroup(uniqueName("deep"), subgroup.id)
+    : subgroup;
+  const project = await gitlab.createProject(
+    projectGroup.id,
+    uniqueName("app"),
+  );
   const defaultFiles = { "src/app.ts": app, ...options.defaultFiles };
   let targetSha = await commit(project.id, project.defaultBranch, defaultFiles);
   if (options.groupSettings !== undefined)
@@ -504,10 +512,17 @@ describe("config layers", () => {
     );
   });
 
-  it("uses the nearest group settings when the project file is invalid, with a notice", async () => {
+  it("stacks the settings of every ancestor group and ignores an invalid project file with a notice", async () => {
     const setup = await setUp({
-      groupSettings: configFile(["instructions: from-top-group"]),
-      subgroupSettings: configFile(["instructions: from-subgroup"]),
+      nested: true,
+      groupSettings: configFile([
+        "instructions: from-top-group",
+        "language: German",
+      ]),
+      subgroupSettings: configFile([
+        "instructions: from-subgroup",
+        "language: French",
+      ]),
       defaultFiles: {
         ".crunch-it.yml": configFile(["review:", "  maxFindings: lots"]),
       },
@@ -516,9 +531,11 @@ describe("config layers", () => {
 
     expect(await runReview(setup)).toMatchObject({ state: "completed" });
     const { prompt } = sent(model);
-    expect(prompt).toContain("from-subgroup");
-    expect(prompt).not.toContain("from-top-group");
-    expect(await statusBody(setup)).toContain("project file is invalid");
+    expect(prompt).toMatch(/from-top-group[\s\S]*from-subgroup/);
+    expect(prompt).toContain("French");
+    const status = await statusBody(setup);
+    expect(status).toContain("project file is invalid");
+    expect(status).toContain("so it is ignored");
   });
 });
 

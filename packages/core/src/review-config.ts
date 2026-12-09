@@ -167,15 +167,13 @@ export type ReadLayer = { layer: ConfigLayer | undefined; notices: string[] };
 
 /**
  * Parses one `.crunch-it.yml` below the host. Host-only keys are dropped with
- * a notice; any other problem rejects the whole file, so the Run uses the
- * layers below it.
+ * a notice; any other problem ignores the whole file, and the other layers
+ * still apply.
  */
 export function readConfigLayer(source: string, text: string): ReadLayer {
   const invalid = (reason: string) => ({
     layer: undefined,
-    notices: [
-      `The ${source} is invalid (${reason}), so the Run uses the layers below it.`,
-    ],
+    notices: [`The ${source} is invalid (${reason}), so it is ignored.`],
   });
   let content: unknown;
   try {

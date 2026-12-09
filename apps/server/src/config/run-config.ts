@@ -91,35 +91,50 @@ async function configRef(
 
 const trimSlash = (url: string) => url.replace(/\/$/, "");
 
-function groupEntry(host: RunConfigHost, context: ForgeContext) {
+type GroupEntry = RunConfigHost["forges"][number]["groups"][number];
+
+const contains = (entry: GroupEntry, group: string) =>
+  group === entry.group ||
+  (entry.includeSubgroups && group.startsWith(`${entry.group}/`));
+
+type GroupLevel = { group: string; entry: GroupEntry };
+
+/**
+ * The groups from the outermost allow-list entry that contains the Project
+ * down to its own group, each with the nearest entry that contains it.
+ */
+function groupLevels(host: RunConfigHost, context: ForgeContext) {
   const forge = host.forges.find(
     (f) => trimSlash(f.baseUrl) === trimSlash(context.baseUrl),
   );
+  if (!forge) return undefined;
+  const nearest = (group: string) =>
+    forge.groups
+      .filter((entry) => contains(entry, group))
+      .sort((a, b) => b.group.length - a.group.length)[0];
   const namespace = dirname(context.projectPath);
-  const entry = forge?.groups
-    .filter(
-      (g) =>
-        namespace === g.group ||
-        (g.includeSubgroups && namespace.startsWith(`${g.group}/`)),
-    )
-    .sort((a, b) => b.group.length - a.group.length)[0];
-  return forge && entry ? { forge, entry, namespace } : undefined;
-}
-
-function groupsUpTo(namespace: string, top: string) {
+  const outermost = forge.groups
+    .filter((entry) => contains(entry, namespace))
+    .sort((a, b) => a.group.length - b.group.length)[0];
+  if (!outermost) return undefined;
   const groups = [namespace];
-  while (groups.at(-1) !== top) groups.push(dirname(groups.at(-1) as string));
-  return groups;
+  while (groups[0] !== outermost.group)
+    groups.unshift(dirname(groups[0] as string));
+  const levels: GroupLevel[] = groups.map((group) => ({
+    group,
+    entry: nearest(group) ?? outermost,
+  }));
+  return { forge, levels };
 }
 
-/** The nearest `crunch-it-settings` Project up to the allow-list entry. */
-async function groupLayer(
+/** One group's `crunch-it-settings` Project; absent or empty ones add nothing. */
+async function readGroupLevel(
   deps: RunConfigDeps,
   context: ForgeContext,
+  forge: RunConfigHost["forges"][number],
+  level: GroupLevel,
 ): Promise<Result<ReadLayer>> {
-  const found = groupEntry(deps.host, context);
-  if (!found) return { ok: true, value: noLayer };
-  const { forge, entry, namespace } = found;
+  const { entry } = level;
   const tokenEnv =
     forge.credentials[entry.discoveryCredential ?? entry.credential]?.tokenEnv;
   const token = tokenEnv === undefined ? undefined : deps.access.env[tokenEnv];
@@ -132,24 +147,41 @@ async function groupLayer(
     signal: deps.signal,
     fetch: deps.access.fetch,
   });
-  for (const group of groupsUpTo(namespace, entry.group)) {
-    const path = `${group}/${settingsProjectName}`;
-    const project = await client.project(path);
-    if (!project.ok && project.status === 404) continue;
-    if (!project.ok)
-      return { ok: false, error: `reading ${path}: ${project.error}` };
-    if (project.value.default_branch === null)
-      return { ok: true, value: noLayer };
-    return readLayer(
-      `group settings file in ${path}`,
-      client.fileRaw(
-        project.value.id,
-        configFileName,
-        project.value.default_branch,
-      ),
-    );
+  const path = `${level.group}/${settingsProjectName}`;
+  const project = await client.project(path);
+  if (!project.ok && project.status === 404)
+    return { ok: true, value: noLayer };
+  if (!project.ok)
+    return { ok: false, error: `reading ${path}: ${project.error}` };
+  if (project.value.default_branch === null)
+    return { ok: true, value: noLayer };
+  return readLayer(
+    `group settings file in ${path}`,
+    client.fileRaw(
+      project.value.id,
+      configFileName,
+      project.value.default_branch,
+    ),
+  );
+}
+
+/**
+ * Every `crunch-it-settings` Project from the outermost allow-list entry down
+ * to the Project's group, top first (ADR 0005).
+ */
+async function groupLayers(
+  deps: RunConfigDeps,
+  context: ForgeContext,
+): Promise<Result<ReadLayer[]>> {
+  const found = groupLevels(deps.host, context);
+  if (!found) return { ok: true, value: [] };
+  const layers: ReadLayer[] = [];
+  for (const level of found.levels) {
+    const read = await readGroupLevel(deps, context, found.forge, level);
+    if (!read.ok) return read;
+    layers.push(read.value);
   }
-  return { ok: true, value: noLayer };
+  return { ok: true, value: layers };
 }
 
 async function hostPrompts(paths: RunConfigHost["prompts"]) {
@@ -231,8 +263,8 @@ export async function resolveRunConfig(
 ): Promise<Result<RunConfig>> {
   const ref = await configRef(context, mergeRequest.target_branch);
   if (!ref.ok) return ref;
-  const group = await groupLayer(deps, context);
-  if (!group.ok) return group;
+  const groups = await groupLayers(deps, context);
+  if (!groups.ok) return groups;
   const project = await readLayer(
     "project file",
     context.forge.fileRaw(context.projectId, configFileName, ref.value.name),
@@ -243,7 +275,7 @@ export async function resolveRunConfig(
   const command = commandOverrideLayer(overridableKeys, overrides);
   const { config, hash } = resolveReviewConfig([
     hostLayer(deps.host),
-    group.value.layer ?? {},
+    ...groups.value.map((group) => group.layer ?? {}),
     project.value.layer ?? {},
     command.ok ? command.value : {},
   ]);
@@ -254,7 +286,7 @@ export async function resolveRunConfig(
       config,
       hash,
       notices: [
-        ...group.value.notices,
+        ...groups.value.flatMap((group) => group.notices),
         ...project.value.notices,
         ...(command.ok
           ? []

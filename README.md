@@ -57,7 +57,7 @@ That starts every role in one process on port 8080. Runs need a model, so set `m
 
 ### Configuration
 
-- Layers: built-in defaults, host config, a group settings project, `.crunch-it.yml` in the repository, then per-command overrides. A generated JSON Schema gives editors completion.
+- Layers: built-in defaults, host config, a settings project in each ancestor group (stacked top-down, so a parent group's guidance reaches every subgroup), `.crunch-it.yml` in the repository, then per-command overrides. A generated JSON Schema gives editors completion.
 - Path-specific instructions, ignore globs, ignored authors and labels, language and prompt replacements.
 - Model roles for review and summary with a fallback on the last attempt, and a host price table.
 
