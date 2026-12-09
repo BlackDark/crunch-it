@@ -56,12 +56,20 @@ async function allowWebhooksToTheHost(rootToken: string) {
   }
 }
 
-export default async function setup(project: TestProject) {
+/** Idempotent; CI also runs this file directly to build the GitLab seed. */
+async function prepareGitlab() {
   const rootToken = (await existingRootToken()) ?? (await createRootToken());
   await allowWebhooksToTheHost(rootToken);
+  return rootToken;
+}
+
+export default async function setup(project: TestProject) {
+  const rootToken = await prepareGitlab();
   project.provide("gitlabUrl", gitlabUrl);
   project.provide("gitlabRootToken", rootToken);
 }
+
+if (import.meta.main) await prepareGitlab();
 
 declare module "vitest" {
   export interface ProvidedContext {

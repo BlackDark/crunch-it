@@ -214,6 +214,27 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
+      - id: seed-key
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: seed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitlab-seed
+          key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
+      # Pulls and boots GitLab in the background while the toolchain installs (the process outlives the step),
+      # from the seed when there is one.
+      - run: |
+          {
+            docker compose --profile gitlab create gitlab
+            date -u +"%T created"
+            if [ "$SEEDED" = true ]; then .github/scripts/gitlab-seed.sh restore "$RUNNER_TEMP/gitlab-seed"; fi
+            date -u +"%T restored"
+            docker compose --profile gitlab up --detach --wait --wait-timeout 900 postgres gitlab
+            date -u +"%T healthy"
+          } > "$RUNNER_TEMP/compose.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/compose.pid"
+        env:
+          SEEDED: ${{ steps.seed.outputs.cache-hit }}
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache_save: false
@@ -225,9 +246,50 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      - run: mise run test:gitlab -- --shard="$SHARD/6"
+      - run: |
+          while kill -0 "$(cat "$RUNNER_TEMP/compose.pid")" 2> /dev/null; do sleep 1; done
+          cat "$RUNNER_TEMP/compose.log"
+          mise run test:gitlab -- --shard="$SHARD/6"
         env:
           SHARD: ${{ matrix.shard }}
+
+  # Builds the GitLab seed that the test-gitlab shards restore: the volumes of a booted GitLab with the root
+  # token the global setup creates. Only on main, so release PRs can restore it, and only when the cache for
+  # this GitLab config and month is missing; the month keeps the 300-day root token from expiring.
+  gitlab-seed:
+    needs: changes
+    if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.changes.outputs.sha }}
+          persist-credentials: false
+      - id: seed-key
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: seed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitlab-seed
+          key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
+          lookup-only: true
+      - if: steps.seed.outputs.cache-hit != 'true'
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache_save: false
+      - if: steps.seed.outputs.cache-hit != 'true'
+        run: |
+          docker compose --profile gitlab up --detach --wait --wait-timeout 900 gitlab
+          node apps/server/src/test-support/gitlab/global-setup.ts
+          docker compose --profile gitlab stop gitlab
+          mkdir -p "$RUNNER_TEMP/gitlab-seed"
+          .github/scripts/gitlab-seed.sh save "$RUNNER_TEMP/gitlab-seed"
+      - if: steps.seed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitlab-seed
+          key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
 
   test-isolation:
     needs: changes
