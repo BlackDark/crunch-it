@@ -17,7 +17,7 @@ const fenceAmbiguity = /^ {0,3}(<|\[[^\]]*\]:)/;
 function stripMarkers(text: string) {
   let current = text;
   for (;;) {
-    const next = current.replace(/<!--|-->|crunch-it:/g, "");
+    const next = current.replace(/<!--|--!?>|crunch-it:/g, "");
     if (next === current) return current;
     current = next;
   }
@@ -136,6 +136,6 @@ export function renderNote(parts: NoteParts) {
 }
 
 export function noteMarker(body: string) {
-  const lines = body.replace(/\s+$/, "").split("\n");
+  const lines = body.trimEnd().split("\n");
   return hiddenMarkerLine.exec(lines.at(-1)?.trim() ?? "")?.[1];
 }
