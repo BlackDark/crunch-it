@@ -64,7 +64,7 @@ export async function webhookSync({
   const errors: string[] = [];
   for (const { project: row, baseUrl, secretRef } of rows) {
     if (row.registerWebhook && row.webhookId === null) continue;
-    if (row.webhookId !== null) {
+    if (row.registerWebhook && row.webhookId !== null) {
       const client = clientFor(baseUrl, secretRef, env);
       if (!client.ok) {
         errors.push(`${row.path}: ${client.error}`);

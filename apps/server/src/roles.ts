@@ -25,8 +25,12 @@ const onboardingIntervalMs = 10 * 60 * 1000;
 
 function startOnboarding(sql: Sql, config: HostConfig) {
   const sync = async () => {
-    const result = await syncAllowList({ sql, config, env: process.env });
-    if (!result.ok) console.error(`onboarding: ${result.error}`);
+    try {
+      const result = await syncAllowList({ sql, config, env: process.env });
+      if (!result.ok) console.error(`onboarding: ${result.error}`);
+    } catch (error) {
+      console.error(`onboarding: ${(error as Error).message}`);
+    }
   };
   void sync();
   setInterval(sync, onboardingIntervalMs).unref();

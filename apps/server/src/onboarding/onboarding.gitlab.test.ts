@@ -321,6 +321,89 @@ describe("onboarding a project on GitLab CE", () => {
     expect(await gitlab.hooks(app.id)).toEqual([]);
   });
 
+  it("removing the forge disables its projects, and a hook its gone token cannot delete stays and is reported", async () => {
+    const app = await gitlab.createProject(group.id, "orphaned");
+    const bot = await gitlab.createProjectAccessToken(
+      app.id,
+      accessLevel.maintainer,
+    );
+    await onboard({
+      credentials: { bot: bot.token },
+      projects: [{ project: app.path, credential: "bot" }],
+    });
+    const before = await projectRow(app.id);
+
+    const result = await syncAllowList({
+      sql,
+      config: hostConfigSchema.parse({
+        command: "worker",
+        databaseUrl,
+        publicUrl,
+        webhookSecret: secretV1,
+        forges: [
+          {
+            baseUrl: "https://other.example.com/",
+            credentials: { other: { tokenEnv: "TOKEN_OTHER" } },
+          },
+        ],
+      }),
+      env: {},
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: [
+        "https://other.example.com/: environment variable TOKEN_OTHER is not set",
+        `${app.path}: webhook not deleted: environment variable TOKEN_BOT is not set`,
+      ].join("\n"),
+    });
+    expect(await projectRow(app.id)).toMatchObject({
+      enabled: false,
+      webhookId: before.webhookId,
+    });
+    expect(await gitlab.hooks(app.id)).toEqual([
+      expect.objectContaining({ id: before.webhookId }),
+    ]);
+  });
+
+  it("switching to registerWebhook false forgets the registered hook, so webhook sync with a Developer token succeeds", async () => {
+    const app = await gitlab.createProject(group.id, "switched");
+    const maintainer = await gitlab.createProjectAccessToken(
+      app.id,
+      accessLevel.maintainer,
+    );
+    const developer = await gitlab.createProjectAccessToken(
+      app.id,
+      accessLevel.developer,
+    );
+    const credentials = { bot: maintainer.token, dev: developer.token };
+    await onboard({
+      credentials,
+      projects: [{ project: app.path, credential: "bot" }],
+    });
+    const switched = {
+      credentials,
+      projects: [
+        { project: app.path, credential: "dev", registerWebhook: false },
+      ],
+    };
+
+    await onboard(switched);
+
+    const row = await projectRow(app.id);
+    expect(row).toMatchObject({
+      registerWebhook: false,
+      webhookId: null,
+      enabled: true,
+    });
+    expect(await gitlab.hooks(app.id)).toEqual([
+      expect.objectContaining({ url: `${publicUrl}/webhooks/${row.id}` }),
+    ]);
+    const synced = await webhookCli(["sync"], switched);
+    expect(synced).toMatchObject({ code: 0, stderr: "" });
+    expect(synced.stdout).toContain(`${app.path}: key version 1`);
+  });
+
   it("master secret rotation keeps hooks working, and webhook sync moves them in place to the new key version", async () => {
     const app = await gitlab.createProject(group.id, "rotated");
     await gitlab.createMergeRequest(app, {
