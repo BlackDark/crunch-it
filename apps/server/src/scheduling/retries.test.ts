@@ -166,9 +166,13 @@ describe("resuming publishing Runs", () => {
 
     await expect
       .poll(() => h.runRows(id))
-      .toEqual([expect.objectContaining({ state: "publishing" })]);
+      .toEqual([
+        expect.objectContaining({
+          state: "publishing",
+          waitMs: expect.toSatisfy((ms: number) => ms > 29_000),
+        }),
+      ]);
     const [backedOff] = await h.runRows(id);
-    expect(backedOff?.waitMs).toBeGreaterThan(29_000);
     await h.schedule({ kind: "reply", window: "command", explicit: true }, id);
     await sleep(300);
     expect(h.executions).toHaveLength(1);
