@@ -5,7 +5,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defaultBudgets, noteMarker, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { noProfile } from "../engine/execution.ts";
 import {
   type Scenario,
@@ -18,7 +17,7 @@ import { reviewExecution } from "../publishing/review-execution.ts";
 import { createRepoCache } from "../repo-cache/repo-cache.ts";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import { startWorker } from "../scheduling/worker.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   type AccessToken,
   accessLevel,
@@ -177,9 +176,7 @@ async function setUp(options: Options = {}): Promise<Setup> {
     ["read_api"],
   );
 
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   onTestFinished(() => sql.end());
   const [forge] = await sql<{ id: string }[]>`

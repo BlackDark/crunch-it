@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
-import { onTestFinished } from "vitest";
+import { inject, onTestFinished } from "vitest";
+import { databaseUrl } from "./template-database.ts";
 
 function adminUrl() {
   const url = process.env.TEST_DATABASE_URL;
@@ -11,10 +12,14 @@ function adminUrl() {
   return url;
 }
 
-export async function createTestDatabase() {
+async function createDatabase(template: string | undefined) {
   const name = `test_${Date.now()}_${randomBytes(6).toString("hex")}`;
   const admin = postgres(adminUrl(), { max: 1, onnotice: () => {} });
-  await admin.unsafe(`create database ${name}`);
+  await admin.unsafe(
+    template
+      ? `create database ${name} template ${template}`
+      : `create database ${name}`,
+  );
   await admin.end();
   try {
     onTestFinished(async () => {
@@ -25,7 +30,15 @@ export async function createTestDatabase() {
   } catch {
     // outside a test: the stale sweep removes it
   }
-  const url = new URL(adminUrl());
-  url.pathname = `/${name}`;
-  return url.toString();
+  return databaseUrl(adminUrl(), name);
+}
+
+/** An empty database, for tests of migrating itself. */
+export function createTestDatabase() {
+  return createDatabase(undefined);
+}
+
+/** A database with every migration applied, cloned from the template. */
+export function createMigratedTestDatabase() {
+  return createDatabase(inject("templateDatabase"));
 }

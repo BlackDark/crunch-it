@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import {
   type EngineExecutionDeps,
   engineExecution,
@@ -15,7 +14,7 @@ import {
 import { createScheduler } from "../scheduling/scheduler.ts";
 import { rowLiveState, startWorker } from "../scheduling/worker.ts";
 import { runCli } from "../test-support/cli.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   extensionPackage,
   startNpmRegistry,
@@ -55,9 +54,7 @@ const limits = {
 };
 
 async function setup() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 6, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const registry = await startNpmRegistry([writer]);

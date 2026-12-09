@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { runCli } from "../test-support/cli.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 
 async function webhookCli(args: string[]) {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   return runCli(["webhook", ...args], {
     DATABASE_URL: databaseUrl,
     CRUNCH_IT_WEBHOOK_SECRET: "a-master-secret-of-at-least-32-chars",

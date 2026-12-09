@@ -13,9 +13,11 @@ import { join } from "node:path";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "./db/migrate.ts";
 import { runCli, startCli } from "./test-support/cli.ts";
-import { createTestDatabase } from "./test-support/database.ts";
+import {
+  createMigratedTestDatabase,
+  createTestDatabase,
+} from "./test-support/database.ts";
 import {
   extensionPackage,
   startNpmRegistry,
@@ -123,9 +125,7 @@ describe("role health endpoint", () => {
 
 describe("api role webhook ingress", () => {
   it("stores a valid event with GitLab and the worker unreachable", async () => {
-    const databaseUrl = await createTestDatabase();
-    const migrated = await migrateDatabase(databaseUrl);
-    if (!migrated.ok) throw new Error(migrated.error);
+    const databaseUrl = await createMigratedTestDatabase();
     const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
     const { forgeInstanceId, projectId } = await seedProject(sql, {});
     const configPath = join(
@@ -190,9 +190,7 @@ describe("api role webhook ingress", () => {
 
 describe.each(["builder", "all"])("%s role", (role) => {
   it("seeds the spec from the host config on first start and builds it", async () => {
-    const databaseUrl = await createTestDatabase();
-    const migrated = await migrateDatabase(databaseUrl);
-    if (!migrated.ok) throw new Error(migrated.error);
+    const databaseUrl = await createMigratedTestDatabase();
     const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
     const registry = await startNpmRegistry([
       extensionPackage("crunch-tools", "1.0.0", "fixture_tool"),
@@ -251,9 +249,7 @@ describe("worker loop", () => {
   it.each(["worker", "all"])(
     "%s claims a due Run, reads the Forge before it starts and exits on SIGTERM",
     async (role) => {
-      const databaseUrl = await createTestDatabase();
-      const migrated = await migrateDatabase(databaseUrl);
-      if (!migrated.ok) throw new Error(migrated.error);
+      const databaseUrl = await createMigratedTestDatabase();
       const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
       const { projectId } = await seedProject(sql, {});
       const [changeRequest] = await sql<{ id: string }[]>`

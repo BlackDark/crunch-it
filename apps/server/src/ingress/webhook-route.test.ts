@@ -6,8 +6,7 @@ import {
 } from "@crunch-it/core";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { type ProjectSetup, seedProject } from "../test-support/project.ts";
 import {
   noteEventChannel,
@@ -33,9 +32,7 @@ async function fixture(name: string) {
 }
 
 async function ingress(setup: ProjectSetup = {}) {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   connections.push(sql);
 

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { startSupervisor } from "../runner/supervisor.ts";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import {
@@ -12,7 +11,7 @@ import {
   rowLiveState,
   startWorker,
 } from "../scheduling/worker.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import { makeRunDir, sampleSnapshot } from "../test-support/run-dir.ts";
 import type { RunReport } from "./client.ts";
@@ -53,9 +52,7 @@ const findingScenario: Scenario = {
 };
 
 async function database() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   cleanups.push(() => sql.end());
   return sql;

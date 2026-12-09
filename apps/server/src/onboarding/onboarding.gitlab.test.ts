@@ -12,10 +12,9 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { migrateDatabase } from "../db/migrate.ts";
 import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
 import { runCli } from "../test-support/cli.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   accessLevel,
   type GitlabAdmin,
@@ -46,9 +45,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  databaseUrl = await createMigratedTestDatabase();
   sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   db = drizzle(sql);
   group = await gitlab.createGroup(uniqueName("crunch-it-test"));

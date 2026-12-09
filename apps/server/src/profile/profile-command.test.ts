@@ -1,8 +1,7 @@
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { runCli } from "../test-support/cli.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { markReady, specRows } from "../test-support/profile.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -13,9 +12,7 @@ afterEach(async () => {
 const sha = "0123456789abcdef0123456789abcdef01234567";
 
 async function setup() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const profile = (...args: string[]) =>
