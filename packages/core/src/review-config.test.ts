@@ -4,6 +4,7 @@ import {
   approvalEnabled,
   commandOverrideLayer,
   configJsonSchema,
+  enabledGuideRows,
   type Finding,
   hostConfigSchema,
   hostLayer,
@@ -92,6 +93,29 @@ describe("resolveReviewConfig", () => {
       ignoreAuthors: ["renovate-bot"],
       ignoreLabels: ["no-review", "wip"],
     });
+  });
+
+  it("shows every Reviewer Guide row and no effort label by default, and a layer turns single rows off or on", () => {
+    expect(enabledGuideRows(resolveReviewConfig([]).config)).toEqual([
+      "effort",
+      "risk",
+      "focusFiles",
+      "tests",
+    ]);
+    const group = readConfigLayer(
+      "group settings",
+      "statusComment:\n  reviewerGuide: { risk: false, tests: false }\n",
+    );
+    const project = readConfigLayer(
+      "project file",
+      "statusComment:\n  reviewerGuide: { tests: true }\nlabels:\n  effort: true\n",
+    );
+    const { config } = resolveReviewConfig(
+      [group, project].map((read) => read.layer ?? {}),
+    );
+    expect(enabledGuideRows(config)).toEqual(["effort", "focusFiles", "tests"]);
+    expect(config.labels.effort).toBe(true);
+    expect(resolveReviewConfig([]).config.labels.effort).toBe(false);
   });
 
   it("hashes equal configs equally and different ones differently", () => {

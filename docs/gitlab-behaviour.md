@@ -213,6 +213,12 @@ Observed for #13 with a root token on the same image. `POST .../approve` with th
 
 Consequence: read `GET .../approvals` before approving or unapproving instead of treating 401 as success. The compare API never hands over a file over GitLab's diff limits, so the byte cap treats a collapsed or `too_large` file as over it and leaves it out with a notice.
 
+### Q24. Labels from `add_labels`
+
+Observed for #31 on CE 19.6.2 with a Developer project access token: `PUT /projects/:id/merge_requests/:iid` with `add_labels=review-effort::3` on a project without that label created the project label and set it, and a later call with `add_labels=review-effort::1` and the other four levels in `remove_labels` left only `review-effort::1` (`apps/server/src/publishing/reviewer-guide.gitlab.test.ts`).
+
+Consequence: the effort label needs no setup and no Maintainer role.
+
 ## Not verifiable here
 
 These need a paid tier or another version. Commands assume `GITLAB=https://gitlab.example.com`, a test project id `$P`, a merge request `$MR` and a Developer project access token `$BOT`.

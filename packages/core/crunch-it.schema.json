@@ -119,6 +119,39 @@
         }
       },
       "additionalProperties": false
+    },
+    "statusComment": {
+      "type": "object",
+      "properties": {
+        "reviewerGuide": {
+          "type": "object",
+          "properties": {
+            "effort": {
+              "type": "boolean"
+            },
+            "risk": {
+              "type": "boolean"
+            },
+            "focusFiles": {
+              "type": "boolean"
+            },
+            "tests": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "labels": {
+      "type": "object",
+      "properties": {
+        "effort": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

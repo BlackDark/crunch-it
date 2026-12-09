@@ -50,7 +50,7 @@ import { type ReviewScope, reviewScope } from "./review-scope.ts";
 import { reviewerStateNotice } from "./reviewer-state.ts";
 import { runCost } from "./run-cost.ts";
 import {
-  latestWalkthrough,
+  latestOverview,
   type RunFailure,
   updateStatusComment,
 } from "./status-comment.ts";
@@ -67,10 +67,7 @@ export type ReviewExecutionDeps = Omit<EngineExecutionDeps, "prepare"> &
     diffRefsRetryMs?: number;
   };
 
-type RunState = {
-  walkthrough?: string;
-  notices: string[];
-};
+type RunState = { notices: string[] };
 
 async function publishStaged(
   deps: ReviewExecutionDeps,
@@ -96,7 +93,6 @@ async function publish(
   control: RunControl,
   view: RunState,
 ): Promise<RunOutcome | undefined> {
-  view.walkthrough = report.walkthrough;
   if (report.stopReason !== "completed") return undefined;
   if (run.kind === "reply" && report.replies.length === 0) return undefined;
   let plan: RunPlan | undefined;
@@ -123,6 +119,8 @@ async function publish(
         select: (fresh) => selectFindings(configured.runConfig.config, fresh),
         resolutions: report.resolutions,
         walkthrough: report.walkthrough,
+        guide: report.guide,
+        effortLabels: configured.runConfig.config.labels.effort,
       }),
     );
   }
@@ -159,7 +157,6 @@ async function updateStatus(
       state: current.state,
       headSha: run.headSha,
     },
-    walkthrough: view.walkthrough,
     notices: view.notices,
     simulated: deps.simulated,
     cost: await runCost(deps.sql, run),
@@ -332,7 +329,6 @@ async function resume(
   view: RunState,
 ): Promise<Executed> {
   const plan = run.plan as RunPlan;
-  if (plan.kind === "review") view.walkthrough = plan.walkthrough ?? undefined;
   const published = await publishPlan(deps, context, run, plan, lease);
   if (published.notice) view.notices.push(published.notice);
   return { outcome: published.outcome, writeStatus: plan.kind === "review" };
@@ -352,7 +348,7 @@ async function reevaluate(
   input: { scope: ReviewScope; policy: ReviewPolicy },
 ): Promise<RunOutcome> {
   const { lease, control, view } = running;
-  view.walkthrough = await latestWalkthrough(deps.sql, run.changeRequestId);
+  const kept = await latestOverview(deps.sql, run.changeRequestId);
   const plan = await control.startPublishing((tx) =>
     stageReview(tx, run, {
       headSha: input.scope.headSha,
@@ -363,7 +359,9 @@ async function reevaluate(
       findings: [],
       select: (findings) => findings,
       resolutions: [],
-      walkthrough: view.walkthrough,
+      walkthrough: kept.walkthrough,
+      guide: kept.guide,
+      effortLabels: false,
     }),
   );
   return publishStaged(deps, context, run, plan, { lease, view });

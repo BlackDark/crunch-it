@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { noteMarker, type Price, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { expect, onTestFinished } from "vitest";
+import type { RunConfigHost } from "../../config/run-config.ts";
 import { noProfile, type RoleModels } from "../../engine/execution.ts";
 import {
   type Scenario,
@@ -102,6 +103,7 @@ export type RunWorkerOptions = {
   prices?: Record<string, Price>;
   /** Replaces the scenario model's roles. */
   models?: (scenario: RoleModels) => RoleModels;
+  host?: Partial<RunConfigHost>;
 };
 
 /** Starts a worker that reviews with a scenario model; returns its stop. */
@@ -124,7 +126,7 @@ export async function startReviewWorker(
       maxSizeBytes: 1 << 30,
     }),
     forge,
-    host: testHost,
+    host: { ...testHost, ...options.host },
     mode: "development",
     models: options.models?.(models) ?? models,
     prices: options.prices,

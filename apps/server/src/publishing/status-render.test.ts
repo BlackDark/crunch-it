@@ -308,6 +308,80 @@ describe("renderStatus", () => {
     expect(rendered.match(/Walkthrough/g)).toHaveLength(1);
   });
 
+  describe("Reviewer Guide", () => {
+    const guide = {
+      effort: 2,
+      effortReason: "one new script, no shared code touched",
+      risk: "medium" as const,
+      riskReason: "writes files | from a user-given path\nanywhere",
+      focusFiles: ["scripts/export.py", "scripts/lib.py"],
+      tests: "no" as const,
+      testsReason: "none for the new script",
+    };
+
+    it("renders every row collapsed between the findings and the walkthrough, with effort and risk in the summary", () => {
+      const rendered = body(view({ guide, walkthrough: "- Adds a script." }));
+      expect(rendered).toContain(
+        [
+          "<details><summary>Reviewer guide · effort 2/5 · risk 🟡 medium</summary>",
+          "",
+          "| | |",
+          "|---|---|",
+          "| ⏱️ **Effort to review** | 2 🔵🔵⚪⚪⚪ simple: one new script, no shared code touched |",
+          "| ⚠️ **Risk** | 🟡 medium: writes files \\| from a user-given path anywhere |",
+          "| 📂 **Focus files** | `scripts/export.py`, `scripts/lib.py` |",
+          "| 🧪 **Tests** | ❌ no: none for the new script |",
+          "",
+          "</details>",
+        ].join("\n"),
+      );
+      expect(rendered.indexOf("Open findings")).toBeLessThan(
+        rendered.indexOf("Reviewer guide"),
+      );
+      expect(rendered.indexOf("Reviewer guide")).toBeLessThan(
+        rendered.indexOf("Walkthrough"),
+      );
+    });
+
+    it("leaves out a row that is off or that the model did not report", () => {
+      const { risk: _, riskReason: __, tests: ___, ...partial } = guide;
+      const rendered = body(view({ guide: partial }));
+      expect(rendered).toContain(
+        "<summary>Reviewer guide · effort 2/5</summary>",
+      );
+      expect(rendered).toContain("Effort to review");
+      expect(rendered).toContain("Focus files");
+      expect(rendered).not.toContain("Risk");
+      expect(rendered).not.toContain("Tests");
+    });
+
+    it("keeps model text inside its cell as plain text and drops the colon of a missing reason", () => {
+      const rendered = body(
+        view({
+          guide: {
+            effort: 1,
+            risk: "high",
+            riskReason: "a \\| b </details> [x](http://e.x)",
+            focusFiles: ["odd|name.ts"],
+          },
+        }),
+      );
+      expect(rendered).toContain("| 1 🔵⚪⚪⚪⚪ trivial |");
+      expect(rendered).toContain(
+        "| 🔴 high: a \\\\\\| b \\</details\\> \\[x\\](http://e.x) |",
+      );
+      expect(rendered).toContain("| 📂 **Focus files** | `odd\\|name.ts` |");
+      expect(rendered.match(/<\/details>/g)).toHaveLength(
+        rendered.match(/<details>/g)?.length ?? 0,
+      );
+    });
+
+    it("has no section when every row is off", () => {
+      expect(body(view({ guide: {} }))).not.toContain("Reviewer guide");
+      expect(body(view())).not.toContain("Reviewer guide");
+    });
+  });
+
   it("marks a simulated Review and keeps the marker last", () => {
     const rendered = body(view({ simulated: true }));
     expect(rendered).toContain("Simulated review");

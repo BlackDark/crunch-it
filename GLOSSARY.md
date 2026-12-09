@@ -50,6 +50,10 @@ _Avoid_: result, status
 The single note per Change Request that the Bot User edits in place. It shows the newest Review's Verdict and open Findings, the running state, the Run history, and the cost.
 _Avoid_: progress comment
 
+**Reviewer Guide**:
+The collapsed section of the Status Comment that tells a human where to start: review effort, risk, focus files and tests, each row switchable. Information only; it never changes the Verdict.
+_Avoid_: summary, review summary
+
 **Context Ref**:
 The git ref from which skills and `AGENTS.md` are read for a Run. Defaults to the target branch.
 

@@ -9,6 +9,7 @@ import { basename, join } from "node:path";
 import {
   type EngineEvent,
   engineStartSchema,
+  type GuideRow,
   type ModelRole,
   type RunSnapshot,
   type StopReason,
@@ -22,7 +23,12 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { createConfinedTools } from "./confined-tools.ts";
-import { findingTools, snapshotTools } from "./review-tools.ts";
+import {
+  askedGuideRows,
+  findingTools,
+  guideTools,
+  snapshotTools,
+} from "./review-tools.ts";
 import { readSnapshot } from "./snapshot.ts";
 
 type Emit = (event: EngineEvent) => void;
@@ -134,6 +140,29 @@ function prompt(
     (_, key) => values[key] ?? "",
   );
   return config.instructions ? `${text}\n\n${config.instructions}` : text;
+}
+
+const guideAsks: Record<GuideRow, string> = {
+  effort:
+    "`effort`, how much work reviewing the whole change takes, from 1 (trivial) to 5 (very complex), with `effortReason`",
+  risk: "`risk` (`low`, `medium` or `high`), how much could break if the change is wrong, such as a migration, auth or shared code, with `riskReason`",
+  focusFiles:
+    "`focusFiles`, at most 3 changed files a human reviewer should read first",
+  tests:
+    "`tests` (`yes`, `partly` or `no`), whether the change adds or updates tests for what it changes, with `testsReason`",
+};
+
+/** Asks for the Reviewer Guide after the review prompt, also after a host's own template. */
+function withGuideRequest(text: string, snapshot: RunSnapshot) {
+  const rows = askedGuideRows(snapshot);
+  if (rows.length === 0) return text;
+  const { language } = snapshot.config;
+  const asks = rows.map((row) => `- ${guideAsks[row]}`);
+  return [
+    text,
+    `Before you answer, call \`submit_reviewer_guide\` once for the whole change, not only the diff of this review; \`list_changed_files\` lists every file. Give each reason as one short sentence in ${language}:`,
+    asks.join("\n"),
+  ].join("\n\n");
 }
 
 const textOf = (message: AssistantMessage) =>
@@ -270,7 +299,9 @@ export async function executeRun(input: unknown, emit: Emit) {
       ...built.skillRoots,
     ])),
     ...snapshotTools(snapshot),
-    ...(reviews ? findingTools(snapshot, emit) : []),
+    ...(reviews
+      ? [...findingTools(snapshot, emit), ...guideTools(snapshot, emit)]
+      : []),
   ];
   const session = await built.open(tools);
   let phase: Phase = { role: "review", messages: [] };
@@ -296,11 +327,14 @@ export async function executeRun(input: unknown, emit: Emit) {
   try {
     if (reviews) {
       const review = await ask(
-        prompt(snapshot.config, "review", {
-          language,
-          title: snapshot.changeRequest.title,
-          description: snapshot.changeRequest.description,
-        }),
+        withGuideRequest(
+          prompt(snapshot.config, "review", {
+            language,
+            title: snapshot.changeRequest.title,
+            description: snapshot.changeRequest.description,
+          }),
+          snapshot,
+        ),
       );
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);

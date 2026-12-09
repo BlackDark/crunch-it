@@ -285,4 +285,41 @@ describe("updateStatusComment", () => {
     expect(body).toContain("Reviewing `a71d2c0f` (Run 1, started");
     expect(body).not.toContain("Run history");
   });
+  it("shows the walkthrough and Reviewer Guide of the published Review, never those of a Run that is still going or failed", async () => {
+    const s = await setup();
+    const published = {
+      kind: "review",
+      headSha: head,
+      resolve: [],
+      walkthrough: "- Published walkthrough.",
+      guide: { effort: 2, effortReason: "Published guide." },
+    };
+    await s.run("completed", 30, published);
+    const unpublished = {
+      ...published,
+      walkthrough: "- Unpublished walkthrough.",
+      guide: { effort: 5, effortReason: "Unpublished guide." },
+    };
+    const failed = await s.run("failed", 10, unpublished);
+    const running = await s.run("running", 1);
+    const write = (id: number, state: string) =>
+      updateStatusComment(s.sql, s.context, {
+        changeRequestId: s.changeRequestId,
+        create: true,
+        current: { id, kind: "review", state, headSha: head },
+        notices: [],
+        simulated: false,
+      });
+
+    for (const [id, state] of [
+      [running, "running"],
+      [failed, "failed"],
+    ] as const) {
+      expect((await write(id, state)).ok).toBe(true);
+      const body = s.gitlab.notes[0]?.body ?? "";
+      expect(body).toContain("Published walkthrough.");
+      expect(body).toContain("effort 2/5");
+      expect(body).not.toContain("Unpublished");
+    }
+  });
 });

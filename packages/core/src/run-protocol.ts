@@ -115,6 +115,26 @@ export const resolutionSchema = z.strictObject({
 });
 export type Resolution = z.infer<typeof resolutionSchema>;
 
+export const guideRows = ["effort", "risk", "focusFiles", "tests"] as const;
+export type GuideRow = (typeof guideRows)[number];
+export const riskLevels = ["low", "medium", "high"] as const;
+export const testCoverage = ["yes", "partly", "no"] as const;
+const guideReason = z.string().trim().min(1).max(200);
+
+/** The Status Comment's Reviewer Guide; a row the Run did not ask for is absent. */
+export const reviewerGuideSchema = z
+  .strictObject({
+    effort: z.number().int().min(1).max(5),
+    effortReason: guideReason,
+    risk: z.enum(riskLevels),
+    riskReason: guideReason,
+    focusFiles: z.array(z.string().min(1)).min(1).max(3),
+    tests: z.enum(testCoverage),
+    testsReason: guideReason,
+  })
+  .partial();
+export type ReviewerGuide = z.infer<typeof reviewerGuideSchema>;
+
 export const usageSchema = z.strictObject({
   role: z.enum(modelRoles),
   model: z.string(),
@@ -149,6 +169,7 @@ export const engineEventSchema = z.discriminatedUnion("type", [
   event("reply", { discussionId: z.string().min(1), text: z.string() }),
   event("walkthrough", { text: z.string() }),
   event("walkthrough_failed", { error: z.string() }),
+  event("guide", { guide: reviewerGuideSchema }),
   event("end", {
     stopReason: z.enum(stopReasons),
     message: z.string(),
@@ -181,8 +202,19 @@ export const runSnapshotSchema = z.strictObject({
   openFindings: z.array(
     findingSchema.omit({ suggestion: true }).extend({ id: z.string() }),
   ),
+  /** Every file of the whole change, also on an incremental Review, with its added and removed lines. */
+  changedFiles: z
+    .array(
+      z.strictObject({
+        path: z.string(),
+        added: z.number().int().nonnegative(),
+        removed: z.number().int().nonnegative(),
+      }),
+    )
+    .default([]),
   config: z.strictObject({
     language: z.string(),
+    reviewerGuide: z.array(z.enum(guideRows)).default([]),
     instructions: z.string().optional(),
     suggestionMaxLines: z.number().int().nonnegative(),
     /** Host replacements of whole prompt templates. */
