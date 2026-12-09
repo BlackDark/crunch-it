@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/BlackDark/crunch-it/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* **config:** stack group settings across ancestor groups ([0442871](https://github.com/BlackDark/crunch-it/commit/044287139416fdcd15266f102dbb2f66905c10b6)), closes [#44](https://github.com/BlackDark/crunch-it/issues/44)
+* **learnings:** teach the Bot User Project conventions (experimental) ([ba82da3](https://github.com/BlackDark/crunch-it/commit/ba82da3f6597eddd01d7cb9ef3b1a484c1c7295f)), closes [#47](https://github.com/BlackDark/crunch-it/issues/47)
+* **metrics:** serve Prometheus metrics on their own port ([f909e64](https://github.com/BlackDark/crunch-it/commit/f909e64aacd002defa77b6d616b32e65dff50727)), closes [#46](https://github.com/BlackDark/crunch-it/issues/46)
+* **usage:** report cost and usage per Project and group ([21a48cc](https://github.com/BlackDark/crunch-it/commit/21a48cc92013de05b518838c1ba61c4eee355473)), closes [#45](https://github.com/BlackDark/crunch-it/issues/45)
+
 ## [0.2.0](https://github.com/BlackDark/crunch-it/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 
