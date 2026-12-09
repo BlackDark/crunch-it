@@ -300,12 +300,15 @@ export async function scheduleRun(
   );
 }
 
-/** The newest Run once it has ended. */
+/** The newest Run once it has ended, skipping retry delays. */
 export async function settledRun(setup: Setup) {
   let row: { state: string; error: string | null } | undefined;
   await expect
     .poll(
       async () => {
+        await setup.sql`
+          update run set not_before = now()
+          where change_request_id = ${setup.changeRequestId} and state = 'retry_wait'`;
         [row] = await setup.sql<{ state: string; error: string | null }[]>`
           select state, error from run where change_request_id = ${setup.changeRequestId}
           order by id desc limit 1`;
