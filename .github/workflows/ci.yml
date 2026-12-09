@@ -242,6 +242,11 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      # Imports the layer cache the last release build pushed (release.yml), so only the source layers build here.
+      # The global setup's `docker compose up --build` then finds every layer in the same (default) builder.
+      - run: >-
+          docker build --tag crunch-it:isolation
+          --cache-from "type=registry,ref=ghcr.io/${GITHUB_REPOSITORY,,}:buildcache-amd64" .
       - run: mise run test:isolation
 
   actionlint:
