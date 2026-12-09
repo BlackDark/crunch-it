@@ -166,7 +166,7 @@ jobs:
           fail-on-cache-miss: true
       - run: bun install --frozen-lockfile
       - if: matrix.shard == 1
-        run: bun run biome check . && bun run tsc --noEmit
+        run: bun run biome check . && bun run tsc --noEmit && mise run db:check
       - run: |
           while kill -0 "$(cat "$RUNNER_TEMP/postgres.pid")" 2> /dev/null; do sleep 0.2; done
           cat "$RUNNER_TEMP/postgres.log"

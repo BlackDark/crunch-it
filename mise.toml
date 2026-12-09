@@ -15,10 +15,30 @@ run = "docker compose up --detach --wait postgres"
 description = "Stop the local Postgres container and drop its data"
 run = "docker compose down"
 
+[tasks."db:check"]
+description = "Fail unless the migrations in apps/server/drizzle cover schema.ts"
+shell = "bash -c"
+dir = "apps/server"
+run = """
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp -R drizzle "$tmp/drizzle"
+schema="$PWD/src/db/schema.ts"
+drizzle_kit="$PWD/node_modules/.bin/drizzle-kit"
+# drizzle-kit exits 0 even when it fails (for example at its rename prompt without a TTY), so only its own all-clear passes.
+output=$(cd "$tmp" && "$drizzle_kit" generate --dialect postgresql --schema "$schema" --out ./drizzle < /dev/null 2>&1) || true
+if ! grep -q "No schema changes, nothing to migrate" <<< "$output"; then
+  echo "schema.ts has changes no migration in apps/server/drizzle covers; run bun run --cwd apps/server db:generate" >&2
+  echo "$output" >&2
+  exit 1
+fi
+"""
+
 [tasks.check]
 description = "Everything CI checks"
 shell = "bash -c"
-depends = ["db:up"]
+depends = ["db:up", "db:check"]
 run = "bun run check"
 
 [tasks."test:gitlab"]
