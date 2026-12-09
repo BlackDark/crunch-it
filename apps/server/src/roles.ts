@@ -163,7 +163,7 @@ function listen(app: ReturnType<typeof healthApp>, port: number) {
 
 export type StartedRole = { stop(): Promise<void> };
 
-// Node as PID 1 in a container has no default SIGTERM handler.
+// A process running as PID 1 in a container has no default SIGTERM handler.
 export function stopOnSignals(stops: (() => Promise<void>)[]) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, async () => {

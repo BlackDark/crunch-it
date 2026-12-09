@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { createWriteStream } from "node:fs";
 import { createInterface } from "node:readline";
 import type { EngineEvent } from "@crunch-it/core";

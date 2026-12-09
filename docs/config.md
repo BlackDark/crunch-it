@@ -1,6 +1,6 @@
 # Configuration
 
-Schema lives in `packages/core` as Zod (`configLayerSchema`), with a generated JSON Schema for editor completion in `packages/core/crunch-it.schema.json`. After changing the schema, regenerate it with `pnpm --filter @crunch-it/core schema`; a test fails while the file is stale. Format: YAML. File name `.crunch-it.yml`.
+Schema lives in `packages/core` as Zod (`configLayerSchema`), with a generated JSON Schema for editor completion in `packages/core/crunch-it.schema.json`. After changing the schema, regenerate it with `bun run --filter @crunch-it/core schema`; a test fails while the file is stale. Format: YAML. File name `.crunch-it.yml`.
 
 ## Layers, lowest to highest
 
@@ -114,7 +114,7 @@ The reviewer state a Run set is kept on the Change Request (`change_request.revi
 
 ## What gets reviewed
 
-- Default ignore globs (`review.ignoreGlobs`) cover lockfiles and minified files: `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `Gemfile.lock`, `composer.lock`, `poetry.lock`, `uv.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.map`. A glob without `/` matches the file name in any directory; one with `/` matches the path from the repository root. Projects can add more. Ignored files are left out of the diff the model reads, and Findings on them are dropped. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
+- Default ignore globs (`review.ignoreGlobs`) cover lockfiles and minified files: `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `bun.lock`, `bun.lockb`, `Cargo.lock`, `Gemfile.lock`, `composer.lock`, `poetry.lock`, `uv.lock`, `go.sum`, `*.min.js`, `*.min.css`, `*.map`. A glob without `/` matches the file name in any directory; one with `/` matches the path from the repository root. Wildcards skip dotfiles and dot directories, so ignoring `.eslintrc.js` takes a glob that starts with the dot, such as `.*.js`. Projects can add more. Ignored files are left out of the diff the model reads, and Findings on them are dropped. Size caps count after ignores, and a separate hard byte ceiling applies to the raw diff, so a huge ignored file cannot crash the worker.
 - Automatic Runs (not explicit commands) skip draft merge requests, paused ones, authors in `autoReview.ignoreAuthors` (default: none, but dependency bots are common entries), and merge requests with a label in `autoReview.ignoreLabels` (default: `no-review`). The author and label filters run after the config is resolved and skip silently, with stop reason `ignored_author` or `ignored_label`. Change Requests from forks, or from authors below Developer role, get no automatic Run, and no setting turns that on. The worker checks the author's role when it claims the Run (stop reason `low_role_author`, a silent skip). A command from a Developer or above starts one.
 
 ## Budgets and failures

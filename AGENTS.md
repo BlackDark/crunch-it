@@ -14,7 +14,7 @@ New slow step → cache it (main saves, PRs restore, key on the lockfile), skip 
 ## Stack
 
 Follows https://github.com/BlackDark/agent-presets/blob/main/stack/core.md.
-Deviations: Node runtime instead of Bun (pi needs Node >=22.19, and the server runs `.ts` files directly through type stripping); PostgreSQL only (several replicas share state).
+Deviations: PostgreSQL only (several replicas share state).
 Own code instead of a library: none.
 Size budget: none.
 
@@ -56,3 +56,4 @@ Same PR, only what the change touches:
 - The test Postgres runs on tmpfs. A leaked test database fills it ("No space left on device"); tests drop their database on finish and `globalSetup` sweeps old ones. Restart the container if it still fills.
 - Never pass the shared `sql` client to `drizzle()` in a long-running role: drizzle rewrites the client's JSON serializers and `sql.json` breaks. Give drizzle its own client.
 - The engine's file tools need `rg` and `fd` on the PATH; mise pins them for local runs and CI, the image installs them.
+- Run Vitest as `bun --bun vitest`: its bin starts with `#!/usr/bin/env node`, so `bun run vitest` without `--bun` tests on Node.

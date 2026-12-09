@@ -204,6 +204,16 @@ describe("isIgnoredPath", () => {
     expect(isIgnoredPath(config, "src/app.ts")).toBe(false);
     expect(isIgnoredPath(config, "src/docs/intro.md")).toBe(false);
   });
+
+  it("matches dotfiles only with a glob that names the dot", () => {
+    const { config } = resolveReviewConfig([
+      { review: { ignoreGlobs: ["*.js", ".*.json", "docs/**"] } },
+    ]);
+    expect(isIgnoredPath(config, "src/bundle.js")).toBe(true);
+    expect(isIgnoredPath(config, "src/.eslintrc.js")).toBe(false);
+    expect(isIgnoredPath(config, "src/.eslintrc.json")).toBe(true);
+    expect(isIgnoredPath(config, "docs/.hidden/intro.md")).toBe(false);
+  });
 });
 
 describe("skipsAutomaticRun", () => {

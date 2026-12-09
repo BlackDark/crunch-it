@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { connect } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { loadHostConfig } from "./host-config.ts";

@@ -139,13 +139,13 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
-      - id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - id: bun-cache
+        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
+          path: ${{ steps.bun-cache.outputs.path }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
       - if: needs.changes.outputs.durations-1 != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -164,14 +164,14 @@ jobs:
           path: .vitest-durations/3
           key: ${{ needs.changes.outputs.durations-3 }}
           fail-on-cache-miss: true
-      - run: pnpm install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - if: matrix.shard == 1
-        run: pnpm biome check . && pnpm tsc --noEmit
+        run: bun run biome check . && bun run tsc --noEmit
       - run: |
           while kill -0 "$(cat "$RUNNER_TEMP/postgres.pid")" 2> /dev/null; do sleep 0.2; done
           cat "$RUNNER_TEMP/postgres.log"
           mise run db:up
-          pnpm vitest run --shard="$SHARD/3"
+          bun --bun vitest run --shard="$SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
       - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -188,8 +188,8 @@ jobs:
       - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          path: ${{ steps.bun-cache.outputs.path }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
   # Slow, so it runs only on the release-please PR and on manual runs; developers run `mise run test:gitlab`
   # locally before committing GitLab-facing changes. `check` treats the skip as success.
@@ -238,14 +238,14 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache_save: false
-      - id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - id: bun-cache
+        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+          path: ${{ steps.bun-cache.outputs.path }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
       - run: |
           while kill -0 "$(cat "$RUNNER_TEMP/compose.pid")" 2> /dev/null; do sleep 1; done
           cat "$RUNNER_TEMP/compose.log"
@@ -281,7 +281,7 @@ jobs:
       - if: steps.seed.outputs.cache-hit != 'true'
         run: |
           docker compose --profile gitlab up --detach --wait --wait-timeout 900 gitlab
-          node apps/server/src/test-support/gitlab/global-setup.ts
+          bun apps/server/src/test-support/gitlab/global-setup.ts
           docker compose --profile gitlab stop gitlab
           mkdir -p "$RUNNER_TEMP/gitlab-seed"
           .github/scripts/gitlab-seed.sh save "$RUNNER_TEMP/gitlab-seed"
@@ -304,14 +304,14 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache_save: false
-      - id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - id: bun-cache
+        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
+          path: ${{ steps.bun-cache.outputs.path }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
       # Imports the layer cache the last release build pushed (release.yml), so only the source layers build here.
       # The global setup's `docker compose up --build` then finds every layer in the same (default) builder.
       - run: >-

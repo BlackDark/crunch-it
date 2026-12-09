@@ -3,16 +3,21 @@
   "private": true,
   "version": "0.1.1",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "engines": {
-    "node": ">=22.19"
+    "bun": ">=1.4.5"
   },
   "scripts": {
-    "check": "biome check . && tsc --noEmit && vitest run"
+    "check": "biome check . && tsc --noEmit && bun --bun vitest run"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/node": "26.6.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
-  }
+  },
+  "trustedDependencies": []
 }
