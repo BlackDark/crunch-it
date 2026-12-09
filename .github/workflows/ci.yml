@@ -106,8 +106,10 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      # Pulls and starts Postgres while the toolchain installs; `mise run db:up` waits for it.
-      - run: docker compose up --detach postgres
+      # Pulls and starts Postgres in the background while the toolchain installs (the process outlives the step).
+      - run: |
+          docker compose up --detach --wait postgres > "$RUNNER_TEMP/postgres.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/postgres.pid"
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
@@ -136,7 +138,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - if: matrix.shard == 1
         run: pnpm biome check . && pnpm tsc --noEmit
-      - run: mise run db:up && pnpm vitest run --shard="$SHARD/3"
+      - run: |
+          while kill -0 "$(cat "$RUNNER_TEMP/postgres.pid")" 2> /dev/null; do sleep 0.2; done
+          cat "$RUNNER_TEMP/postgres.log"
+          mise run db:up
+          pnpm vitest run --shard="$SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
       - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
