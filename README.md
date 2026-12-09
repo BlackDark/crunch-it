@@ -22,9 +22,14 @@ Hosted AI reviewers need your source code and a token for your Forge on someone 
 
 ## Install
 
-Each release publishes a multi-arch image to `ghcr.io/blackdark/crunch-it`, which runs one of the roles `api`, `worker`, `runner`, `builder` or `all`.
+Each release publishes a multi-arch image to `ghcr.io/blackdark/crunch-it`, which runs one of the roles `api`, `worker`, `runner`, `builder` or `all`. Each image carries a signed build provenance attestation; check it before you deploy:
 
-Until then, run it from source:
+```bash
+gh attestation verify oci://ghcr.io/blackdark/crunch-it:<version> --repo BlackDark/crunch-it \
+  --signer-workflow BlackDark/crunch-it/.github/workflows/release.yml
+```
+
+To run it from source instead:
 
 ```bash
 git clone https://github.com/BlackDark/crunch-it && cd crunch-it
