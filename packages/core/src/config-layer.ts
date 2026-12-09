@@ -48,6 +48,8 @@ export const configLayerShape = {
     })
     .partial(),
   labels: z.strictObject({ effort: z.boolean() }).partial(),
+  /** Experimental. Layers merge with AND: any layer can turn Learnings off. */
+  learnings: z.strictObject({ enabled: z.boolean() }).partial(),
 };
 
 export const configLayerSchema = z.strictObject(configLayerShape).partial();

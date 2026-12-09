@@ -33,6 +33,8 @@ export type RunConfigHost = ConfigLayer &
     | "webTools"
     | "approvalAllowed"
     | "budgets"
+    | "learningsAllowed"
+    | "learningCaps"
   >;
 
 type Prompts = NonNullable<RunSnapshot["config"]["prompts"]>;

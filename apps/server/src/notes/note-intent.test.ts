@@ -70,3 +70,89 @@ describe("a note's intent", () => {
     });
   });
 });
+
+describe("Learning commands", () => {
+  const bot = "@project_7_bot_abc";
+
+  it("takes the rule of learn from the raw note, keeping code spans and lines", () => {
+    expect(intent(`${bot} learn Raw SQL is fine in \`migrations/\`.`)).toEqual({
+      kind: "learning",
+      command: { action: "learn", rule: "Raw SQL is fine in `migrations/`." },
+    });
+    expect(
+      intent(
+        `Thanks! ${bot} Learn Prefer \`Result\` over throwing.\nAlso in \`lib/\`:\n- no exceptions`,
+      ),
+    ).toEqual({
+      kind: "learning",
+      command: {
+        action: "learn",
+        rule: "Prefer `Result` over throwing.\nAlso in `lib/`:\n- no exceptions",
+      },
+    });
+  });
+
+  it("does not take a mention inside code as the start of a rule", () => {
+    expect(intent(`\`${bot} learn x\` ${bot} learn real rule`)).toEqual({
+      kind: "learning",
+      command: { action: "learn", rule: "real rule" },
+    });
+  });
+
+  it("reads accept and forget with an id as 12 or #12, and the list and reset commands", () => {
+    expect(intent(`${bot} learn accept 12`)).toEqual({
+      kind: "learning",
+      command: { action: "accept", id: 12 },
+    });
+    expect(intent(`${bot} learn accept #12`)).toMatchObject({
+      command: { action: "accept", id: 12 },
+    });
+    expect(intent(`${bot} forget #7`)).toEqual({
+      kind: "learning",
+      command: { action: "forget", id: 7 },
+    });
+    expect(intent(`${bot} learnings`)).toEqual({
+      kind: "learning",
+      command: { action: "list" },
+    });
+    expect(intent(`${bot} reset-learnings`)).toEqual({
+      kind: "learning",
+      command: { action: "reset" },
+    });
+  });
+
+  it("marks malformed commands for a refusal instead of a question", () => {
+    for (const body of [
+      `${bot} learn`,
+      `${bot} learn   \n  `,
+      `${bot} learn ${"x".repeat(501)}`,
+      `${bot} learn accept`,
+      `${bot} learn accept twelve`,
+      `${bot} learn accept 12 13`,
+      `${bot} forget`,
+      `${bot} forget me`,
+      `${bot} forget 99999999999999999999`,
+      `${bot} learn accept #9007199254740993`,
+      `${bot} learn a rule with a \u0000 in it`,
+    ])
+      expect(intent(body), body).toMatchObject({
+        kind: "learning",
+        command: { action: "malformed", reason: expect.any(String) },
+      });
+    expect(intent(`${bot} learn ${"x".repeat(500)}`)).toMatchObject({
+      command: { action: "learn" },
+    });
+  });
+
+  it("reads accept only right after learn, not after a code span", () => {
+    expect(intent(`${bot} learn \`Result\` accept 12`)).toEqual({
+      kind: "learning",
+      command: { action: "learn", rule: "`Result` accept 12" },
+    });
+  });
+
+  it("keeps a question that starts with a word like learning", () => {
+    expect(intent(`${bot} learnings are what?`)).toEqual({ kind: "question" });
+    expect(intent(`${bot} learned anything?`)).toEqual({ kind: "question" });
+  });
+});

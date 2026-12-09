@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   defaultBudgets,
+  defaultLearningCaps,
   type Finding,
   noteMarker,
   type Price,
@@ -224,6 +225,8 @@ export const testHost: RunConfigHost = {
   prompts: {},
   approvalAllowed: false,
   budgets: defaultBudgets,
+  learningsAllowed: false,
+  learningCaps: defaultLearningCaps,
 };
 
 export type WorkerOptions = {

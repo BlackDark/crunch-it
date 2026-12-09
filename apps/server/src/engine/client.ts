@@ -10,6 +10,7 @@ import {
   type EngineStart,
   engineEventSchema,
   type Finding,
+  type LearningProposal,
   type Resolution,
   type Result,
   type ReviewerGuide,
@@ -33,6 +34,10 @@ export type RunReport = {
   walkthrough?: string;
   walkthroughError?: string;
   guide?: ReviewerGuide;
+  /** Learnings the agent says it followed, each once. */
+  appliedLearnings: number[];
+  /** One per dismissed Finding; a later proposal replaces an earlier one. */
+  proposals: LearningProposal[];
   usage: Usage[];
 };
 
@@ -186,6 +191,8 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
     findings: [],
     resolutions: [],
     replies: [],
+    appliedLearnings: [],
+    proposals: [],
     usage: [],
   };
   const connected = run.connect(run.start);
@@ -228,6 +235,19 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
         break;
       case "guide":
         report.guide = event.guide;
+        break;
+      case "learnings_applied":
+        report.appliedLearnings = [
+          ...new Set([...report.appliedLearnings, ...event.ids]),
+        ];
+        break;
+      case "learning_proposal":
+        report.proposals = [
+          ...report.proposals.filter(
+            (p) => p.findingId !== event.proposal.findingId,
+          ),
+          event.proposal,
+        ];
         break;
       case "end":
         ended = true;

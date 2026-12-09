@@ -12,6 +12,7 @@ export const commands = [
   "webhook",
   "profile",
   "usage",
+  "learnings",
 ] as const;
 export type Role = (typeof roles)[number];
 
@@ -101,6 +102,18 @@ export const overridableKeys = [
 const cap = z.number().positive();
 const countCap = z.number().int().positive();
 
+const learningCapsSchema = z.strictObject({
+  /** Active Learnings that reach one Project, its groups' included. */
+  maxActive: countCap.default(50),
+  /** Their text in bytes. */
+  maxActiveBytes: countCap.default(8192),
+  /** Pending Learnings of one Project. */
+  maxPending: countCap.default(20),
+});
+
+export type LearningCaps = z.infer<typeof learningCapsSchema>;
+export const defaultLearningCaps: LearningCaps = learningCapsSchema.parse({});
+
 const budgetsSchema = z.strictObject({
   maxFiles: countCap.default(300),
   maxLines: countCap.default(20_000),
@@ -172,6 +185,8 @@ export const hostConfigSchema = z
       .default(["review.minSeverity"]),
     replyMinRole: z.enum(memberRoles).default("developer"),
     approvalAllowed: z.boolean().default(false),
+    learningsAllowed: z.boolean().default(false),
+    learningCaps: learningCapsSchema.default(defaultLearningCaps),
     budgets: budgetsSchema.default(defaultBudgets),
   })
   .superRefine((config, ctx) => {

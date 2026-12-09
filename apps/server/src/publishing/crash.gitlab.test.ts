@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  defaultLearningCaps,
   type Finding,
   findingMarker,
+  learningMarker,
   noteMarker,
   renderNote,
   replyMarker,
@@ -9,6 +11,7 @@ import {
 } from "@crunch-it/core";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { GitlabDiscussion } from "../forge/gitlab.ts";
+import { addLearning } from "../learnings/learning-store.ts";
 import {
   asBot,
   botDiscussions,
@@ -26,8 +29,10 @@ import {
   statusNotes,
   submit,
 } from "../test-support/gitlab/merge-request.ts";
+import { accessLevel, human } from "../test-support/gitlab/notes.ts";
 import { gate } from "../test-support/resilience.ts";
 import type { RunPlan } from "./publish-run.ts";
+import { learningTarget } from "./run-learnings.ts";
 
 type Request = { method: string; url: string };
 
@@ -528,5 +533,104 @@ describe("a cleanup Run after the merge request is closed", () => {
       `projects/${setup.project.id}/merge_requests/${setup.iid}/notes`,
     );
     expect(notes.filter((n) => n.author.id === setup.bot.userId)).toEqual([]);
+  });
+});
+
+describe("a Review with Learnings", () => {
+  it("follows an active Learning, stores it as applied and proposes one from a dismissed Finding once despite a crash", async () => {
+    const setup = await setUp();
+    const developer = await human(setup, accessLevel.developer);
+    const host = { learningsAllowed: true };
+    const first = await startRunWorker(
+      setup,
+      reviewScenario([
+        finding({ startLine: 9, endLine: 9, message: "Raw SQL." }),
+      ]),
+      { host },
+    );
+    await scheduleRun(setup);
+    expect(await settledRun(setup)).toEqual({
+      state: "completed",
+      error: null,
+    });
+    await first.stop();
+    const [dismissed] = await findingRows(setup);
+    await developer.api(
+      "PUT",
+      `projects/${setup.project.id}/merge_requests/${setup.iid}/discussions/${dismissed?.discussionId}?resolved=true`,
+    );
+    const [project] = await setup.sql<{ id: string; path: string }[]>`
+      select id, path from project`;
+    const target = await learningTarget(setup.sql, {
+      projectRowId: Number(project?.id),
+      projectPath: project?.path ?? "",
+    });
+    const added = await addLearning(
+      setup.sql,
+      target,
+      { text: "Prefer `const`.", active: true, source: "cli", author: "ops" },
+      defaultLearningCaps,
+    );
+    if (!added.ok) throw new Error("no Learning");
+    await push(setup, lines(changedFile.with(2, "a later push")));
+
+    const pod = freezer(nth(1, discussionReply));
+    const second = await startRunWorker(
+      setup,
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "report_applied_learnings",
+                args: { ids: [added.value.id] },
+              },
+              {
+                name: "propose_learning",
+                args: {
+                  findingId: dismissed?.id,
+                  text: "Raw SQL is fine in this module.",
+                },
+              },
+            ],
+          },
+          { text: "done" },
+          { text: "Walkthrough." },
+        ],
+      },
+      { owner: "w1", fetch: pod.fetch, host },
+    );
+    onTestFinished(pod.thaw);
+    await scheduleRun(setup);
+    await pod.frozen;
+    await killPod(setup);
+    await startRunWorker(setup, { replies: [] }, { owner: "w2", host });
+
+    expect(await settledRun(setup)).toEqual({
+      state: "completed",
+      error: null,
+    });
+    expect(JSON.stringify(second.model.requests[0]?.body)).toContain(
+      `#${added.value.id}: Prefer \`const\`.`,
+    );
+    const [proposal] = await setup.sql<{ id: string; state: string }[]>`
+      select id::text, state from learning where source_finding_id = ${Number(dismissed?.id)}`;
+    expect(proposal?.state).toBe("pending");
+    const thread = (await botDiscussions(setup)).find(
+      (d) => d.id === dismissed?.discussionId,
+    );
+    const replies = (thread?.notes ?? []).filter(
+      (n) => noteMarker(n.body) === learningMarker(Number(proposal?.id)),
+    );
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.body).toContain(`Proposed Learning #${proposal?.id}:`);
+    const [applied] = await setup.sql<{ applied: boolean }[]>`
+      select last_applied_at is not null as applied from learning
+      where id = ${added.value.id}`;
+    expect(applied?.applied).toBe(true);
+    const [status] = await statusNotes(setup);
+    expect(status?.body).toContain(
+      `This Review applied Learnings #${added.value.id}.`,
+    );
   });
 });

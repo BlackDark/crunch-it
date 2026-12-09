@@ -221,3 +221,114 @@ describe("web tools", () => {
     expect(fetch).toContain("not found");
   });
 });
+
+describe("learnings", () => {
+  const lastPrompt = (model: Parameters<typeof sentTools>[0]) => {
+    const content = sentMessages(model, 0).at(-1)?.content;
+    return typeof content === "string"
+      ? content
+      : (content as { text?: string }[])
+          .map((part) => part.text ?? "")
+          .join("");
+  };
+  const withLearnings = {
+    ...sampleSnapshot,
+    config: { ...sampleSnapshot.config, instructions: "Be kind." },
+    learnings: [
+      { id: 7, text: "Raw SQL is fine in `migrations/`." },
+      { id: 9, text: "Prefer `const`." },
+    ],
+    dismissedFindings: [
+      {
+        id: "31",
+        title: "Raw SQL",
+        message: "Use the query builder.",
+        path: "migrations/1.sql",
+      },
+    ],
+  };
+
+  it("reach the review prompt after the instructions, and their tools emit applied ids and one proposal per Finding", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "report_applied_learnings", args: { ids: [7, 8] } },
+              { name: "report_applied_learnings", args: { ids: [7] } },
+              {
+                name: "propose_learning",
+                args: { findingId: "99", text: "Not dismissed." },
+              },
+              {
+                name: "propose_learning",
+                args: {
+                  findingId: "31",
+                  text: "Raw SQL is fine in migrations.",
+                },
+              },
+            ],
+          },
+          { text: "done" },
+          { text: "walkthrough" },
+        ],
+      },
+      {},
+      withLearnings,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        appliedLearnings: [7],
+        proposals: [
+          { findingId: "31", text: "Raw SQL is fine in migrations." },
+        ],
+      },
+    });
+    const [unknown, , notDismissed] = toolResults(model, 1);
+    expect(unknown).toContain("not a Learning of this Run");
+    expect(notDismissed).toContain("not a dismissed Finding");
+    const asked = lastPrompt(model);
+    expect(asked).toMatch(
+      /Be kind\.\n\nRules from the team[^\n]*\n\n- #7: Raw SQL is fine in `migrations\/`\.\n- #9: Prefer `const`\./,
+    );
+    expect(asked).toContain("`propose_learning`");
+    expect(sentTools(model)).toEqual(
+      expect.arrayContaining(["report_applied_learnings", "propose_learning"]),
+    );
+  });
+
+  it("reach a reply prompt without proposals, and offer no tools when there are none", async () => {
+    const reply = await setup(
+      { replies: [{ text: "An answer." }] },
+      { kind: "reply", discussionIds: ["d-1"] },
+      withLearnings,
+    );
+    const none = await setup(
+      { replies: [{ text: "done" }, { text: "walkthrough" }] },
+      {},
+      sampleSnapshot,
+    );
+
+    for (const { request, env } of [reply, none])
+      expect(
+        await runEngine({ start: request, connect: childProcess(env) }),
+      ).toMatchObject({ ok: true, value: { stopReason: "completed" } });
+
+    expect(sentTools(reply.model)).toContain("report_applied_learnings");
+    expect(sentTools(reply.model)).not.toContain("propose_learning");
+    expect(lastPrompt(reply.model)).toContain("- #9: Prefer `const`.");
+    expect(sentTools(none.model)).not.toContain("report_applied_learnings");
+    expect(sentTools(none.model)).not.toContain("propose_learning");
+    expect(JSON.stringify(sentMessages(none.model, 0))).not.toContain(
+      "Rules from the team",
+    );
+  });
+});

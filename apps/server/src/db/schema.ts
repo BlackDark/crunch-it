@@ -3,12 +3,14 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   customType,
   index,
   integer,
   jsonb,
   numeric,
   pgEnum,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -132,6 +134,8 @@ export const event = pgTable(
     claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
     notBefore: timestamp("not_before", { withTimezone: true }),
+    /** The answer to an accepted command, stored before it is posted so a retry posts the same text. */
+    reply: text("reply"),
   },
   (table) => [
     unique().on(table.projectId, table.deliveryId),
@@ -272,6 +276,10 @@ export const finding = pgTable(
     lastSeenHeadSha: text("last_seen_head_sha"),
     discussionId: text("discussion_id"),
     noteId: bigint("note_id", { mode: "number" }),
+    /** The Forge user who resolved the thread, while the Finding is dismissed. */
+    dismissedBy: bigint("dismissed_by", { mode: "number" }),
+    /** When a review Run offered the dismissed Finding for a Learning proposal. */
+    learningOfferedAt: timestamp("learning_offered_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -299,6 +307,64 @@ export const modelCall = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index("model_call_run").on(table.runId)],
+);
+
+export const learningScope = pgEnum("learning_scope", ["project", "group"]);
+export const learningState = pgEnum("learning_state", [
+  "pending",
+  "active",
+  "disabled",
+  "expired",
+]);
+export const learningSource = pgEnum("learning_source", [
+  "command",
+  "finding",
+  "cli",
+]);
+
+export const learningResetId = pgSequence("learning_reset_id");
+
+export const learning = pgTable(
+  "learning",
+  {
+    id: id(),
+    forgeInstanceId: bigint("forge_instance_id", { mode: "number" })
+      .notNull()
+      .references(() => forgeInstance.id),
+    scope: learningScope("scope").notNull(),
+    projectId: bigint("project_id", { mode: "number" }).references(
+      () => project.id,
+    ),
+    /** A group Learning follows the group's current path on its Forge. */
+    groupPath: text("group_path"),
+    text: text("text").notNull(),
+    state: learningState("state").notNull(),
+    stateBeforeReset: learningState("state_before_reset"),
+    source: learningSource("source").notNull(),
+    sourceEventId: bigint("source_event_id", { mode: "number" })
+      .unique()
+      .references(() => event.id),
+    sourceFindingId: bigint("source_finding_id", { mode: "number" })
+      .unique()
+      .references(() => finding.id),
+    author: text("author").notNull(),
+    confirmedBy: text("confirmed_by"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    lastAppliedAt: timestamp("last_applied_at", { withTimezone: true }),
+    resetId: bigint("reset_id", { mode: "number" }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "learning_scope_target",
+      sql`(scope = 'project' and project_id is not null and group_path is null) or (scope = 'group' and project_id is null and group_path is not null)`,
+    ),
+    index("learning_project").on(table.projectId, table.state),
+    index("learning_group").on(table.forgeInstanceId, table.state),
+  ],
 );
 
 export const profileStatus = pgEnum("profile_status", [

@@ -40,11 +40,17 @@ export async function syncThreads(
       if (!discussion) continue;
       const resolved = isResolved(discussion);
       if (finding.state === "open" && resolved) {
-        const state =
-          resolver(discussion) === target.botUserId ? "fixed" : "dismissed";
-        await tx`update finding set state = ${state} where id = ${finding.id}`;
+        const by = resolver(discussion);
+        if (by === target.botUserId)
+          await tx`update finding set state = 'fixed' where id = ${finding.id}`;
+        else
+          await tx`
+            update finding set state = 'dismissed', dismissed_by = ${by ?? null}
+            where id = ${finding.id}`;
       } else if (finding.state === "dismissed" && !resolved) {
-        await tx`update finding set state = 'open' where id = ${finding.id}`;
+        await tx`
+          update finding set state = 'open', dismissed_by = null
+          where id = ${finding.id}`;
       } else if (finding.state === "fixed" && !resolved) {
         reopenFixed.push(finding.id);
       }

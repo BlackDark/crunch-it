@@ -2,6 +2,7 @@ import {
   type EngineEvent,
   findingSchema,
   type GuideRow,
+  learningProposalSchema,
   type ReviewerGuide,
   type RunSnapshot,
   resolutionSchema,
@@ -214,4 +215,54 @@ export function guideTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
       },
     }),
   ];
+}
+
+/**
+ * `report_applied_learnings` for every Run with Learnings, and
+ * `propose_learning` for a review Run offered dismissed Findings.
+ */
+export function learningTools(
+  snapshot: RunSnapshot,
+  emit: Emit,
+  reviews: boolean,
+): AnyTool[] {
+  const known = new Set(snapshot.learnings.map((learning) => learning.id));
+  const dismissed = new Set(snapshot.dismissedFindings.map((f) => f.id));
+  const tools: AnyTool[] = [];
+  if (known.size > 0)
+    tools.push(
+      tool({
+        name: "report_applied_learnings",
+        description:
+          "Report the ids of the rules from the team that shaped your work. Call it once you know them; ids add up across calls.",
+        schema: z.strictObject({
+          ids: z
+            .array(z.number().int())
+            .refine((ids) => ids.every((id) => known.has(id)), {
+              message: "not a Learning of this Run",
+            }),
+        }),
+        run: ({ ids }) => {
+          emit({ version: 1, type: "learnings_applied", ids });
+          return "Applied Learnings recorded.";
+        },
+      }),
+    );
+  if (reviews && dismissed.size > 0)
+    tools.push(
+      tool({
+        name: "propose_learning",
+        description:
+          "Propose one rule for the team from a Finding people dismissed, such as a convention of this Project. A Maintainer confirms it before it applies. A later call for the same Finding replaces the earlier one.",
+        schema: learningProposalSchema.refine(
+          ({ findingId }) => dismissed.has(findingId),
+          { message: "not a dismissed Finding", path: ["findingId"] },
+        ),
+        run: (proposal) => {
+          emit({ version: 1, type: "learning_proposal", proposal });
+          return "Proposal recorded.";
+        },
+      }),
+    );
+  return tools;
 }

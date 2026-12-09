@@ -1,5 +1,6 @@
 import {
   type Finding,
+  type LearningCaps,
   type Resolution as Resolved,
   type ReviewerGuide,
   type Severity,
@@ -10,6 +11,7 @@ import {
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
+import { markApplied } from "../learnings/learning-store.ts";
 import type { ClaimedRun, Lease, RunOutcome } from "../scheduling/worker.ts";
 import type { FingerprintedFinding } from "./fingerprint.ts";
 import { commitUrl, type ForgeContext } from "./forge-context.ts";
@@ -23,6 +25,11 @@ import {
   resolveFixed,
 } from "./publish-review.ts";
 import { recordThreads } from "./reconcile.ts";
+import {
+  markOffered,
+  type PlannedLearnings,
+  publishLearnings,
+} from "./run-learnings.ts";
 
 export type ReviewRunPlan = ReviewPlan & {
   kind: "review";
@@ -39,8 +46,15 @@ export type ReviewRunPlan = ReviewPlan & {
   weighed?: string[];
   /** The Findings this Review resolved as fixed, set once their threads are resolved. */
   fixed?: number;
+  /** Unset in older plans. */
+  learnings?: PlannedLearnings;
 };
-export type ReplyRunPlan = { kind: "reply"; replies: Reply[] };
+export type ReplyRunPlan = {
+  kind: "reply";
+  replies: Reply[];
+  /** Learnings the replies applied; unset in older plans. */
+  appliedLearnings?: number[];
+};
 /** What a Run in `publishing` stores, so another pod can resume it. */
 export type RunPlan = ReviewRunPlan | ReplyRunPlan;
 
@@ -63,6 +77,8 @@ export type ReviewInput = {
   walkthrough: string | undefined;
   guide: ReviewerGuide | undefined;
   effortLabels: boolean;
+  /** What the Run reported, and the dismissed Findings it was offered. */
+  learnings?: PlannedLearnings & { offered: string[] };
 };
 
 type Known = {
@@ -173,7 +189,19 @@ export async function stageReview(
     findings,
     resolve: [...resolve],
     weighed: stillOpen.map((f) => f.id),
+    ...(await plannedLearnings(tx, run, input.learnings)),
   };
+}
+
+async function plannedLearnings(
+  tx: postgres.TransactionSql,
+  run: ClaimedRun,
+  learnings: ReviewInput["learnings"],
+): Promise<{ learnings?: PlannedLearnings }> {
+  if (learnings === undefined) return {};
+  const { offered, ...planned } = learnings;
+  await markOffered(tx, run.changeRequestId, offered);
+  return { learnings: planned };
 }
 
 function publishedVerdict(
@@ -259,7 +287,11 @@ async function approve(
   };
 }
 
-export type PublishRunDeps = { sql: Sql; diffRefsRetryMs?: number };
+export type PublishRunDeps = {
+  sql: Sql;
+  diffRefsRetryMs?: number;
+  host: { learningCaps: LearningCaps; learningsAllowed: boolean };
+};
 
 async function publishReviewPlan(
   deps: PublishRunDeps,
@@ -326,6 +358,17 @@ async function publishReviewPlan(
     if (!labelled.ok)
       labelNotice = `The effort label could not be set: ${labelled.error}`;
   }
+  // A plan staged before the host turned Learnings off publishes none.
+  const learned = deps.host.learningsAllowed
+    ? await publishLearnings(
+        sql,
+        context,
+        run,
+        plan.learnings ?? { applied: [], proposals: [] },
+        { caps: deps.host.learningCaps, verify: () => lease.verify() },
+      )
+    : { ok: true as const, value: [] };
+  if (!learned.ok) return failure(learned);
   await sql`
     update change_request set last_reviewed_sha = ${plan.headSha},
       last_reviewed_target_branch = ${plan.targetBranch}
@@ -333,8 +376,9 @@ async function publishReviewPlan(
   return {
     outcome: { state: "completed" },
     notice:
-      [notice, reviewerNotice, labelNotice].filter(Boolean).join(" ") ||
-      undefined,
+      [notice, reviewerNotice, labelNotice, ...learned.value]
+        .filter(Boolean)
+        .join(" ") || undefined,
   };
 }
 
@@ -354,5 +398,8 @@ export async function publishPlan(
     plan.replies,
     () => lease.verify(),
   );
-  return posted.ok ? { outcome: { state: "completed" } } : failure(posted);
+  if (!posted.ok) return failure(posted);
+  if (deps.host.learningsAllowed)
+    await markApplied(deps.sql, plan.appliedLearnings ?? []);
+  return { outcome: { state: "completed" } };
 }

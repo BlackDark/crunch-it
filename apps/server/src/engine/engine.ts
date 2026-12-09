@@ -27,6 +27,7 @@ import {
   askedGuideRows,
   findingTools,
   guideTools,
+  learningTools,
   snapshotTools,
 } from "./review-tools.ts";
 import { readSnapshot } from "./snapshot.ts";
@@ -151,6 +152,27 @@ const guideAsks: Record<GuideRow, string> = {
   tests:
     "`tests` (`yes`, `partly` or `no`), whether the change adds or updates tests for what it changes, with `testsReason`",
 };
+
+/**
+ * The team's rules after the instructions, also after a host's own template,
+ * and on a review the offer to propose one from a dismissed Finding.
+ */
+function withLearnings(text: string, snapshot: RunSnapshot, reviews: boolean) {
+  const parts = [text];
+  if (snapshot.learnings.length > 0)
+    parts.push(
+      "Rules from the team (Learnings). Follow them; when one shapes a Finding or your answer, report its id with `report_applied_learnings`:",
+      snapshot.learnings
+        .map((learning) => `- #${learning.id}: ${learning.text}`)
+        .join("\n"),
+    );
+  if (reviews && snapshot.dismissedFindings.length > 0)
+    parts.push(
+      `People dismissed these Findings. When one shows a convention of this Project that a rule would capture, propose the rule with \`propose_learning\`, in ${snapshot.config.language}, at most once per Finding; propose nothing when no rule fits:`,
+      JSON.stringify(snapshot.dismissedFindings),
+    );
+  return parts.join("\n\n");
+}
 
 /** Asks for the Reviewer Guide after the review prompt, also after a host's own template. */
 function withGuideRequest(text: string, snapshot: RunSnapshot) {
@@ -302,6 +324,7 @@ export async function executeRun(input: unknown, emit: Emit) {
     ...(reviews
       ? [...findingTools(snapshot, emit), ...guideTools(snapshot, emit)]
       : []),
+    ...learningTools(snapshot, emit, reviews),
   ];
   const session = await built.open(tools);
   let phase: Phase = { role: "review", messages: [] };
@@ -328,11 +351,15 @@ export async function executeRun(input: unknown, emit: Emit) {
     if (reviews) {
       const review = await ask(
         withGuideRequest(
-          prompt(snapshot.config, "review", {
-            language,
-            title: snapshot.changeRequest.title,
-            description: snapshot.changeRequest.description,
-          }),
+          withLearnings(
+            prompt(snapshot.config, "review", {
+              language,
+              title: snapshot.changeRequest.title,
+              description: snapshot.changeRequest.description,
+            }),
+            snapshot,
+            true,
+          ),
           snapshot,
         ),
       );
@@ -365,7 +392,11 @@ export async function executeRun(input: unknown, emit: Emit) {
     session.setThinkingLevel(built.thinking("summary"));
     for (const discussionId of start.discussionIds) {
       const reply = await ask(
-        prompt(snapshot.config, "reply", { language, discussionId }),
+        withLearnings(
+          prompt(snapshot.config, "reply", { language, discussionId }),
+          snapshot,
+          false,
+        ),
       );
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);
