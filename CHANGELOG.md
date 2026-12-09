@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.0](https://github.com/BlackDark/crunch-it/compare/v0.1.1...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* show a reviewer guide in the Status Comment ([2a0288a](https://github.com/BlackDark/crunch-it/commit/2a0288a9ffcf12f69a379d5f9ad7b22d6c849c2e)), closes [#31](https://github.com/BlackDark/crunch-it/issues/31)
+
+
+### Bug Fixes
+
+* **core:** strip the --!&gt; comment end and trim note bodies without a regex ([01fb5c3](https://github.com/BlackDark/crunch-it/commit/01fb5c36edcb541a32f2a5e2542230078d8cb8d8)), closes [#29](https://github.com/BlackDark/crunch-it/issues/29)
+* **forge:** return a response body that breaks off as a result ([1ab6919](https://github.com/BlackDark/crunch-it/commit/1ab6919dfc027304bd40e83f6a12d791283f12e9)), closes [#25](https://github.com/BlackDark/crunch-it/issues/25)
+* **onboarding:** disable projects of removed forges and forget switched hooks ([9033a79](https://github.com/BlackDark/crunch-it/commit/9033a7986a9f536fb494c50696054d599ad64aa5)), closes [#25](https://github.com/BlackDark/crunch-it/issues/25)
+
+
+### Refactoring
+
+* **deps:** update dependency minimatch to v11.0.10 [security] ([#54](https://github.com/BlackDark/crunch-it/issues/54)) ([757cb09](https://github.com/BlackDark/crunch-it/commit/757cb0951b60b8371950a4cde2c7416d760a456b))
+
+
+### Documentation
+
+* name the role tests among the empty-database tests ([08734c8](https://github.com/BlackDark/crunch-it/commit/08734c87821678456bf3dcc3cbe773e9ef2d86f9)), closes [#35](https://github.com/BlackDark/crunch-it/issues/35)
+* record decisions for learnings and stacked group settings ([#50](https://github.com/BlackDark/crunch-it/issues/50)) ([8981dfa](https://github.com/BlackDark/crunch-it/commit/8981dfa36c8d5e2a099e757c499e9f911f04819d))
+
 ## [0.1.1](https://github.com/BlackDark/crunch-it/compare/v0.1.0...v0.1.1) (2026-12-08)
 
 
