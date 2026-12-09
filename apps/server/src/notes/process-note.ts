@@ -1,7 +1,9 @@
 import {
   accessLevels,
+  commandMarker,
   commandOverrideLayer,
   type HostConfig,
+  learningsEnabled,
   noteMarker,
   type Result,
   refusalMarker,
@@ -9,22 +11,30 @@ import {
 } from "@crunch-it/core";
 import type postgres from "postgres";
 import { z } from "zod";
+import { type RunConfigHost, resolveRunConfig } from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
+import { learningReply } from "../learnings/learning-command.ts";
 import {
   type ForgeAccess,
   type ForgeContext,
   forgeContext,
 } from "../publishing/forge-context.ts";
+import { learningTarget } from "../publishing/run-learnings.ts";
 import type { RunScheduler } from "../scheduling/scheduler.ts";
 import {
   finishNoteEvent,
   type NoteClaim,
   type NoteOutcome,
 } from "./note-events.ts";
-import { type Command, noteIntent } from "./note-intent.ts";
+import {
+  type Command,
+  type LearningCommand,
+  noteIntent,
+} from "./note-intent.ts";
 
-export type NoteHost = Pick<HostConfig, "commandOverrides" | "replyMinRole">;
+export type NoteHost = RunConfigHost &
+  Pick<HostConfig, "commandOverrides" | "replyMinRole">;
 
 export type NoteDeps = {
   sql: Sql;
@@ -208,6 +218,33 @@ async function hydrate(
 
 type Note = NotePayload["object_attributes"];
 
+/** Posts a reply in the note's Thread unless one with the marker is there. */
+async function replyOnce(
+  context: ForgeContext,
+  note: Note,
+  marker: string,
+  text: string,
+): Promise<Processed | undefined> {
+  const notes = fromForge(
+    await context.forge.notes(context.projectId, context.iid),
+  );
+  if (!notes.ok) return notes.error;
+  const posted = notes.value.some(
+    (n) => n.author.id === context.botUserId && noteMarker(n.body) === marker,
+  );
+  if (posted) return undefined;
+  const reply = await context.forge.replyToDiscussion(
+    context.projectId,
+    context.iid,
+    note.discussion_id,
+    renderNote({ segments: [text], marker }),
+  );
+  if (reply.ok) return undefined;
+  return reply.status === 404
+    ? { kind: "failed", error: reply.error }
+    : forgeFailure(reply);
+}
+
 /**
  * Posts a short refusal once per user per change request per hour, carrying
  * the event's marker so a retry never posts it twice.
@@ -225,27 +262,13 @@ async function refuse(
       and processed_at > now() - interval '1 hour'
       and payload->'object_attributes'->>'author_id' = ${String(note.author_id)}`;
   if (limited) return commit(deps, claim, "ignored");
-  const marker = refusalMarker(claim.eventId);
-  const notes = fromForge(
-    await context.forge.notes(context.projectId, context.iid),
+  const failed = await replyOnce(
+    context,
+    note,
+    refusalMarker(claim.eventId),
+    text,
   );
-  if (!notes.ok) return notes.error;
-  const posted = notes.value.some(
-    (n) => n.author.id === context.botUserId && noteMarker(n.body) === marker,
-  );
-  if (!posted) {
-    const reply = await context.forge.replyToDiscussion(
-      context.projectId,
-      context.iid,
-      note.discussion_id,
-      renderNote({ segments: [text], marker }),
-    );
-    if (!reply.ok)
-      return reply.status === 404
-        ? { kind: "failed", error: reply.error }
-        : forgeFailure(reply);
-  }
-  return commit(deps, claim, "refused");
+  return failed ?? commit(deps, claim, "refused");
 }
 
 async function setPaused(
@@ -340,6 +363,101 @@ async function scheduleReply(
 
 const refusal =
   "Only project members with at least the Developer role can run commands.";
+const maintainerRefusal =
+  "Only project members with at least the Maintainer role can confirm, forget or reset Learnings.";
+
+const needsMaintainer = (command: LearningCommand) =>
+  command.action === "malformed"
+    ? command.command !== "learn"
+    : command.action === "accept" ||
+      command.action === "forget" ||
+      command.action === "reset";
+
+/**
+ * The answer is stored on the event in the transaction that changes the
+ * Learnings, so a retry posts the same answer and changes nothing twice.
+ */
+async function storedAnswer(
+  deps: NoteDeps,
+  claim: NoteClaim,
+  answer: (
+    tx: postgres.TransactionSql,
+  ) => Promise<{ refused: boolean; text: string }>,
+) {
+  return deps.sql.begin(async (tx) => {
+    const [event] = await tx<{ reply: string | null }[]>`
+      select reply from event
+      where id = ${claim.eventId} and processed_at is null
+        and claimed_by = ${claim.owner} and attempts = ${claim.attempts}
+      for update`;
+    if (!event) return undefined;
+    if (event.reply !== null) return { refused: false, text: event.reply };
+    const reply = await answer(tx);
+    if (!reply.refused)
+      await tx`update event set reply = ${reply.text} where id = ${claim.eventId}`;
+    return reply;
+  });
+}
+
+async function runLearningCommand(
+  deps: NoteDeps,
+  context: ForgeContext,
+  claim: NoteClaim,
+  payload: NotePayload,
+  command: LearningCommand,
+  level: number,
+  signal: AbortSignal,
+): Promise<Processed> {
+  const note = payload.object_attributes;
+  const say = (text: string) => refuse(deps, context, claim, note, text);
+  const maintainer = level >= accessLevels.maintainer;
+  if (level < accessLevels.developer) return say(refusal);
+  if (needsMaintainer(command) && !maintainer) return say(maintainerRefusal);
+  if (command.action === "malformed") return say(command.reason);
+  const answer = async (text: string) =>
+    (await replyOnce(context, note, commandMarker(claim.eventId), text)) ??
+    commit(deps, claim, "command");
+  // A retry posts the answer an earlier attempt committed, whatever the switches say now.
+  const [saved] = await deps.sql<{ reply: string | null }[]>`
+    select reply from event where id = ${claim.eventId}`;
+  if (saved?.reply) return answer(saved.reply);
+  if (!deps.host.learningsAllowed)
+    return say("Learnings are disabled on this instance.");
+  const mergeRequest = fromForge(
+    await context.forge.mergeRequest(context.projectId, context.iid),
+  );
+  if (!mergeRequest.ok) return mergeRequest.error;
+  const fork =
+    mergeRequest.value.source_project_id !==
+    mergeRequest.value.target_project_id;
+  if (command.action === "learn" && fork)
+    return say("Learnings cannot be created from a merge request from a fork.");
+  const resolved = await resolveRunConfig(
+    { host: deps.host, access: deps.forge, signal },
+    context,
+    mergeRequest.value,
+  );
+  if (!resolved.ok) return { kind: "retry", error: resolved.error };
+  if (!learningsEnabled(resolved.value.config, deps.host))
+    return say("Learnings are disabled for this Project.");
+  const target = await learningTarget(deps.sql, context);
+  const botUsername = context.botUsername ?? "";
+  const reply = await storedAnswer(deps, claim, (tx) =>
+    learningReply(tx, {
+      target,
+      command,
+      actor: {
+        username: payload.user?.username ?? `user ${note.author_id}`,
+        maintainer,
+      },
+      eventId: claim.eventId,
+      botUsername,
+      caps: deps.host.learningCaps,
+    }),
+  );
+  if (!reply) return commit(deps, claim, "command");
+  return reply.refused ? say(reply.text) : answer(reply.text);
+}
 
 /**
  * Decides what one claimed Note event asks for and applies it in the
@@ -392,6 +510,16 @@ export async function processNote(
       return refuse(deps, context, claim, note, refusal);
     return runCommand(deps, context, claim, payload, intent);
   }
+  if (intent.kind === "learning")
+    return runLearningCommand(
+      deps,
+      context,
+      claim,
+      payload,
+      intent.command,
+      level.value,
+      signal,
+    );
   if (level.value < accessLevels[deps.host.replyMinRole])
     return commit(deps, claim, "ignored");
   return scheduleReply(deps, context, claim, payload, intent.kind);

@@ -26,6 +26,7 @@ import {
 import type { ForgeContext } from "./forge-context.ts";
 import { readMergeRequest } from "./publish-review.ts";
 import type { ReviewScope } from "./review-scope.ts";
+import { noLearnings, type RunLearnings } from "./run-learnings.ts";
 
 export type RunPreparation = {
   workspace: RunWorkspace;
@@ -160,6 +161,7 @@ export async function prepareRun(
   run: ClaimedRun,
   runConfig: RunConfig,
   scope: ReviewScope,
+  learnings: RunLearnings = noLearnings,
 ): Promise<Result<RunPreparation, PrepareError>> {
   const fail = (error: string) =>
     ({ ok: false, error: { kind: "failed", error } }) as const;
@@ -239,6 +241,8 @@ export async function prepareRun(
       (finding) => touchedPaths.includes(finding.path),
     ),
     changedFiles: changedFiles(runConfig, diffs),
+    learnings: learnings.learnings,
+    dismissedFindings: learnings.dismissedFindings,
     config: snapshotConfig(runConfig),
   });
   return {

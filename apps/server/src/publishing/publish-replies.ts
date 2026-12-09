@@ -2,7 +2,12 @@ import { noteMarker, renderNote, replyMarker } from "@crunch-it/core";
 import type { GitlabResult } from "../forge/gitlab.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
 
-export type Reply = { discussionId: string; text: string };
+export type Reply = {
+  discussionId: string;
+  text: string;
+  /** Defaults to the reply marker of the Run and the discussion. */
+  marker?: string;
+};
 
 /**
  * Posts each reply of a reply Run into its discussion, skipping those whose
@@ -26,7 +31,7 @@ export async function publishReplies(
     ),
   );
   for (const reply of replies) {
-    const marker = replyMarker(runId, reply.discussionId);
+    const marker = reply.marker ?? replyMarker(runId, reply.discussionId);
     if (posted.has(marker)) continue;
     if (!(await verify())) return { ok: false, error: "lease lost", status: 0 };
     const created = await forge.replyToDiscussion(

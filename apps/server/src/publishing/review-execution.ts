@@ -2,6 +2,7 @@ import {
   type AutoReviewSkip,
   accessLevels,
   approvalEnabled,
+  learningsEnabled,
   type Result,
   selectFindings,
   skipsAutomaticRun,
@@ -49,6 +50,14 @@ import { reconcilePending } from "./reconcile.ts";
 import { type ReviewScope, reviewScope } from "./review-scope.ts";
 import { reviewerStateNotice } from "./reviewer-state.ts";
 import { runCost } from "./run-cost.ts";
+import {
+  learningTarget,
+  leftOutNotice,
+  loadRunLearnings,
+  noLearnings,
+  type RunLearnings,
+  withLearningsHash,
+} from "./run-learnings.ts";
 import {
   latestOverview,
   type RunFailure,
@@ -100,6 +109,7 @@ async function publish(
     plan = await control.startPublishing(async () => ({
       kind: "reply" as const,
       replies: report.replies,
+      appliedLearnings: report.appliedLearnings,
     }));
   } else {
     const findings = await fingerprintFindings(
@@ -121,6 +131,11 @@ async function publish(
         walkthrough: report.walkthrough,
         guide: report.guide,
         effortLabels: configured.runConfig.config.labels.effort,
+        learnings: {
+          applied: report.appliedLearnings,
+          proposals: report.proposals,
+          offered: configured.learnings.dismissedFindings.map((f) => f.id),
+        },
       }),
     );
   }
@@ -198,6 +213,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       run,
       entry.configured.runConfig,
       entry.scope,
+      entry.configured.learnings,
     );
     if (!prepared.ok) {
       const { error } = prepared;
@@ -234,23 +250,33 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
   };
 }
 
-type Configured = { runConfig: RunConfig; policy: ReviewPolicy };
+type Configured = {
+  runConfig: RunConfig;
+  policy: ReviewPolicy;
+  learnings: RunLearnings;
+};
 
 type AuthorSkip = "low_role_author";
 
-/** A 404 from the member lookup means the author is not a member. */
+/** A 404 from the member lookup means the user is not a member. */
+async function memberLevel(
+  context: ForgeContext,
+  userId: number,
+  who = `user ${userId}`,
+): Promise<Result<number>> {
+  const member = await context.forge.member(context.projectId, userId);
+  if (member.ok) return { ok: true, value: member.value.access_level };
+  if (member.status === 404) return { ok: true, value: 0 };
+  return { ok: false, error: `reading ${who}'s role: ${member.error}` };
+}
+
 async function authorIsDeveloper(
   context: ForgeContext,
   authorId: number,
 ): Promise<Result<boolean>> {
-  const member = await context.forge.member(context.projectId, authorId);
-  if (member.ok)
-    return {
-      ok: true,
-      value: member.value.access_level >= accessLevels.developer,
-    };
-  if (member.status === 404) return { ok: true, value: false };
-  return { ok: false, error: `reading the author's role: ${member.error}` };
+  const level = await memberLevel(context, authorId, "the author");
+  if (!level.ok) return level;
+  return { ok: true, value: level.value >= accessLevels.developer };
 }
 
 /**
@@ -278,7 +304,27 @@ async function configureRun(
     run.overrides,
   );
   if (!resolved.ok) return resolved;
-  const runConfig = resolved.value;
+  const fork =
+    mergeRequest.value.source_project_id !==
+    mergeRequest.value.target_project_id;
+  const learnings = learningsEnabled(resolved.value.config, deps.host)
+    ? await loadRunLearnings(deps.sql, {
+        target: await learningTarget(deps.sql, context),
+        caps: deps.host.learningCaps,
+        changeRequestId: run.changeRequestId,
+        offerDismissed: run.kind !== "reply" && !fork,
+        roleOf: (userId) => memberLevel(context, userId),
+      })
+    : { ok: true as const, value: noLearnings };
+  if (!learnings.ok) return learnings;
+  const runConfig = {
+    ...resolved.value,
+    hash: withLearningsHash(resolved.value.hash, learnings.value.learnings),
+    notices:
+      learnings.value.leftOut > 0
+        ? [...resolved.value.notices, leftOutNotice(learnings.value.leftOut)]
+        : resolved.value.notices,
+  };
   await deps.sql`update run set config_hash = ${runConfig.hash} where id = ${run.id}`;
   const skip = run.explicit
     ? undefined
@@ -289,11 +335,11 @@ async function configureRun(
   if (skip)
     return {
       ok: true,
-      value: { configured: { runConfig, policy: undefined }, skip },
+      value: {
+        configured: { runConfig, policy: undefined, learnings: noLearnings },
+        skip,
+      },
     };
-  const fork =
-    mergeRequest.value.source_project_id !==
-    mergeRequest.value.target_project_id;
   const approval =
     approvalEnabled(runConfig.config, deps.host) &&
     !runConfig.commentOnly &&
@@ -313,7 +359,7 @@ async function configureRun(
   return {
     ok: true,
     value: {
-      configured: { runConfig, policy },
+      configured: { runConfig, policy, learnings: learnings.value },
       skip: run.explicit || developer.value ? undefined : "low_role_author",
     },
   };

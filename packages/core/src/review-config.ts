@@ -35,6 +35,7 @@ export type ReviewConfig = {
   approval: { enabled: boolean };
   statusComment: { reviewerGuide: Record<GuideRow, boolean> };
   labels: { effort: boolean };
+  learnings: { enabled: boolean };
 };
 
 export const defaultIgnoreGlobs = [
@@ -74,6 +75,7 @@ const builtIn: ReviewConfig = {
     reviewerGuide: { effort: true, risk: true, focusFiles: true, tests: true },
   },
   labels: { effort: false },
+  learnings: { enabled: true },
 };
 
 const layerKeys = Object.keys(configLayerShape);
@@ -120,6 +122,9 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
     },
     statusComment: { reviewerGuide: guideRowsOver(config, layer) },
     labels: { effort: layer.labels?.effort ?? config.labels.effort },
+    learnings: {
+      enabled: config.learnings.enabled && (layer.learnings?.enabled ?? true),
+    },
   };
 }
 
@@ -258,6 +263,14 @@ export function approvalEnabled(
   host: Pick<HostConfig, "approvalAllowed">,
 ): boolean {
   return config.approval.enabled && host.approvalAllowed;
+}
+
+/** Learnings need the host's permission and every layer's consent. */
+export function learningsEnabled(
+  config: ReviewConfig,
+  host: Pick<HostConfig, "learningsAllowed">,
+): boolean {
+  return config.learnings.enabled && host.learningsAllowed;
 }
 
 /**

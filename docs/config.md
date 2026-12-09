@@ -12,7 +12,7 @@ Schema lives in `packages/core` as Zod (`configLayerSchema`), with a generated J
 
 Keys with security or cost impact are host-only: model endpoints and keys, price table, auto-approve ceiling, Context Ref permissions, budgets, the `web.enabled` ceiling and web tool list, scenario mode, prompt files. Lower layers may only tighten these, never loosen them. `context.ref` is host-permitted and applies only to `AGENTS.md` and skills.
 
-The worker resolves the layers when a Run starts, before it writes the Status Comment, and stores the sha256 of the effective config on the Run (`run.config_hash`). Layer keys merge as follows: `language`, `review.minSeverity`, `review.requestChangesAt`, `review.maxFindings`, `review.suggestionMaxLines`, `context.ref`, `web.enabled`, `approval.enabled`, `labels.effort` and each `statusComment.reviewerGuide` row take the highest layer's value; `instructions` and `review.pathInstructions` append in layer order, lowest first; `review.ignoreGlobs`, `autoReview.ignoreAuthors` and `autoReview.ignoreLabels` add to the lists below them, so a project or subgroup cannot remove the defaults or a parent group's entries. The group levels merge with these same rules, so a scalar key takes the nearest group's value. The hash covers the merged result.
+The worker resolves the layers when a Run starts, before it writes the Status Comment, and stores the sha256 of the effective config on the Run (`run.config_hash`). Layer keys merge as follows: `language`, `review.minSeverity`, `review.requestChangesAt`, `review.maxFindings`, `review.suggestionMaxLines`, `context.ref`, `web.enabled`, `approval.enabled`, `labels.effort` and each `statusComment.reviewerGuide` row take the highest layer's value; `learnings.enabled` is the AND of every layer that sets it, so a group or Project that turns Learnings off cannot be turned back on below it; `instructions` and `review.pathInstructions` append in layer order, lowest first; `review.ignoreGlobs`, `autoReview.ignoreAuthors` and `autoReview.ignoreLabels` add to the lists below them, so a project or subgroup cannot remove the defaults or a parent group's entries. The group levels merge with these same rules, so a scalar key takes the nearest group's value. The hash covers the merged result.
 
 A group settings file or project file that sets a host-only key (any host config key that is not a layer key) loses that key, and the Status Comment says so; the rest of the file applies. A file that is not valid YAML, is not a mapping, has an unknown key or an invalid value is ignored whole, with a notice in the Status Comment naming the key, and every other layer, above or below it, still applies. A 404 means the file is absent; any other failed read, at any group level, fails the Run for retry.
 
@@ -40,7 +40,7 @@ A group settings file or project file that sets a host-only key (any host config
 | `models` | (file only) | `review`, `summary` and optional `fallback`, see Models; `apiKeyEnv` names the variable holding the key |
 | `prices` | (file only) | Price table keyed by model name: `{ input, output, cacheRead, cacheWrite }` in USD per million tokens. A model missing from it is unpriced |
 | `scenarioFile` | `CRUNCH_IT_SCENARIO_FILE` | Absolute path of a scenario file; `development` mode only. The worker replays it as the model and every Review is marked simulated |
-| `language`, `instructions`, `review`, `autoReview`, `context`, `web`, `approval`, `statusComment`, `labels` | (file only) | The host's review layer, the same keys as `.crunch-it.yml` |
+| `language`, `instructions`, `review`, `autoReview`, `context`, `web`, `approval`, `statusComment`, `labels`, `learnings` | (file only) | The host's review layer, the same keys as `.crunch-it.yml` |
 | `allowedContextRefs` | (file only) | Which `context.ref` values lower layers may use besides `target`: `head`, `branch` (a named branch). Default none |
 | `prompts` | (file only) | `review`, `walkthrough` and `reply`, each the absolute path of a template that replaces the built-in prompt. The worker reads it at Run start; a missing file fails the Run |
 | `runnerSocket` | `CRUNCH_IT_RUNNER_SOCKET` | Absolute path of the runner's control socket on the IPC volume. Required for `runner`; when set, `worker` and `all` run Runs through it instead of a child process |
@@ -55,9 +55,11 @@ A group settings file or project file that sets a host-only key (any host config
 | `commandOverrides` | (file only) | Layer keys that `review` and `full review` may override, as dotted paths: `language`, `instructions`, `review.minSeverity`, `review.maxFindings`, `review.suggestionMaxLines`, `context.ref`, `web.enabled`. Default `[review.minSeverity]` |
 | `replyMinRole` | (file only) | The lowest project role whose replies and questions get an answer: `guest`, `reporter`, `developer` (default), `maintainer` or `owner` |
 | `approvalAllowed` | (file only) | Whether the Bot User may approve at all, default `false`. The ceiling on `approval.enabled` |
+| `learningsAllowed` | (file only) | Whether Learnings work at all, default `false`. Experimental, see Learnings |
+| `learningCaps` | (file only) | `maxActive` (50) and `maxActiveBytes` (8192) on the active Learnings that reach one Project, its groups' included; `maxPending` (20) on the pending Learnings of one Project |
 | `budgets` | (file only) | The caps of Budgets and failures below: `maxFiles` (300), `maxLines` (20,000), `maxBytes` (2,000,000), `maxTokens` (1,000,000), `maxCostUsd` (5) per Run; `rawDiffMaxBytes` (52,428,800) on the raw diff; `dailyCostUsd` (50) and `dailyTokens` (50,000,000) per Project; `hourlyRuns` (20) and `hourlyCostUsd` (20) per Change Request. Each key is optional |
 
-Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode and requires `runnerSocket`. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. `crunch-it profile` and `crunch-it usage` need only `databaseUrl`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode without `runnerSocket`, they start but fail every Run with the reason.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode and requires `runnerSocket`. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. `crunch-it profile`, `crunch-it usage` and `crunch-it learnings` need only `databaseUrl`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode without `runnerSocket`, they start but fail every Run with the reason.
 
 ## Onboarding
 
@@ -194,6 +196,55 @@ A row the model did not report is left out, and focus files are not asked when e
 
 ## Commands and replies
 
-`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, and a plain question after the mention. A command is the first word after the mention, optionally followed by `key=value` overrides on the same line; any other text after the mention is a question. Mentions inside code spans and code blocks do not count. While an attempt of a command or reply Run works, the Bot User puts 👀 on the note that asked for it and takes it off when the attempt ends; a retry puts it back. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. An override the host does not allow, or a value the schema rejects, gets a refusal naming the key, under the same hourly limit. `pause` cancels queued and `retry_wait` automatic Runs and stops new ones until `resume`; explicit commands and replies still run.
+`@<bot> review` (incremental), `@<bot> full review`, `@<bot> pause`, `@<bot> resume`, the Learning commands (see Learnings), and a plain question after the mention. A command is the first word after the mention, optionally followed by `key=value` overrides on the same line; any other text after the mention is a question. Mentions inside code spans and code blocks do not count. While an attempt of a command or reply Run works, the Bot User puts 👀 on the note that asked for it and takes it off when the attempt ends; a retry puts it back. Only members with at least Developer role on the Project can run commands, and a refusal goes to explicit commands only, once per user per Change Request per hour. An override the host does not allow, or a value the schema rejects, gets a refusal naming the key, under the same hourly limit. `pause` cancels queued and `retry_wait` automatic Runs and stops new ones until `resume`; explicit commands and replies still run.
 
 A reply in a bot Thread needs no mention. A bot Thread is a discussion whose root note the Bot User wrote. It gets an answer only from a member with at least `replyMinRole` (host-only, so a project file cannot lower it); replies and questions from lower roles are ignored without a refusal. A reply in a bot Thread that mentions another person is treated as talk between humans and gets no answer. Replies and questions arriving within 10 seconds of each other are answered by one reply Run, one answer per discussion. A reply Run uses the `summary` model and may read the Run directory's `repo/`, with a lower turn and token cap than a review (8 turns, 200,000 tokens), in the same runner as review Runs. It does not touch the Status Comment, but its model calls are recorded like any other Run's.
+
+## Learnings (experimental)
+
+A Learning is a rule from the team that later Runs follow, such as "raw SQL is fine in `migrations/`". The feature is an experiment: parts that do not prove useful get removed. Learnings live in Postgres, not in git (ADR 0006).
+
+### Switch
+
+Learnings work only when the host sets `learningsAllowed: true` and every layer that sets `learnings.enabled` sets it to `true` (the default). The layers merge with AND, unlike `approval.enabled`: a group or Project can turn Learnings off, and nothing below it can turn them back on. `learnings.enabled` cannot be a command override. Learning commands resolve the Project's effective config like a Run does, with the same Forge reads; a failed read retries the note. When Learnings are off a command gets the refusal "Learnings are disabled for this Project", or "on this instance" when the host does not allow them, and nothing is stored. No Learning then reaches a prompt and the agent proposes none.
+
+### Commands
+
+The mention and the command word are found as for other commands, ignoring code spans and blocks. The rule of `learn` is the raw note text after the command word, so code spans in it survive; it may span several lines and has at most 500 characters. Ids are written `12` or `#12`.
+
+| Command | Role | Effect |
+| --- | --- | --- |
+| `@<bot> learn <rule>` | Developer | A Maintainer's rule is active at once, a Developer's is pending. Refused on a Change Request from a fork |
+| `@<bot> learn accept <id>` | Maintainer | Makes a pending Learning of this Project active |
+| `@<bot> learnings` | Developer | Lists the active and pending Learnings of the Project and its groups with ids; an active one not applied in 90 days is marked stale |
+| `@<bot> forget <id>` | Maintainer | Disables one active or pending Learning of this Project; the CLI can enable it again |
+| `@<bot> reset-learnings` | Maintainer | Disables every active and pending Learning of this Project under one reset id, and replies with the count and the id |
+
+The role check comes first: below the required role a command is refused before any other reply. A malformed command (an empty or too long rule, `learn accept` or `forget` without one id) is refused, never treated as a question. Refusals (role, malformed command, an unknown id or one of another Project, fork, cap reached, Learnings disabled) count towards the hourly refusal limit. Answers to accepted commands do not, so `@<bot> learnings` followed by `@<bot> learn …` both get a reply. `learn`, `learn accept` and `forget` answer with the Learning and its new state. A pending Learning's answer spells out the command that confirms it: `Proposed Learning #12: … A Maintainer confirms it with @<bot> learn accept 12`. The answer is stored on the event in the transaction that changes the Learning, and every answer and refusal carries a marker checked before posting, so a retried note neither changes nor posts anything twice.
+
+A pending Learning expires 30 days after it was created. Expiry is applied whenever Learnings are read (`learn`, `accept`, `learnings`, Run start), so there is no background job. A retried note posts the answer its first attempt stored, even if Learnings were turned off in between.
+
+Until the web UI exists (#43), these commands and the CLI below are the only way to see and manage Learnings.
+
+### Proposals from dismissed Findings
+
+When a human with at least Developer role resolves a Finding's thread (dismisses it) on a Change Request that is not from a fork, the next review Run of that Change Request is offered the Finding (up to 10 per Run) and may propose one Learning from it with `propose_learning`. Thread sync records who dismissed the Finding; the Run checks that person's role. Each dismissed Finding is offered once, and yields at most one Learning. The proposal is pending: the Bot User replies in the Finding's Thread with the command that confirms it.
+
+### Caps
+
+`learningCaps` limits the active Learnings that reach one Project, group Learnings included (`maxActive`, `maxActiveBytes`), and the pending Learnings of one Project (`maxPending`). `learn`, `learn accept` and proposals check them under a lock on the Project row, after expiry, so two Change Requests cannot pass them at once. Past a cap, `learn` and `accept` are refused naming it, and a proposal is dropped with a notice in the Status Comment. Group Learnings added through the CLI are not capped; when they push a Project over the cap, a Run takes group Learnings first (outermost group first), then Project Learnings by oldest confirmation, up to the cap, and the Status Comment says how many were left out.
+
+### Use in a Run
+
+The active Learnings go into the review and reply prompts after `instructions`, marked as rules from the team with their ids. The agent reports the ones it followed with `report_applied_learnings`; the worker stores when each was last applied, and the Status Comment lists the Learnings a Review applied. The self-report is not exact, but good enough to find stale Learnings. Both tools are staged in the Run's plan like Findings and written while publishing, and a proposal's reply carries the marker `crunch-it:learning:<id>`, so a Run resumed after a crash neither inserts nor posts twice. The effective config hash of a Run includes the Learnings it used. A Run staged while Learnings were on but published after the host turned them off publishes no proposals and marks nothing applied; a proposal whose Learning was reset or accepted before the reply went out gets no reply.
+
+### CLI
+
+```
+crunch-it learnings list|export (--project <path> | --group <path>) [--forge <baseUrl>]
+crunch-it learnings add (--project <path> | --group <path>) [--forge <baseUrl>] <rule>
+crunch-it learnings disable|enable <id>
+crunch-it learnings restore --reset <id>
+```
+
+`list` prints, for a Project, the active and pending Learnings that reach it; for a group, the group's own Learnings in every state. `export` prints the owner's own Learnings in every state as JSON. `add` creates an active Learning; it is the only way to create a group Learning. A group Learning follows the group's current path on its Forge, matched at a `/` boundary, so a Project moved to another group gets the new group's Learnings. `restore` returns each Learning of a reset to its state before it; a pending one older than 30 days becomes expired, never active. `enable` and `restore` check the Project's caps like `learn` does (group Learnings stay uncapped): `enable` past a cap is refused, and `restore` leaves an active Learning that no longer fits disabled under its reset id, says how many, and can be run again once there is room. `--forge` is needed only when the path matches on more than one Forge.

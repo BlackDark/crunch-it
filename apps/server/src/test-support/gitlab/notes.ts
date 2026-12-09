@@ -15,7 +15,7 @@ import {
   type SchedulerTiming,
 } from "../../scheduling/scheduler.ts";
 import { accessLevel, uniqueName } from "./fixture.ts";
-import { asBot, gitlab, type Setup, setUp } from "./merge-request.ts";
+import { asBot, gitlab, type Setup, setUp, testHost } from "./merge-request.ts";
 
 const masterSecret = "notes-test-master-secret-0123456789";
 
@@ -32,6 +32,7 @@ export const noteTiming: NoteTiming = {
 };
 
 export const noteHost: NoteHost = {
+  ...testHost,
   commandOverrides: ["review.minSeverity"],
   replyMinRole: "developer",
 };
@@ -104,6 +105,7 @@ export type NotesSetup = Setup & {
     owner?: string;
     fetch?: typeof fetch;
     timing?: NoteTiming;
+    host?: Partial<NoteHost>;
   }): ReturnType<typeof startNoteWorker>;
 };
 
@@ -250,7 +252,7 @@ export async function setUpNotes(
           fetch: workerOptions.fetch,
         },
         scheduler,
-        host: noteHost,
+        host: { ...noteHost, ...workerOptions.host },
         timing: workerOptions.timing ?? noteTiming,
       });
       onTestFinished(() => worker.stop());

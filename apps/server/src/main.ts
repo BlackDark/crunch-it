@@ -2,6 +2,7 @@
 import { connect } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { loadHostConfig } from "./host-config.ts";
+import { runLearningsCommand } from "./learnings/learnings-command.ts";
 import { runWebhookCommand } from "./onboarding/webhook-command.ts";
 import { runProfileCommand } from "./profile/profile-command.ts";
 import { startRole, stopOnSignals } from "./roles.ts";
@@ -32,6 +33,7 @@ const commands = {
   webhook: runWebhookCommand,
   profile: runProfileCommand,
   usage: runUsageCommand,
+  learnings: runLearningsCommand,
 };
 
 const isDatabaseCommand = (command: string): command is keyof typeof commands =>

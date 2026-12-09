@@ -61,6 +61,8 @@ export const sampleSnapshot: RunSnapshot = {
     },
   ],
   changedFiles: [{ path: "src/app.ts", added: 2, removed: 1 }],
+  learnings: [],
+  dismissedFindings: [],
   config: { language: "English", reviewerGuide: [], suggestionMaxLines: 3 },
 };
 

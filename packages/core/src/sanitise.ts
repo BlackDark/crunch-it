@@ -5,6 +5,12 @@ export const replyMarker = (runId: number, discussionId: string) =>
   `crunch-it:reply:${runId}:${discussionId}`;
 export const refusalMarker = (eventId: number) =>
   `crunch-it:refusal:${eventId}`;
+/** The answer to an accepted command. */
+export const commandMarker = (eventId: number) =>
+  `crunch-it:command:${eventId}`;
+/** The reply that proposes a pending Learning. */
+export const learningMarker = (learningId: number) =>
+  `crunch-it:learning:${learningId}`;
 
 const hiddenMarkerLine = /^<!-- (crunch-it:[\w:.-]+) -->$/;
 const quickAction = /^([ \t]*)\/(?=[A-Za-z])/;

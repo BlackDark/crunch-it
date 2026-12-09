@@ -1,4 +1,4 @@
-import { defaultBudgets } from "@crunch-it/core";
+import { defaultBudgets, defaultLearningCaps } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import { gitlabCapabilities } from "../forge/capabilities.ts";
 import { type GitlabMergeRequest, gitlabClient } from "../forge/gitlab.ts";
@@ -86,6 +86,8 @@ function host(groups: GroupEntry[]): RunConfigHost {
     webTools: [],
     approvalAllowed: false,
     budgets: defaultBudgets,
+    learningsAllowed: false,
+    learningCaps: defaultLearningCaps,
   };
 }
 

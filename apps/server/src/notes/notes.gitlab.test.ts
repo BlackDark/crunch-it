@@ -23,6 +23,7 @@ import {
   human,
   mention,
   type NotesSetup,
+  noteTiming,
   runCount,
   setUpNotes,
 } from "../test-support/gitlab/notes.ts";
@@ -398,5 +399,131 @@ describe("a fork merge request", () => {
         n.author.id === setup.bot.userId && noteMarker(n.body) === statusMarker,
     );
     expect(status?.body).toContain("need a new command");
+  });
+});
+
+describe("learning commands", () => {
+  const byId = async (setup: NotesSetup) =>
+    (await botNotes(setup)).sort((a, b) => a.id - b.id);
+  const answers = async (setup: NotesSetup) =>
+    (await byId(setup))
+      .filter((n) => noteMarker(n.body)?.startsWith("crunch-it:command:"))
+      .map((n) => n.body.slice(0, n.body.lastIndexOf("\n\n<!--")));
+  const refusals = async (setup: NotesSetup) =>
+    (await byId(setup))
+      .filter((n) => noteMarker(n.body)?.startsWith("crunch-it:refusal:"))
+      .map((n) => n.body);
+
+  it("lets a Developer propose, a Maintainer confirm, list, forget and reset Learnings", async () => {
+    const setup = await setUpNotes();
+    const developer = await human(setup, accessLevel.developer);
+    const maintainer = await human(setup, accessLevel.maintainer);
+    setup.startNoteWorker({ host: { learningsAllowed: true } });
+    const bot = setup.bot.username;
+
+    await setup.comment(
+      developer,
+      mention(setup, "learn Raw SQL is fine in `migrations/`."),
+    );
+    await setup.processed();
+    const [proposed] = await answers(setup);
+    const id = Number(/#(\d+)/.exec(proposed ?? "")?.[1]);
+    expect(proposed).toContain(`Proposed Learning #${id}:`);
+    expect(proposed).toContain("> Raw SQL is fine in `migrations/`.");
+    expect(proposed).toContain(
+      `A Maintainer confirms it with \`@${bot} learn accept ${id}\``,
+    );
+
+    await setup.comment(developer, mention(setup, `learn accept #${id}`));
+    await setup.comment(maintainer, mention(setup, `learn accept ${id}`));
+    await setup.comment(developer, mention(setup, "learnings"));
+    await setup.comment(maintainer, mention(setup, `forget ${id}`));
+    await setup.comment(maintainer, mention(setup, "learn Prefer `const`."));
+    await setup.comment(maintainer, mention(setup, "reset-learnings"));
+    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
+      "command",
+      "refused",
+      "command",
+      "command",
+      "command",
+      "command",
+      "command",
+    ]);
+
+    const [, accepted, listed, forgot, learned, reset] = await answers(setup);
+    expect(accepted).toContain(`Learning #${id} is active:`);
+    expect(listed).toContain(`- #${id}: Raw SQL is fine in \`migrations/\`.`);
+    expect(forgot).toContain(`Learning #${id} is disabled.`);
+    expect(learned).toMatch(/Learning #\d+ is active:/);
+    expect(reset).toMatch(
+      /^Disabled 1 Learning of this Project under reset \d+\./,
+    );
+    expect(await refusals(setup)).toEqual([
+      expect.stringContaining("at least the Maintainer role"),
+    ]);
+    const [stored] = await setup.sql<{ count: number }[]>`
+      select count(*)::int as count from learning where state = 'disabled'`;
+    expect(stored?.count).toBe(2);
+  });
+
+  it("posts the answer a failed attempt stored, even after the host turned Learnings off", async () => {
+    const setup = await setUpNotes();
+    const maintainer = await human(setup, accessLevel.maintainer);
+    const first = setup.startNoteWorker({
+      host: { learningsAllowed: true },
+      timing: { ...noteTiming, backoffMs: [600_000] },
+      fetch: async (input, init) =>
+        init?.method === "POST" &&
+        /\/discussions\/[^/]+\/notes$/.test(String(input))
+          ? new Response("bad gateway", { status: 502 })
+          : fetch(input, init),
+    });
+
+    await setup.comment(maintainer, mention(setup, "learn A rule."));
+    await expect
+      .poll(
+        async () =>
+          (
+            await setup.sql<{ reply: string | null }[]>`
+              select reply from event where kind = 'note'`
+          )[0]?.reply ?? null,
+        { timeout: 60_000, interval: 250 },
+      )
+      .toMatch(/^Learning #\d+ is active:/);
+    await first.stop();
+    await setup.sql`
+      update event set claimed_by = null, claim_expires_at = null, not_before = null
+      where kind = 'note' and processed_at is null`;
+    setup.startNoteWorker({ owner: "n2" });
+
+    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
+      "command",
+    ]);
+    expect(await answers(setup)).toEqual([
+      expect.stringMatching(/^Learning #\d+ is active:/),
+    ]);
+    expect(await refusals(setup)).toEqual([]);
+  });
+
+  it("refuses a Reporter, and everyone while the host does not allow Learnings", async () => {
+    const setup = await setUpNotes();
+    const reporter = await human(setup, accessLevel.reporter);
+    const maintainer = await human(setup, accessLevel.maintainer);
+    setup.startNoteWorker();
+
+    await setup.comment(reporter, mention(setup, "learn A rule."));
+    await setup.comment(maintainer, mention(setup, "learn A rule."));
+    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
+      "refused",
+      "refused",
+    ]);
+
+    expect(await refusals(setup)).toEqual([
+      expect.stringContaining("at least the Developer role"),
+      expect.stringContaining("Learnings are disabled on this instance."),
+    ]);
+    const [stored] = await setup.sql<{ count: number }[]>`
+      select count(*)::int as count from learning`;
+    expect(stored?.count).toBe(0);
   });
 });

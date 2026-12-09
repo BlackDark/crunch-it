@@ -9,6 +9,8 @@ import {
   hostConfigSchema,
   hostLayer,
   isIgnoredPath,
+  learningsEnabled,
+  overridableKeys,
   readConfigLayer,
   resolveReviewConfig,
   selectFindings,
@@ -333,5 +335,75 @@ describe("commandOverrideLayer", () => {
     });
     expect(parsed.commandOverrides).toEqual(["review.minSeverity"]);
     expect(parsed.replyMinRole).toBe("developer");
+  });
+});
+
+describe("learnings switch", () => {
+  const allowed = { learningsAllowed: true };
+  const learnings = (enabled: boolean) => ({ learnings: { enabled } });
+
+  it("is on by default in the layers and off on the host", () => {
+    const { config } = resolveReviewConfig([]);
+    expect(config.learnings.enabled).toBe(true);
+    const host = hostConfigSchema.parse({
+      command: "runner",
+      runnerSocket: "/ipc/runner.sock",
+    });
+    expect(host.learningsAllowed).toBe(false);
+    expect(host.learningCaps).toEqual({
+      maxActive: 50,
+      maxActiveBytes: 8192,
+      maxPending: 20,
+    });
+    expect(learningsEnabled(config, host)).toBe(false);
+    expect(learningsEnabled(config, allowed)).toBe(true);
+  });
+
+  it("merges with AND: a group turning Learnings off wins over the Project turning them on", () => {
+    const { config } = resolveReviewConfig([
+      {},
+      learnings(false),
+      learnings(true),
+    ]);
+    expect(config.learnings.enabled).toBe(false);
+    expect(learningsEnabled(config, allowed)).toBe(false);
+  });
+
+  it("changes the config hash", () => {
+    expect(resolveReviewConfig([learnings(false)]).hash).not.toBe(
+      resolveReviewConfig([]).hash,
+    );
+  });
+
+  it("is refused as a command override and is not overridable by the host", () => {
+    expect(
+      commandOverrideLayer(["learnings.enabled"], {
+        "learnings.enabled": "true",
+      }),
+    ).toEqual({ ok: true, value: learnings(true) });
+    expect(
+      hostConfigSchema.safeParse({
+        command: "runner",
+        runnerSocket: "/ipc/runner.sock",
+        commandOverrides: ["learnings.enabled"],
+      }).success,
+    ).toBe(false);
+    expect(
+      commandOverrideLayer(overridableKeys, { "learnings.enabled": "true" }),
+    ).toEqual({
+      ok: false,
+      error: "`learnings.enabled` cannot be overridden by a command",
+    });
+  });
+
+  it("drops learningsAllowed from a project file as a host-only key", () => {
+    const read = readConfigLayer(
+      "project file",
+      "learningsAllowed: true\nlearnings:\n  enabled: false\n",
+    );
+    expect(read.layer).toEqual(learnings(false));
+    expect(read.notices).toEqual([
+      expect.stringMatching(/host-only key `learningsAllowed`/),
+    ]);
   });
 });

@@ -91,6 +91,20 @@ export const engineCancelSchema = z.strictObject({
 });
 export type EngineCancel = z.infer<typeof engineCancelSchema>;
 
+/** The longest Learning text. */
+export const maxLearningLength = 500;
+
+export const learningProposalSchema = z.strictObject({
+  findingId: z.string().min(1),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxLearningLength)
+    .refine((text) => !text.includes("\u0000"), "must not contain NUL"),
+});
+export type LearningProposal = z.infer<typeof learningProposalSchema>;
+
 export const severities = ["critical", "high", "medium", "low", "nit"] as const;
 export type Severity = (typeof severities)[number];
 export const sides = ["old", "new"] as const;
@@ -170,6 +184,12 @@ export const engineEventSchema = z.discriminatedUnion("type", [
   event("walkthrough", { text: z.string() }),
   event("walkthrough_failed", { error: z.string() }),
   event("guide", { guide: reviewerGuideSchema }),
+  /** The Learnings the agent says it followed. */
+  event("learnings_applied", {
+    ids: z.array(z.number().int().positive()),
+  }),
+  /** A rule the agent proposes from a dismissed Finding. */
+  event("learning_proposal", { proposal: learningProposalSchema }),
   event("end", {
     stopReason: z.enum(stopReasons),
     message: z.string(),
@@ -209,6 +229,23 @@ export const runSnapshotSchema = z.strictObject({
         path: z.string(),
         added: z.number().int().nonnegative(),
         removed: z.number().int().nonnegative(),
+      }),
+    )
+    .default([]),
+  /** Rules from the team the Run follows, by id. */
+  learnings: z
+    .array(
+      z.strictObject({ id: z.number().int().positive(), text: z.string() }),
+    )
+    .default([]),
+  /** Findings people dismissed, from which the Run may propose a Learning. */
+  dismissedFindings: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        title: z.string(),
+        message: z.string(),
+        path: z.string(),
       }),
     )
     .default([]),
