@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import BalancedSequencer from "./vitest.sequencer.ts";
 
 export default defineConfig({
   test: {
@@ -11,5 +12,6 @@ export default defineConfig({
       "**/*.gitlab.test.ts",
       "**/*.isolation.test.ts",
     ],
+    sequence: { sequencer: BalancedSequencer },
   },
 });
