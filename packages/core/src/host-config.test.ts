@@ -267,3 +267,32 @@ describe("host config budgets", () => {
     expect(hostConfigSchema.parse(runner).approvalAllowed).toBe(false);
   });
 });
+
+describe("host config metrics endpoint", () => {
+  it("has no metrics port and per-Project labels by default", () => {
+    const config = hostConfigSchema.parse({ command: "api", databaseUrl });
+    expect(config.metricsPort).toBeUndefined();
+    expect(config.metricsProjectLabels).toBe(true);
+  });
+
+  it.each(["api", "all"])(
+    "%s rejects a metrics port equal to its listen port, explicit or default",
+    (command) => {
+      expect(
+        issuesFor({ command, databaseUrl, port: 9100, metricsPort: 9100 }),
+      ).toEqual(["metricsPort"]);
+      expect(issuesFor({ command, databaseUrl, metricsPort: 8080 })).toEqual([
+        "metricsPort",
+      ]);
+      expect(issuesFor({ command, databaseUrl, metricsPort: 9100 })).toEqual(
+        [],
+      );
+    },
+  );
+
+  it("lets roles that serve no metrics keep any metrics port", () => {
+    expect(
+      issuesFor({ command: "worker", databaseUrl, metricsPort: 8081 }),
+    ).toEqual([]);
+  });
+});

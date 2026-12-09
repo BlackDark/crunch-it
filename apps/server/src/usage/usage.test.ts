@@ -1,7 +1,7 @@
-import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import type postgres from "postgres";
+import { describe, expect, it } from "vitest";
 import { runCli } from "../test-support/cli.ts";
-import { createMigratedTestDatabase } from "../test-support/database.ts";
+import { type SeedRun, seedRuns as seed } from "../test-support/run-seed.ts";
 import {
   formatUsage,
   type UsageQuery,
@@ -9,90 +9,6 @@ import {
   usageReport,
 } from "./usage.ts";
 import { parseBound } from "./usage-command.ts";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
-
-type SeedRun = {
-  path: string;
-  forge?: string;
-  kind?: string;
-  state?: string;
-  stopReason?: string | null;
-  createdAt: string;
-  calls?: { input: number; output: number; cost: number | null }[];
-  findings?: string[];
-  commands?: number;
-};
-
-/** Two Forges; every Run gets its own Change Request on the project row of its path. */
-async function seed(runs: SeedRun[]) {
-  const databaseUrl = await createMigratedTestDatabase();
-  const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-  cleanups.push(() => sql.end());
-  const forges = new Map<string, number>();
-  const projects = new Map<string, number>();
-  let iid = 0;
-  for (const run of runs) {
-    const baseUrl = run.forge ?? "https://a.test";
-    if (!forges.has(baseUrl)) {
-      const [forge] = await sql<{ id: string }[]>`
-        insert into forge_instance (kind, base_url) values ('gitlab', ${baseUrl})
-        returning id`;
-      await sql`
-        insert into forge_credential (forge_instance_id, name, secret_ref)
-        values (${forge?.id ?? 0}, 'bot', 'BOT_TOKEN')`;
-      forges.set(baseUrl, Number(forge?.id));
-    }
-    const forgeId = forges.get(baseUrl) ?? 0;
-    const projectKey = `${baseUrl} ${run.path}`;
-    if (!projects.has(projectKey)) {
-      const [project] = await sql<{ id: string }[]>`
-        insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
-        values (${forgeId},
-          (select id from forge_credential where forge_instance_id = ${forgeId}),
-          ${projects.size + 1}, ${run.path}, false)
-        returning id`;
-      projects.set(projectKey, Number(project?.id));
-    }
-    iid += 1;
-    const [changeRequest] = await sql<{ id: string }[]>`
-      insert into change_request (project_id, iid)
-      values (${projects.get(projectKey) ?? 0}, ${iid}) returning id`;
-    const [row] = await sql<{ id: string }[]>`
-      insert into run (change_request_id, project_path, kind, state, stop_reason,
-        not_before, max_wait_at, created_at)
-      values (${changeRequest?.id ?? 0}, ${run.path}, ${run.kind ?? "review"},
-        ${run.state ?? "completed"}, ${run.stopReason ?? null}, now(), now(),
-        ${run.createdAt})
-      returning id`;
-    const runId = Number(row?.id);
-    for (const call of run.calls ?? [])
-      await sql`
-        insert into model_call (run_id, role, model, input_tokens, output_tokens,
-          cached_tokens, cache_write_tokens, cost)
-        values (${runId}, 'review', 'm', ${call.input}, ${call.output}, 3, 4, ${call.cost})`;
-    for (const state of run.findings ?? [])
-      await sql`
-        insert into finding (change_request_id, first_run_id, severity, category,
-          message, path, start_line, end_line, side, state)
-        values (${changeRequest?.id ?? 0}, ${runId}, 'high', 'bug', 'm', 'a.ts',
-          1, 1, 'new', ${state})`;
-    for (let i = 0; i < (run.commands ?? 0); i++) {
-      const [event] = await sql<{ id: string }[]>`
-        insert into event (project_id, change_request_id, kind, payload, delivery_id)
-        values (${projects.get(projectKey) ?? 0}, ${changeRequest?.id ?? 0},
-          'note', '{}', ${`d-${runId}-${i}`})
-        returning id`;
-      await sql`
-        insert into run_trigger (run_id, event_id, discussion_id, note_id, kind)
-        values (${runId}, ${event?.id ?? 0}, 'd', ${i + 1}, 'command')`;
-    }
-  }
-  return { sql, databaseUrl };
-}
 
 const december = {
   since: new Date("2026-12-01T00:00:00Z"),
