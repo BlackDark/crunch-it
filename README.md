@@ -46,7 +46,7 @@ That starts every role in one process on port 8080. Runs need a model, so set `m
 ### Reviews
 
 - Inline discussions with a title, severity and category badges, committable suggestions with the right line range, and a walkthrough.
-- One status comment per merge request, edited in place, with the Verdict, a table of open findings, the running state, and a Run history with token use and cost.
+- One status comment per merge request, edited in place, with the Verdict, a table of open findings, a reviewer guide (effort, risk, files to read first, tests), the running state, and a Run history with token use and cost. Optionally a `review-effort::<1-5>` label on the merge request.
 - Incremental reviews of only what changed since the last review, and a full review when history changes or the target branch moves.
 - A verdict policy: request changes at a configurable severity, optional approval, and comment-only Runs for forks and unprotected targets.
 

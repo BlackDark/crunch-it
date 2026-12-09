@@ -1,4 +1,9 @@
-import { noteMarker, type Result, statusMarker } from "@crunch-it/core";
+import {
+  noteMarker,
+  type Result,
+  type ReviewerGuide,
+  statusMarker,
+} from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import { commitUrl, type ForgeContext, noteUrl } from "./forge-context.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
@@ -140,14 +145,18 @@ function weighedByVerdict(
   );
 }
 
-/** The newest published Review: its head, Verdict, open Findings and the fixes it found. */
-async function reviewSummary(
+/**
+ * The newest published Review: its head, Verdict, open Findings, the fixes it
+ * found, and its walkthrough and Reviewer Guide, so a Run that is still going
+ * or failed never shows text from a Review it did not publish.
+ */
+async function publishedReview(
   sql: Sql,
   context: ForgeContext,
   changeRequestId: number,
   /** A Run that just published; its row is still `publishing` until the worker ends it. */
   publishedRunId: number | undefined,
-): Promise<ReviewSummary | undefined> {
+): Promise<(ReviewOverview & { review: ReviewSummary }) | undefined> {
   const [latest] = await sql<{ id: string; plan: ReviewRunPlan }[]>`
     select id, plan from run
     where change_request_id = ${changeRequestId} and plan->>'kind' = 'review'
@@ -168,32 +177,45 @@ async function reviewSummary(
     where change_request_id = ${changeRequestId} and state = 'open'
     order by array_position(array['critical','high','medium','low','nit'], severity), id`;
   return {
-    headSha: latest.plan.headSha,
-    verdict: latest.plan.verdict,
-    fixed: latest.plan.fixed ?? latest.plan.resolve.length,
-    weighed: weighedByVerdict(latest.plan, latest.id, open),
-    open: open.map(({ id: _, noteId, firstRunId: __, ...finding }) => ({
-      ...finding,
-      url: noteId === null ? undefined : noteUrl(context, Number(noteId)),
-    })),
+    walkthrough: latest.plan.walkthrough ?? undefined,
+    guide: latest.plan.guide ?? undefined,
+    review: {
+      headSha: latest.plan.headSha,
+      verdict: latest.plan.verdict,
+      fixed: latest.plan.fixed ?? latest.plan.resolve.length,
+      weighed: weighedByVerdict(latest.plan, latest.id, open),
+      open: open.map(({ id: _, noteId, firstRunId: __, ...finding }) => ({
+        ...finding,
+        url: noteId === null ? undefined : noteUrl(context, Number(noteId)),
+      })),
+    },
   };
 }
 
-/** The walkthrough of the newest Review that was published. */
-export async function latestWalkthrough(sql: Sql, changeRequestId: number) {
-  const [row] = await sql<{ walkthrough: string | null }[]>`
-    select plan->>'walkthrough' as walkthrough from run
+export type ReviewOverview = { walkthrough?: string; guide?: ReviewerGuide };
+
+/** The walkthrough and Reviewer Guide of the newest completed Review, for a Review that keeps them. */
+export async function latestOverview(
+  sql: Sql,
+  changeRequestId: number,
+): Promise<ReviewOverview> {
+  const [row] = await sql<
+    { walkthrough: string | null; guide: ReviewerGuide | null }[]
+  >`
+    select plan->>'walkthrough' as walkthrough, plan->'guide' as guide from run
     where change_request_id = ${changeRequestId} and state = 'completed'
       and plan->>'kind' = 'review'
     order by id desc limit 1`;
-  return row?.walkthrough ?? undefined;
+  return {
+    walkthrough: row?.walkthrough ?? undefined,
+    guide: row?.guide ?? undefined,
+  };
 }
 
 export type StatusUpdate = {
   changeRequestId: number;
   create: boolean;
   current: { id: number; kind: string; state: string; headSha: string | null };
-  walkthrough?: string;
   notices: string[];
   simulated: boolean;
   cost?: RunCost;
@@ -221,12 +243,12 @@ export async function updateStatusComment(
     body: renderStatus({
       ...view,
       ...runs,
-      review: await reviewSummary(
+      ...(await publishedReview(
         sql,
         context,
         changeRequestId,
         current.state === "completed" ? current.id : undefined,
-      ),
+      )),
       commitUrl: (sha) => commitUrl(context, sha),
       botUsername: context.botUsername ?? undefined,
     }),

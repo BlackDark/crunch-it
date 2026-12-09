@@ -1,8 +1,11 @@
 import {
   type EngineEvent,
   findingSchema,
+  type GuideRow,
+  type ReviewerGuide,
   type RunSnapshot,
   resolutionSchema,
+  reviewerGuideSchema,
 } from "@crunch-it/core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
@@ -146,6 +149,68 @@ export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
       run: (resolution) => {
         emit({ version: 1, type: "resolution", resolution });
         return "Resolution recorded.";
+      },
+    }),
+  ];
+}
+
+const guideFields: Record<GuideRow, (keyof ReviewerGuide)[]> = {
+  effort: ["effort", "effortReason"],
+  risk: ["risk", "riskReason"],
+  focusFiles: ["focusFiles"],
+  tests: ["tests", "testsReason"],
+};
+
+/** The rows the config turns on, without focus files when no changed file is left to name. */
+export function askedGuideRows(snapshot: RunSnapshot): GuideRow[] {
+  return snapshot.config.reviewerGuide.filter(
+    (row) => row !== "focusFiles" || snapshot.changedFiles.length > 0,
+  );
+}
+
+/** The asked rows, each required. */
+function guideSchema(snapshot: RunSnapshot) {
+  const shape = reviewerGuideSchema.required().shape;
+  const fields = askedGuideRows(snapshot).flatMap((row) => guideFields[row]);
+  const changed = new Set(snapshot.changedFiles.map((file) => file.path));
+  return z
+    .strictObject(
+      Object.fromEntries(fields.map((field) => [field, shape[field]])),
+    )
+    .transform((guide) => reviewerGuideSchema.parse(guide))
+    .refine(
+      (guide) => guide.focusFiles?.every((path) => changed.has(path)) ?? true,
+      {
+        message: "focusFiles must be files of this change",
+        path: ["focusFiles"],
+      },
+    )
+    .refine(
+      (guide) =>
+        guide.focusFiles === undefined ||
+        new Set(guide.focusFiles).size === guide.focusFiles.length,
+      { message: "focusFiles must not repeat a file", path: ["focusFiles"] },
+    );
+}
+
+export function guideTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
+  if (askedGuideRows(snapshot).length === 0) return [];
+  return [
+    tool({
+      name: "list_changed_files",
+      description:
+        "List every file of the whole change with its added and removed lines, as JSON. An incremental review's diff covers only part of them.",
+      schema: z.strictObject({}),
+      run: () => JSON.stringify(snapshot.changedFiles),
+    }),
+    tool({
+      name: "submit_reviewer_guide",
+      description:
+        "Report the reviewer guide for the whole change once, after the Findings. A later call replaces an earlier one.",
+      schema: guideSchema(snapshot),
+      run: (guide) => {
+        emit({ version: 1, type: "guide", guide });
+        return "Reviewer guide recorded.";
       },
     }),
   ];

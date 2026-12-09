@@ -1,6 +1,7 @@
 import {
   type Finding,
   type Resolution as Resolved,
+  type ReviewerGuide,
   type Severity,
   type Verdict,
   type VerdictPolicy,
@@ -29,6 +30,10 @@ export type ReviewRunPlan = ReviewPlan & {
   verdict?: Verdict;
   targetBranch: string;
   walkthrough: string | null;
+  /** Unset in older plans. */
+  guide?: ReviewerGuide | null;
+  /** The effort label the Review sets, when the config turns effort labels on. */
+  effortLabel?: number;
   resolve: Resolution[];
   /** The Findings still open that the Verdict weighed, besides the new ones; unset in older plans. */
   weighed?: string[];
@@ -56,6 +61,8 @@ export type ReviewInput = {
   select(findings: FingerprintedFinding[]): FingerprintedFinding[];
   resolutions: Resolved[];
   walkthrough: string | undefined;
+  guide: ReviewerGuide | undefined;
+  effortLabels: boolean;
 };
 
 type Known = {
@@ -159,6 +166,10 @@ export async function stageReview(
     verdict: outcome,
     ...publishedVerdict(outcome),
     walkthrough: input.walkthrough ?? null,
+    guide: input.guide ?? null,
+    ...(input.effortLabels && input.guide?.effort !== undefined
+      ? { effortLabel: input.guide.effort }
+      : {}),
     findings,
     resolve: [...resolve],
     weighed: stillOpen.map((f) => f.id),
@@ -183,6 +194,16 @@ function failure(error: { error: string; status: number }): Published {
       ? { state: "publish_retry", error: error.error }
       : { state: "failed", error: error.error },
   };
+}
+
+const effortLabel = (effort: number) => `review-effort::${effort}`;
+
+/** Sets the Review's effort label and removes the other effort levels. */
+function labelEffort(context: ForgeContext, effort: number) {
+  return context.forge.changeLabels(context.projectId, context.iid, {
+    add: [effortLabel(effort)],
+    remove: [1, 2, 3, 4, 5].filter((e) => e !== effort).map(effortLabel),
+  });
 }
 
 const approvalConflictNotice =
@@ -296,13 +317,24 @@ async function publishReviewPlan(
     state === undefined
       ? undefined
       : await recordReviewerState(sql, context, run, state);
+  let labelNotice: string | undefined;
+  if (plan.effortLabel !== undefined) {
+    if (!(await lease.verify()))
+      return failure({ error: "lease lost", status: 0 });
+    const labelled = await labelEffort(context, plan.effortLabel);
+    if (!labelled.ok && isTransient(labelled.status)) return failure(labelled);
+    if (!labelled.ok)
+      labelNotice = `The effort label could not be set: ${labelled.error}`;
+  }
   await sql`
     update change_request set last_reviewed_sha = ${plan.headSha},
       last_reviewed_target_branch = ${plan.targetBranch}
     where id = ${run.changeRequestId}`;
   return {
     outcome: { state: "completed" },
-    notice: [notice, reviewerNotice].filter(Boolean).join(" ") || undefined,
+    notice:
+      [notice, reviewerNotice, labelNotice].filter(Boolean).join(" ") ||
+      undefined,
   };
 }
 

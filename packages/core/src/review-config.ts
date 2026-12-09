@@ -10,7 +10,13 @@ import {
 } from "./config-layer.ts";
 import { type HostConfig, hostConfigSchema } from "./host-config.ts";
 import type { Result } from "./result.ts";
-import { type Finding, type Severity, severities } from "./run-protocol.ts";
+import {
+  type Finding,
+  type GuideRow,
+  guideRows,
+  type Severity,
+  severities,
+} from "./run-protocol.ts";
 
 export type ReviewConfig = {
   language: string;
@@ -27,6 +33,8 @@ export type ReviewConfig = {
   context: { ref: string };
   web: { enabled: boolean };
   approval: { enabled: boolean };
+  statusComment: { reviewerGuide: Record<GuideRow, boolean> };
+  labels: { effort: boolean };
 };
 
 export const defaultIgnoreGlobs = [
@@ -62,6 +70,10 @@ const builtIn: ReviewConfig = {
   context: { ref: "target" },
   web: { enabled: false },
   approval: { enabled: false },
+  statusComment: {
+    reviewerGuide: { effort: true, risk: true, focusFiles: true, tests: true },
+  },
+  labels: { effort: false },
 };
 
 const layerKeys = Object.keys(configLayerShape);
@@ -106,6 +118,24 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
     approval: {
       enabled: layer.approval?.enabled ?? config.approval.enabled,
     },
+    statusComment: { reviewerGuide: guideRowsOver(config, layer) },
+    labels: { effort: layer.labels?.effort ?? config.labels.effort },
+  };
+}
+
+/** The Reviewer Guide rows the config turns on, in display order. */
+export function enabledGuideRows(config: ReviewConfig): GuideRow[] {
+  return guideRows.filter((row) => config.statusComment.reviewerGuide[row]);
+}
+
+function guideRowsOver(config: ReviewConfig, layer: ConfigLayer) {
+  const below = config.statusComment.reviewerGuide;
+  const rows = layer.statusComment?.reviewerGuide ?? {};
+  return {
+    effort: rows.effort ?? below.effort,
+    risk: rows.risk ?? below.risk,
+    focusFiles: rows.focusFiles ?? below.focusFiles,
+    tests: rows.tests ?? below.tests,
   };
 }
 

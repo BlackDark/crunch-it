@@ -7,7 +7,7 @@ import {
 } from "./forge-context.ts";
 import { reconcilePending } from "./reconcile.ts";
 import { runCost } from "./run-cost.ts";
-import { latestWalkthrough, updateStatusComment } from "./status-comment.ts";
+import { updateStatusComment } from "./status-comment.ts";
 import { clearTriggersWorking } from "./trigger-reactions.ts";
 
 export type NoticeDeps = { sql: Sql; forge: ForgeAccess; simulated: boolean };
@@ -38,7 +38,6 @@ async function editStatus(
       state,
       headSha: row?.headSha ?? null,
     },
-    walkthrough: await latestWalkthrough(deps.sql, run.changeRequestId),
     notices: noticed.notices,
     cost: await runCost(deps.sql, run),
     simulated: deps.simulated,

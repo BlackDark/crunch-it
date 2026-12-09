@@ -133,6 +133,22 @@ function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
   return { diff, notices };
 }
 
+function changedFiles(runConfig: RunConfig, diffs: GitlabDiff[]) {
+  const lines = (patch: string, sign: string) =>
+    patch.split("\n").filter((line) => line.startsWith(sign)).length;
+  return diffs
+    .filter(
+      (file) =>
+        !isIgnoredPath(runConfig.config, file.new_path) ||
+        !isIgnoredPath(runConfig.config, file.old_path),
+    )
+    .map((file) => ({
+      path: file.new_path,
+      added: lines(file.diff, "+"),
+      removed: lines(file.diff, "-"),
+    }));
+}
+
 /**
  * Reads what a review Run needs from the Forge and opens its Run directory:
  * the merge request diff `base_sha..head_sha` (the agent sees only the part
@@ -222,6 +238,7 @@ export async function prepareRun(
     openFindings: (await openFindings(deps.sql, run.changeRequestId)).filter(
       (finding) => touchedPaths.includes(finding.path),
     ),
+    changedFiles: changedFiles(runConfig, diffs),
     config: snapshotConfig(runConfig),
   });
   return {

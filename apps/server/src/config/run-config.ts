@@ -4,6 +4,7 @@ import {
   type ConfigLayer,
   commandOverrideLayer,
   effectiveWebTools,
+  enabledGuideRows,
   type HostConfig,
   hostLayer,
   overridableKeys,
@@ -280,6 +281,7 @@ export function snapshotConfig(run: RunConfig): RunSnapshot["config"] {
     .join("\n\n");
   return {
     language: config.language,
+    reviewerGuide: enabledGuideRows(config),
     suggestionMaxLines: config.review.suggestionMaxLines,
     ...(instructions ? { instructions } : {}),
     ...(Object.keys(run.prompts).length > 0 ? { prompts: run.prompts } : {}),

@@ -12,6 +12,7 @@ import {
   type Finding,
   type Resolution,
   type Result,
+  type ReviewerGuide,
   type StopReason,
   type Usage,
 } from "@crunch-it/core";
@@ -31,6 +32,7 @@ export type RunReport = {
   replies: { discussionId: string; text: string }[];
   walkthrough?: string;
   walkthroughError?: string;
+  guide?: ReviewerGuide;
   usage: Usage[];
 };
 
@@ -223,6 +225,9 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
         break;
       case "walkthrough_failed":
         report.walkthroughError = event.error;
+        break;
+      case "guide":
+        report.guide = event.guide;
         break;
       case "end":
         ended = true;

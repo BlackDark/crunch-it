@@ -277,6 +277,16 @@ export function gitlabClient(
     },
     mergeRequest: (projectId: number, iid: number) =>
       single<GitlabMergeRequest>("GET", mr(projectId, iid)),
+    /** Adding a label the project lacks creates it. */
+    changeLabels: (
+      projectId: number,
+      iid: number,
+      labels: { add: string[]; remove: string[] },
+    ) =>
+      single<GitlabMergeRequest>("PUT", mr(projectId, iid), {
+        add_labels: labels.add.join(","),
+        remove_labels: labels.remove.join(","),
+      }),
     /**
      * `straight: false` diffs from the merge base of `from` and `to`. A body
      * over `maxBytes` fails with `diffTooLarge` without being held in memory.

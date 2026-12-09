@@ -1,6 +1,7 @@
 import {
   codeBlock,
   findingTitle,
+  type ReviewerGuide,
   renderNote,
   type Severity,
   severityIcon,
@@ -52,6 +53,7 @@ export type StatusView = {
   history: RunLine[];
   review?: ReviewSummary;
   walkthrough?: string;
+  guide?: ReviewerGuide;
   notices: string[];
   simulated: boolean;
   cost?: RunCost;
@@ -258,6 +260,62 @@ function historySection(view: StatusView) {
   return details(summary, body);
 }
 
+const effortWords = [
+  "trivial",
+  "simple",
+  "moderate",
+  "complex",
+  "very complex",
+];
+const riskIcons = { low: "🟢", medium: "🟡", high: "🔴" };
+const testIcons = { yes: "✅", partly: "🟡", no: "❌" };
+
+/** A model-written reason after its level, shown as plain text in one table cell. */
+const reason = (text: string | undefined) => {
+  const shown = text === undefined ? "" : findingTitle(text);
+  return shown === "" ? "" : `: ${shown}`;
+};
+
+const pathCell = (path: string) =>
+  code(path.replace(/\s+/g, " ").replaceAll("|", "\\|"));
+
+function guideRows(guide: ReviewerGuide) {
+  const rows: string[] = [];
+  if (guide.effort !== undefined) {
+    const dots = "🔵".repeat(guide.effort) + "⚪".repeat(5 - guide.effort);
+    rows.push(
+      `| ⏱️ **Effort to review** | ${guide.effort} ${dots} ${effortWords[guide.effort - 1]}${reason(guide.effortReason)} |`,
+    );
+  }
+  if (guide.risk !== undefined)
+    rows.push(
+      `| ⚠️ **Risk** | ${riskIcons[guide.risk]} ${guide.risk}${reason(guide.riskReason)} |`,
+    );
+  if (guide.focusFiles?.length)
+    rows.push(
+      `| 📂 **Focus files** | ${guide.focusFiles.map(pathCell).join(", ")} |`,
+    );
+  if (guide.tests !== undefined)
+    rows.push(
+      `| 🧪 **Tests** | ${testIcons[guide.tests]} ${guide.tests}${reason(guide.testsReason)} |`,
+    );
+  return rows;
+}
+
+/** Collapsed, with effort and risk in the summary so the guide helps while closed. */
+function guideSection(guide: ReviewerGuide) {
+  const rows = guideRows(guide);
+  if (rows.length === 0) return undefined;
+  const summary = [
+    "Reviewer guide",
+    ...(guide.effort !== undefined ? [`effort ${guide.effort}/5`] : []),
+    ...(guide.risk !== undefined
+      ? [`risk ${riskIcons[guide.risk]} ${guide.risk}`]
+      : []),
+  ].join(" · ");
+  return details(summary, ["| | |", "|---|---|", ...rows]);
+}
+
 const walkthroughHeading =
   /^\s*(#{1,6}\s*)?(\*\*)?walkthrough:?(\*\*)?:?\s*\n+/i;
 
@@ -266,7 +324,7 @@ function withoutHeading(text: string) {
   return text.replace(walkthroughHeading, "").trim();
 }
 
-/** The Status Comment: alerts, verdict, open Findings, walkthrough, Run history and a footer. */
+/** The Status Comment: alerts, verdict, open Findings, Reviewer Guide, walkthrough, Run history and a footer. */
 export function renderStatus(view: StatusView) {
   const segments: string[] = [];
   if (view.simulated)
@@ -291,6 +349,8 @@ export function renderStatus(view: StatusView) {
   } else if (!busyNote && !view.failure && notices.length === 0) {
     segments.push("No review published yet.");
   }
+  const guide = view.guide && guideSection(view.guide);
+  if (guide) segments.push(guide);
   const walkthrough = view.walkthrough && withoutHeading(view.walkthrough);
   if (walkthrough) segments.push(details("Walkthrough", [walkthrough]));
   if (view.review || view.history.length > 0 || view.cost?.calls.length)
