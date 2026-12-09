@@ -117,6 +117,8 @@ describe("renderNote strips markers from content", () => {
     ["a nested marker string", "crunch-crunch-it:it:status", "status"],
     ["a comment split by a marker", "<!crunch-it:--", ""],
     ["a Finding marker", "crunch-it:finding:3", "finding:3"],
+    ["the --!> comment end", "a --!> b", "a  b"],
+    ["a --!> split by a marker", "--crunch-it:!>", ""],
   ])("%s", (_case, text, expected) => {
     expect(body(note(text))).toBe(expected);
   });
