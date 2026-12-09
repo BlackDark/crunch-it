@@ -33,7 +33,7 @@ services:
     environment:
       CRUNCH_IT_RUNNER_SOCKET: /ipc/runner.sock
       CRUNCH_IT_RUN_DIR: ${RUNS:?}
-      CRUNCH_IT_RUNNER_WATCHDOG_SECONDS: "20"
+      CRUNCH_IT_RUNNER_WATCHDOG_SECONDS: "10"
       CRUNCH_IT_SCENARIO_KEY: scenario
       OTHER_MODEL_KEY: sk-other-model
       EXTENSION_SECRET: extension-secret

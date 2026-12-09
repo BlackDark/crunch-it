@@ -351,7 +351,7 @@ describe("the supervisor", () => {
 
       await vi.waitFor(
         () => expect(hung.model.requests[0]?.closed).toBe(true),
-        { timeout: stop === "watchdog" ? 40_000 : 5_000, interval: 200 },
+        { timeout: stop === "watchdog" ? 20_000 : 5_000, interval: 200 },
       );
       if (stop !== "close") {
         await hung.closed;
