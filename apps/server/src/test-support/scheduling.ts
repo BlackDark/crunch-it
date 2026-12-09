@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
 import postgres from "postgres";
 import { expect } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { webhookApp } from "../ingress/webhook-route.ts";
 import {
   createScheduler,
@@ -18,7 +17,7 @@ import {
   type WorkerDeps,
   type WorkerTiming,
 } from "../scheduling/worker.ts";
-import { createTestDatabase } from "./database.ts";
+import { createMigratedTestDatabase } from "./database.ts";
 import { seedProject } from "./project.ts";
 
 export const sleep = (ms: number) =>
@@ -48,9 +47,7 @@ export const workerTiming: WorkerTiming = {
 type Execution = ClaimedRun & { owner: string; start: number; end: number };
 
 export async function harness() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const { forgeInstanceId, projectId } = await seedProject(sql, {});

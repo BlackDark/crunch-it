@@ -1,9 +1,8 @@
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { gitlabCapabilities } from "../forge/capabilities.ts";
 import { gitlabClient } from "../forge/gitlab.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { updateStatusComment } from "./status-comment.ts";
@@ -50,9 +49,7 @@ function fakeGitlab() {
 }
 
 async function setup() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const { projectId } = await seedProject(sql, { botUserId });

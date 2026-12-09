@@ -5,9 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
 import { startScript } from "../test-support/cli.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   extensionPackage,
   startNpmRegistry,
@@ -27,9 +26,7 @@ const limits = {
 };
 
 async function setup() {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const registry = await startNpmRegistry([

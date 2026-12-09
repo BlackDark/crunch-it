@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { noteMarker, type Price, statusMarker } from "@crunch-it/core";
 import postgres from "postgres";
 import { expect, onTestFinished } from "vitest";
-import { migrateDatabase } from "../../db/migrate.ts";
 import { noProfile, type RoleModels } from "../../engine/execution.ts";
 import {
   type Scenario,
@@ -16,7 +15,7 @@ import { reviewExecution } from "../../publishing/review-execution.ts";
 import { createRepoCache } from "../../repo-cache/repo-cache.ts";
 import { createScheduler } from "../../scheduling/scheduler.ts";
 import { startWorker } from "../../scheduling/worker.ts";
-import { createTestDatabase } from "../database.ts";
+import { createMigratedTestDatabase } from "../database.ts";
 import {
   type AccessToken,
   accessLevel,
@@ -65,9 +64,7 @@ export async function setUpReview(gitlab: GitlabAdmin): Promise<ReviewSetup> {
     accessLevel.developer,
   );
 
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   onTestFinished(() => sql.end());
   const [forge] = await sql<{ id: string }[]>`

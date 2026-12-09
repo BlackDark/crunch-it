@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateDatabase } from "../db/migrate.ts";
-import { createTestDatabase } from "../test-support/database.ts";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   extensionPackage,
   startNpmRegistry,
@@ -34,9 +33,7 @@ const scripted = extensionPackage("crunch-scripted", "1.0.0", "scripted_tool", {
 });
 
 async function setup(overrides: Partial<BuilderDeps> = {}) {
-  const databaseUrl = await createTestDatabase();
-  const migrated = await migrateDatabase(databaseUrl);
-  if (!migrated.ok) throw new Error(migrated.error);
+  const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
   cleanups.push(() => sql.end());
   const registry = await startNpmRegistry([tools, scripted]);
