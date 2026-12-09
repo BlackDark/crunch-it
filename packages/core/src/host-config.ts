@@ -14,6 +14,15 @@ export const commands = [
   "usage",
 ] as const;
 export type Role = (typeof roles)[number];
+
+/** The listen port of each role when `port` is unset. */
+export const defaultPorts: Record<Role, number> = {
+  api: 8080,
+  worker: 8081,
+  runner: 8082,
+  builder: 8083,
+  all: 8080,
+};
 export type Command = (typeof commands)[number];
 
 /** The seed of the Pi Profile spec: pi-web-access with GitHub cloning off. */
@@ -118,6 +127,8 @@ export const hostConfigSchema = z
     mode: z.enum(["production", "development"]).default("production"),
     databaseUrl: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
     port: z.coerce.number().int().min(0).max(65535).optional(),
+    metricsPort: z.coerce.number().int().min(1).max(65535).optional(),
+    metricsProjectLabels: z.boolean().default(true),
     publicUrl: z.url({ protocol: /^https?$/ }).optional(),
     webhookSecret: masterSecret.optional(),
     webhookSecretVersion: z.coerce.number().int().min(1).default(1),
@@ -176,6 +187,18 @@ export const hostConfigSchema = z
       config.mode === "production"
     ) {
       issue(["databaseUrl"], "must not be set for runner in production mode");
+    }
+
+    if (
+      (config.command === "api" || config.command === "all") &&
+      config.metricsPort !== undefined
+    ) {
+      const port = config.port ?? defaultPorts[config.command];
+      if (config.metricsPort === port)
+        issue(
+          ["metricsPort"],
+          `must differ from the ${config.command} listen port ${port}, which serves webhooks`,
+        );
     }
 
     if (config.command === "runner" && config.runnerSocket === undefined) {

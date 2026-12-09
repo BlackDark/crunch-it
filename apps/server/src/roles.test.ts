@@ -7,7 +7,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
@@ -120,6 +120,48 @@ describe("role health endpoint", () => {
     });
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("cannot connect to Postgres");
+  });
+});
+
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        resolve(typeof address === "object" && address ? address.port : 0),
+      );
+    });
+  });
+}
+
+describe("metrics endpoint", () => {
+  it.each(["api", "all"])(
+    "%s refuses to start with metricsPort on its listen port",
+    async (role) => {
+      const result = await runCli([role], {
+        DATABASE_URL: "postgres://crunch:crunch@127.0.0.1:1/crunch",
+        CRUNCH_IT_METRICS_PORT: "8080",
+      });
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("metricsPort:");
+    },
+  );
+
+  it("api serves /metrics on its own port only", async () => {
+    const databaseUrl = await createMigratedTestDatabase();
+    const metricsPort = await freePort();
+    const child = startCli(["api"], {
+      DATABASE_URL: databaseUrl,
+      CRUNCH_IT_PORT: "0",
+      CRUNCH_IT_METRICS_PORT: String(metricsPort),
+    });
+    running.push(child);
+    const port = await listeningPort(child);
+
+    const metrics = await fetch(`http://127.0.0.1:${metricsPort}/metrics`);
+    expect(metrics.status).toBe(200);
+    expect(await metrics.text()).toContain("# TYPE crunch_it_runs gauge");
+    expect((await fetch(`http://127.0.0.1:${port}/metrics`)).status).toBe(404);
   });
 });
 

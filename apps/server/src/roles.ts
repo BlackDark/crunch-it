@@ -1,11 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import type { HostConfig, Result, Role, WebhookKeyring } from "@crunch-it/core";
+import {
+  defaultPorts,
+  type HostConfig,
+  type Result,
+  type Role,
+  type WebhookKeyring,
+} from "@crunch-it/core";
 import { serve } from "@hono/node-server";
+import type { Hono } from "hono";
 import { connect, isReachable, type Sql } from "./db/client.ts";
 import { loadScenario, startScenarioModel } from "./engine/scenario-model.ts";
 import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
+import { metricsApp } from "./metrics/metrics.ts";
 import { startNoteWorker } from "./notes/note-worker.ts";
 import { syncAllowList } from "./onboarding/onboarding.ts";
 import { startBuilder } from "./profile/builder.ts";
@@ -139,14 +147,6 @@ async function runExecution(
   return async () => ({ state: "failed", error: execution.error });
 }
 
-export const defaultPorts: Record<Role, number> = {
-  api: 8080,
-  worker: 8081,
-  runner: 8082,
-  builder: 8083,
-  all: 8080,
-};
-
 function webhookKeyring(config: HostConfig): WebhookKeyring | undefined {
   if (config.webhookSecret === undefined) return undefined;
   const version = config.webhookSecretVersion;
@@ -159,9 +159,13 @@ function webhookKeyring(config: HostConfig): WebhookKeyring | undefined {
   };
 }
 
-function listen(app: ReturnType<typeof healthApp>, port: number) {
+function listen(
+  app: { fetch: Hono["fetch"] },
+  port: number,
+  doing = "listening",
+) {
   serve({ fetch: app.fetch, port }, (info) => {
-    console.log(`listening on port ${info.port}`);
+    console.log(`${doing} on port ${info.port}`);
   });
 }
 
@@ -275,5 +279,11 @@ export async function startRole(
     );
   }
   listen(app, port);
+  if ((role === "api" || role === "all") && config.metricsPort !== undefined)
+    listen(
+      metricsApp(sql.value, { projectLabels: config.metricsProjectLabels }),
+      config.metricsPort,
+      "serving metrics",
+    );
   return started;
 }

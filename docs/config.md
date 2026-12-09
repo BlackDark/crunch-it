@@ -25,6 +25,8 @@ A group settings file or project file that sets a host-only key (any host config
 | `mode` | `CRUNCH_IT_MODE` | `production` (default) or `development` |
 | `databaseUrl` | `DATABASE_URL` | `postgres://` or `postgresql://` URL |
 | `port` | `CRUNCH_IT_PORT` | Listen port; defaults per role (`docs/deployment-options.md`) |
+| `metricsPort` | `CRUNCH_IT_METRICS_PORT` | Port of `GET /metrics` on the `api` and `all` roles; unset (the default) serves no metrics. Must differ from the role's listen port (`port`, or 8080), so metrics are never served next to webhook ingress. See Metrics |
+| `metricsProjectLabels` | (file only) | Whether metrics carry a `project` label, default `true`. Turn it off on large instances; series then stop at the top-level group |
 | `publicUrl` | `CRUNCH_IT_PUBLIC_URL` | Base URL the Forge sends webhooks to |
 | `webhookSecret` | `CRUNCH_IT_WEBHOOK_SECRET` | Master secret for webhook signing tokens, at least 32 characters |
 | `webhookSecretVersion` | `CRUNCH_IT_WEBHOOK_SECRET_VERSION` | Key version of `webhookSecret`, default 1 |
@@ -129,6 +131,30 @@ All caps live under the host-only `budgets` key.
 - Daily and hourly caps count every Run kind except `cleanup`, reply Runs included, so a stream of questions cannot bypass them, and a reached cap stops reply Runs too. A Run checks them before it starts (stop reason `daily_cap` or `hourly_cap`). The notice goes into the Status Comment, not a new comment.
 - Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - A failed attempt that is not the last shows the error in the Status Comment and says the Run tries again. A permanent failure shows a warning with the error and a hint to comment `@<bot> review`, and leaves the previous Verdict untouched.
+
+## Metrics
+
+With `metricsPort` set, the `api` and `all` roles serve `GET /metrics` in the Prometheus text format on that port. The values come from Postgres on each scrape, not from in-process counters, so a restart resets nothing. A process runs the queries at most once per 15 seconds: concurrent scrapes share the result or wait for the running query.
+
+Every `api` replica returns the same cluster-wide numbers, but each caches its own collection for up to 15 seconds, so two replicas can answer the same moment with values a few seconds apart. Scrape one stable target, such as a single pod picked by a label or a separate one-replica `api` Deployment for metrics, not a load-balanced Service: alternating scrapes between replicas can make a counter seem to go back and Prometheus count that as a reset. Do not scrape every pod and add them up with `sum()` either, which multiplies every value by the replica count; if you scrape every pod, deduplicate with `max()` over the pod label.
+
+Labels `forge` (the Forge's base URL), `group` (the top-level group) and `project` (the Project's path) appear where noted; `metricsProjectLabels: false` drops `project` and sums its series per group. Run, token and cost series use the path the Run stored when it was created (`run.project_path`), so a Project that moves keeps its old series and counters never move between label sets. Findings use the Project's current path.
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `crunch_it_runs` | gauge | `kind`, `state`, forge, group, project | Runs in `queued`, `retry_wait`, `running` or `publishing` |
+| `crunch_it_queue_due_runs` | gauge | none | Runs in `queued` or `retry_wait` whose start time has come |
+| `crunch_it_queue_oldest_due_age_seconds` | gauge | none | How long the oldest due Run has been due; 0 with none |
+| `crunch_it_findings` | gauge | `state` (`open`, `fixed`, `dismissed`), `severity`, `category`, forge, group, project | Findings by current state |
+| `crunch_it_runs_finished_total` | counter | `kind`, `state`, `stop_reason` (`none` when unset), forge, group, project | Runs in a terminal state. Budget refusals are the stop reasons `daily_cap`, `hourly_cap`, `size_cap` and `budget_exceeded` |
+| `crunch_it_run_duration_seconds` | histogram | `kind`, forge, group, project | `finished_at - started_at` of every finished Run that started, cumulative over all time. A Run cancelled while queued never started and is left out. `started_at` is reset on each retry, so this is the duration of the last attempt |
+| `crunch_it_model_tokens_total` | counter | `model`, `type` (`input`, `output`, `cache_read`, `cache_write`), `priced` (`true`, `false`), forge, group, project | Tokens of every model call; `input` is uncached input |
+| `crunch_it_model_cost_usd_total` | counter | `model`, forge, group, project | Cost in USD of priced calls only; `crunch_it_model_tokens_total{priced="false"}` shows what it leaves out |
+| `crunch_it_webhook_events_total` | counter | `kind`, `outcome`, forge | Processed webhook events by outcome (`ignored`, `scheduled`, `refused`, `command`, `failed`) |
+
+`category` is free text from the model, so a prompt-injected Change Request could otherwise create any number of series. The exporter keeps the categories the review prompt names (`security`, `bug`, `performance`, `maintainability`, `style`) and reports every other value as `other`.
+
+Finding precision, the share of Findings dismissed per category and Project, follows from the Findings gauge, for example `sum by (category) (crunch_it_findings{state="dismissed"}) / sum by (category) (crunch_it_findings)`. It is experimental: dismissing a Finding is a weak signal, because people also resolve threads they agree with but will not fix.
 
 ## Usage report
 

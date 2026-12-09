@@ -65,6 +65,7 @@ That starts every role in one process on port 8080. Runs need a model, so set `m
 
 - Webhook driven with signed per-project secrets and rotation.
 - Runs survive crashes: publishing resumes from a stored plan, expired leases are reaped, and failed Runs retry with backoff.
+- A Prometheus `/metrics` endpoint on its own port with queue depth, Run outcomes and durations, Findings, tokens and cost, read from Postgres so every replica agrees.
 - `crunch-it usage` reports cost, tokens, Runs and Findings per Project, group subtree or day, as a table, CSV or JSON.
 - A Pi Profile of pinned npm or git packages, built once by the `builder` role and unpacked read-only on workers.
 
