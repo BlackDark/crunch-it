@@ -8,4 +8,4 @@ Configuration, `AGENTS.md` and skills come from git, where a protected branch an
 
 ## Consequences
 
-Trust moves from branch protection to the Forge role checks the worker makes: a Learning is as trustworthy as the Maintainer check behind it, and its audit trail is the table, not git history. Learnings are not in the Project's files, so they leave the service only through `crunch-it learnings export`. Until the web UI exists, comment commands and the host CLI are the only way to see and manage them.
+Trust moves from branch protection to the Forge role checks the worker makes: a Learning is as trustworthy as the Maintainer check behind it, and its audit trail is the table, not git history. Learnings are not in the Project's files, so they leave the service only through an export command. Until the web UI exists, comment commands and the host CLI are the only way to see and manage them. None of these exist yet; #47 adds them.
