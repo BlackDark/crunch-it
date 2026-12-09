@@ -126,11 +126,13 @@ export function createScheduler(
     // authorised command replaces whatever was queued instead of inheriting it.
     const [upserted] = await tx<{ id: string }[]>`
       insert into run
-        (change_request_id, kind, explicit, overrides, authorised_head_sha, not_before, max_wait_at)
-      values (${request.changeRequestId}, ${request.kind}, ${request.explicit},
-              ${tx.json(request.overrides ?? {})}, ${authorised},
-              now() + ${windowMs}::int * interval '1 millisecond',
-              now() + ${timing.maxWaitMs}::int * interval '1 millisecond')
+        (change_request_id, project_path, kind, explicit, overrides, authorised_head_sha, not_before, max_wait_at)
+      select cr.id, p.path, ${request.kind}, ${request.explicit},
+             ${tx.json(request.overrides ?? {})}, ${authorised},
+             now() + ${windowMs}::int * interval '1 millisecond',
+             now() + ${timing.maxWaitMs}::int * interval '1 millisecond'
+      from change_request cr join project p on p.id = cr.project_id
+      where cr.id = ${request.changeRequestId}
       on conflict (change_request_id, kind_class) where state = 'queued' do update set
         kind = case
           when excluded.authorised_head_sha is not null then excluded.kind

@@ -1,3 +1,5 @@
+import type { RunStopReason } from "./stop-reasons.ts";
+
 export const retryDelaysMs = [15_000, 60_000];
 
 export type RunState =
@@ -78,7 +80,7 @@ export type Ending =
         | "budget_exceeded"
         | "cancelled"
         | "superseded";
-      stopReason?: string;
+      stopReason?: RunStopReason;
       error?: string;
     }
   | { state: "publish_retry"; error: string; retryAfterMs?: number }

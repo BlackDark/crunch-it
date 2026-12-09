@@ -5,6 +5,7 @@ import { loadHostConfig } from "./host-config.ts";
 import { runWebhookCommand } from "./onboarding/webhook-command.ts";
 import { runProfileCommand } from "./profile/profile-command.ts";
 import { startRole, stopOnSignals } from "./roles.ts";
+import { runUsageCommand } from "./usage/usage-command.ts";
 
 function fail(error: string): never {
   console.error(error);
@@ -27,11 +28,19 @@ if (
   if (!migrated.ok) fail(migrated.error);
 }
 
-if (config.command === "webhook" || config.command === "profile") {
+const commands = {
+  webhook: runWebhookCommand,
+  profile: runProfileCommand,
+  usage: runUsageCommand,
+};
+
+const isDatabaseCommand = (command: string): command is keyof typeof commands =>
+  Object.hasOwn(commands, command);
+
+if (isDatabaseCommand(config.command)) {
   const sql = await connect(config.databaseUrl ?? "", 1);
   if (!sql.ok) fail(sql.error);
-  const run =
-    config.command === "webhook" ? runWebhookCommand : runProfileCommand;
+  const run = commands[config.command];
   const result = await run({ sql: sql.value, config, env: process.env }, args);
   await sql.value.end();
   if (!result.ok) fail(result.error);

@@ -20,8 +20,8 @@ describe("openFindings", () => {
       insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')
       returning id`;
     const [run] = await sql<{ id: string }[]>`
-      insert into run (change_request_id, kind, state, not_before, max_wait_at)
-      values (${cr?.id ?? 0}, 'review', 'completed', now(), now()) returning id`;
+      insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+      values (${cr?.id ?? 0}, 'group/app', 'review', 'completed', now(), now()) returning id`;
     await sql`
       insert into finding (change_request_id, first_run_id, severity, title,
         category, message, path, start_line, end_line, side, state)

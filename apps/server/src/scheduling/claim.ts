@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
+import type { RunStopReason } from "./stop-reasons.ts";
 import {
   afterFailure,
   isTerminal,
@@ -47,7 +48,7 @@ type Candidate = SettlingRun & {
 };
 
 export type RunFields = {
-  stopReason?: string | null;
+  stopReason?: RunStopReason | null;
   error?: string | null;
   headSha?: string | null;
   baseSha?: string | null;

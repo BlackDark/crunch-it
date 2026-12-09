@@ -11,6 +11,7 @@ import {
 } from "./claim.ts";
 import { holdLease, type Lease, type LeaseTiming } from "./lease.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
+import type { RunStopReason } from "./stop-reasons.ts";
 import { afterEnding, type Ending, type SettlingRun } from "./transitions.ts";
 
 export type { Lease } from "./lease.ts";
@@ -56,7 +57,7 @@ export type RunEndState =
 export type RunOutcome =
   | {
       state: RunEndState;
-      stopReason?: string;
+      stopReason?: RunStopReason;
       error?: string;
     }
   // A transient Forge error (5xx, 429) after startPublishing succeeded.

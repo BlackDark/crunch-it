@@ -82,9 +82,9 @@ async function setup() {
     stopReason: string | null = null,
   ) {
     const [row] = await sql<{ id: string }[]>`
-      insert into run (change_request_id, kind, state, head_sha, not_before,
+      insert into run (change_request_id, project_path, kind, state, head_sha, not_before,
         max_wait_at, started_at, plan, stop_reason)
-      values (${changeRequestId}, 'review', ${state}, ${head}, now(), now(),
+      values (${changeRequestId}, 'group/app', 'review', ${state}, ${head}, now(), now(),
         ${startedMinutesAgo === null ? null : sql`now() - ${`${startedMinutesAgo} minutes`}::interval`},
         ${plan ? sql.json(plan as never) : null}, ${stopReason})
       returning id`;
@@ -268,8 +268,8 @@ describe("updateStatusComment", () => {
       where id = ${s.changeRequestId} returning id`;
     for (let i = 0; i < 5; i++)
       await s.sql`
-        insert into run (change_request_id, kind, state, not_before, max_wait_at, started_at)
-        values (${other?.id ?? 0}, 'review', 'completed', now(), now(), now())`;
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, started_at)
+        values (${other?.id ?? 0}, 'group/app', 'review', 'completed', now(), now(), now())`;
     const first = await s.run("running", 0);
     expect(first).toBeGreaterThan(5);
 

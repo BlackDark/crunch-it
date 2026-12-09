@@ -162,8 +162,8 @@ describe("scheduling and claiming Runs", () => {
         await harness();
       const id = await changeRequest();
       const [active] = await sql<{ id: string }[]>`
-        insert into run (change_request_id, kind, state, not_before, max_wait_at)
-        values (${id}, 'review', ${state}, now() + interval '1 hour', now())
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+        values (${id}, 'group/app', 'review', ${state}, now() + interval '1 hour', now())
         returning id`;
       await schedule({ kind: "reply", window: "command", explicit: true }, id);
       worker("w1");
