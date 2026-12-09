@@ -2,8 +2,9 @@
 # - One workflow, one required check: `check`. Area jobs can be added, renamed or skipped without touching the ruleset.
 #   Required checks match by NAME across ALL workflows. Do not add a second workflow with its own gate (a fast
 #   `lint.yml` gate once satisfied the ruleset before CI finished); put checks here as another area instead.
-# - Areas: `app` runs `mise run check`; `lint` checks workflows and Renovate config. PRs run only the areas they
-#   touch (docs-only PRs run neither); main, workflow_call and manual runs run every area. Tags arrive via
+# - Areas: `app` runs what `mise run check` runs, with vitest split into shards; `lint` checks workflows and
+#   Renovate config. PRs run only the areas they touch (docs-only PRs run neither); main, workflow_call and
+#   manual runs run every area. Tags arrive via
 #   release.yml calling this workflow (workflow_call) with `ref` set to that tag, so no tag trigger here:
 #   it would run CI twice. Empty `ref` checks out the caller ref. A non-empty `ref` runs every area,
 #   because the PR diff is then the wrong tree. Later jobs check out the commit `changes` resolved.
@@ -90,21 +91,26 @@ jobs:
           done < "$RUNNER_TEMP/changed-paths"
           { echo "app=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
 
+  # Vitest runs in shards; vitest.sequencer.ts balances them by the durations each shard saved on main.
   app:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      # Pulls and starts Postgres while the toolchain installs; `mise run check` waits for it.
+      # Pulls and starts Postgres while the toolchain installs; `mise run db:up` waits for it.
       - run: docker compose up --detach postgres
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+          cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -112,9 +118,39 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/1
+          key: vitest-durations-1-${{ github.run_id }}
+          restore-keys: vitest-durations-1-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/2
+          key: vitest-durations-2-${{ github.run_id }}
+          restore-keys: vitest-durations-2-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/3
+          key: vitest-durations-3-${{ github.run_id }}
+          restore-keys: vitest-durations-3-
       - run: pnpm install --frozen-lockfile
-      - run: mise run check
+      - if: matrix.shard == 1
+        run: pnpm biome check . && pnpm tsc --noEmit
+      - run: mise run db:up && pnpm vitest run --shard="$SHARD/3"
+        env:
+          SHARD: ${{ matrix.shard }}
       - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          mkdir -p ".vitest-durations/$SHARD"
+          cp node_modules/.vite/vitest/*/results.json ".vitest-durations/$SHARD/"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/${{ matrix.shard }}
+          key: vitest-durations-${{ matrix.shard }}-${{ github.run_id }}
+      - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}

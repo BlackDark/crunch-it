@@ -1,3 +1,4 @@
 node_modules/
 mise.local.toml
 spikes/gitlab/out/
+.vitest-durations/
