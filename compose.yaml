@@ -18,7 +18,7 @@ services:
       retries: 30
 
   gitlab:
-    image: gitlab/gitlab-ce:19.6.2-ce.0
+    image: gitlab/gitlab-ce:19.6.2-ce.0@sha256:926ff73d53698c1e3724e65a8be5cc980bd18104f87db6d8d461c6f7a84d7bba
     profiles: [gitlab]
     shm_size: 256m
     environment:
