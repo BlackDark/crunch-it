@@ -52,3 +52,7 @@ _Avoid_: progress comment
 
 **Context Ref**:
 The git ref from which skills and `AGENTS.md` are read for a Run. Defaults to the target branch.
+
+**Learning**:
+A rule about a Project's code or conventions that people taught the Bot User, or that it inferred from dismissed Findings. It shapes later Reviews only once a Maintainer has confirmed it.
+_Avoid_: memory, knowledge, preference
