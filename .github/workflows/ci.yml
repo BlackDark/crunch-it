@@ -191,9 +191,11 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-  # Slow (about 20 minutes), so it runs only on the release-please PR and on manual runs; developers run
-  # `mise run test:gitlab` locally before committing GitLab-facing changes. `check` treats the skip as success.
+  # Slow, so it runs only on the release-please PR and on manual runs; developers run `mise run test:gitlab`
+  # locally before committing GitLab-facing changes. `check` treats the skip as success.
   # On the release PR it gates the merge, before release-please tags; the release run after the merge skips it.
+  # Each shard boots its own GitLab: one GitLab CE already uses most of a 4 vCPU runner, so test files
+  # running in parallel against one instance time out. vitest.sequencer.ts balances the shards by test count.
   # GitLab CE uses about 3 GB of memory. The standard runner for public repositories (4 vCPU, 16 GB)
   # fits; a private repository would need a larger runner than its default 2 vCPU one.
   test-gitlab:
@@ -203,6 +205,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,7 +225,9 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      - run: mise run test:gitlab
+      - run: mise run test:gitlab -- --shard="$SHARD/6"
+        env:
+          SHARD: ${{ matrix.shard }}
 
   test-isolation:
     needs: changes

@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import BalancedSequencer from "./vitest.sequencer.ts";
 
 export default defineConfig({
   test: {
@@ -11,5 +12,6 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 120_000,
     hookTimeout: 600_000,
+    sequence: { sequencer: BalancedSequencer },
   },
 });
