@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/BlackDark/crunch-it/compare/v0.3.0...v0.4.0) (2026-12-09)
+
+
+### Features
+
+* **budgets:** monthly caps and caps per group and Project ([caa30fe](https://github.com/BlackDark/crunch-it/commit/caa30fe92accef6cf8ef7c8a7171f68ca44a465c)), closes [#48](https://github.com/BlackDark/crunch-it/issues/48)
+
 ## [0.3.0](https://github.com/BlackDark/crunch-it/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
