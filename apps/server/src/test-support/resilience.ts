@@ -52,9 +52,9 @@ export async function resilienceHarness() {
   ) {
     const [row] = await sql<{ id: number }[]>`
       insert into run
-        (change_request_id, kind, state, attempt, not_before, max_wait_at,
+        (change_request_id, project_path, kind, state, attempt, not_before, max_wait_at,
          cancel_requested_at, plan, publish_attempts, started_at)
-      values (${changeRequestId}, ${run.kind ?? "review"}, ${run.state},
+      values (${changeRequestId}, 'group/app', ${run.kind ?? "review"}, ${run.state},
               ${run.attempt ?? 1}, now(), now(),
               ${run.cancelRequested ? sql`now()` : null},
               ${run.plan === undefined ? null : sql.json(run.plan as never)},

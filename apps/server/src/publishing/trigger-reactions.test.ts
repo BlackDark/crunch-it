@@ -69,8 +69,8 @@ async function setup() {
     insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')
     returning id`;
   const [run] = await sql<{ id: string }[]>`
-    insert into run (change_request_id, kind, state, not_before, max_wait_at)
-    values (${cr?.id ?? 0}, 'review', 'running', now(), now()) returning id`;
+    insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+    values (${cr?.id ?? 0}, 'group/app', 'review', 'running', now(), now()) returning id`;
   const runId = Number(run?.id);
   for (const [noteId, kind] of [
     [500, "command"],

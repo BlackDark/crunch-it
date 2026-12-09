@@ -168,6 +168,8 @@ export const run = pgTable(
       .notNull()
       .references(() => changeRequest.id),
     kind: runKind("kind").notNull(),
+    /** The Project's path when the Run was created; it stays when the Project moves. */
+    projectPath: text("project_path").notNull(),
     kindClass: text("kind_class")
       .notNull()
       .generatedAlwaysAs(

@@ -228,9 +228,9 @@ async function publishingRun(
   options: { kind?: string; publishAttempts?: number } = {},
 ) {
   const [row] = await setup.sql<{ id: number }[]>`
-    insert into run (change_request_id, kind, state, not_before, max_wait_at,
+    insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at,
       publish_attempts, started_at)
-    values (${setup.changeRequestId}, ${options.kind ?? "review"}, 'publishing',
+    values (${setup.changeRequestId}, 'group/app', ${options.kind ?? "review"}, 'publishing',
       now(), now(), ${options.publishAttempts ?? 1}, now())
     returning id::int`;
   return row?.id ?? 0;
@@ -406,8 +406,8 @@ describe("reconciling a Run that ends without completing", () => {
     );
     if (!status.ok) throw new Error(status.error);
     await setup.sql`
-      insert into run (change_request_id, kind, state, not_before, max_wait_at, started_at)
-      values (${setup.changeRequestId}, 'review', 'running', now(), now(), now())`;
+      insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, started_at)
+      values (${setup.changeRequestId}, 'group/app', 'review', 'running', now(), now(), now())`;
     await killPod(setup);
     await startRunWorker(setup, { replies: [] });
 

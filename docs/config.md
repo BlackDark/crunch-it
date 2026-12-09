@@ -55,7 +55,7 @@ A group settings file or project file that sets a host-only key (any host config
 | `approvalAllowed` | (file only) | Whether the Bot User may approve at all, default `false`. The ceiling on `approval.enabled` |
 | `budgets` | (file only) | The caps of Budgets and failures below: `maxFiles` (300), `maxLines` (20,000), `maxBytes` (2,000,000), `maxTokens` (1,000,000), `maxCostUsd` (5) per Run; `rawDiffMaxBytes` (52,428,800) on the raw diff; `dailyCostUsd` (50) and `dailyTokens` (50,000,000) per Project; `hourlyRuns` (20) and `hourlyCostUsd` (20) per Change Request. Each key is optional |
 
-Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode and requires `runnerSocket`. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. `crunch-it profile` needs only `databaseUrl`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode without `runnerSocket`, they start but fail every Run with the reason.
+Unknown keys are rejected. `databaseUrl` is required for every command except `runner`, which rejects it in production mode and requires `runnerSocket`. `worker` and `all` need `webhookSecret` once `forges` is not empty, and `publicUrl` once an entry registers webhooks. `crunch-it webhook` always needs `webhookSecret`. `crunch-it profile` and `crunch-it usage` need only `databaseUrl`. Without `webhookSecret`, `api` and `all` serve no `/webhooks` route. `runDir` and `repoCacheDir` must not overlap, because the sweep removes every entry under `runDir` that no live Run owns. In a pod, point both at volumes; the defaults only suit development. `worker` and `all` run review Runs with `scenarioFile` when it is set, otherwise with `models`; with neither, or in `production` mode without `runnerSocket`, they start but fail every Run with the reason.
 
 ## Onboarding
 
@@ -129,6 +129,21 @@ All caps live under the host-only `budgets` key.
 - Daily and hourly caps count every Run kind except `cleanup`, reply Runs included, so a stream of questions cannot bypass them, and a reached cap stops reply Runs too. A Run checks them before it starts (stop reason `daily_cap` or `hourly_cap`). The notice goes into the Status Comment, not a new comment.
 - Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - A failed attempt that is not the last shows the error in the Status Comment and says the Run tries again. A permanent failure shows a warning with the error and a hint to comment `@<bot> review`, and leaves the previous Verdict untouched.
+
+## Usage report
+
+`crunch-it usage` prints cost and usage per Project and group from Postgres. It is read-only and needs only `databaseUrl`. Like every command it still loads and validates the host config at start, including the file named by `CRUNCH_IT_CONFIG`; to run it with `DATABASE_URL` alone, leave `CRUNCH_IT_CONFIG` unset.
+
+```
+crunch-it usage [--forge <baseUrl>] [--group <path> | --project <path>] [--since <date>] [--until <date>] [--by project|group|day] [--format table|csv|json]
+```
+
+- Each Run stores its Project's path when it is created (`run.project_path`), so a Project that moves to another group keeps its old Runs under the old path. A group matches a Run when the path starts with `<group>/`, so `platform-ops/app` is not part of `platform`. Paths are unique only per Forge: `--forge` is required whenever the selection matches Runs on more than one Forge, including when neither `--group` nor `--project` is given.
+- The window is half-open, `[since, until)`, in UTC, over the Run's creation time. `--since` defaults to the first day of the current month, `--until` to now. Dates take ISO 8601: `2026-12-01` is midnight UTC, and a date-time needs `Z` or an offset (`2026-12-01T09:00:00+01:00`), because one without would be read in the host's time zone.
+- Without `--by` the report is one total row. `--by group` splits by the next path segment below `--group`, or by top-level group without it; a Project directly in `--group` counts under its own path, so the rows add up to the total. `--by project` and `--by day` split by Project path and UTC day.
+- Each row counts Runs by kind, by state and by stop reason where one is set (most `completed` and every `superseded` Run have none, so state is the main split); uncached input, output, cache read and cache write tokens and the cost of their model calls; the Findings those Runs first raised, by current state (open, fixed, dismissed: there is no timestamp for the change, so this is not "fixed in the window"); commands (command notes that asked for those Runs) and replies (reply Runs that completed). `pause` and `resume` start no Run and are not counted.
+- Cost covers priced model calls. With any unpriced call in a row, `table` shows the cost as a lower bound (`≥ $…`) and `csv` and `json` set `cost_is_lower_bound`.
+- `csv` has one row per key and a fixed column set: `key`, one `runs_<kind>` per Run kind, one `runs_<state>` per Run state, one `stop_<reason>` per stop reason the service writes, `tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_write`, `cost_usd`, `cost_is_lower_bound`, `findings_open`, `findings_fixed`, `findings_dismissed`, `commands`, `replies`. `json` is an array of the same objects. `table` (the default) leaves out kind, state and stop reason columns that are zero in every row.
 
 ## Review output
 

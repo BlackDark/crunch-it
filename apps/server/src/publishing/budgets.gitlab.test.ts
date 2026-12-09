@@ -200,8 +200,8 @@ describe("hourly caps", () => {
     });
     for (const state of ["skipped", "cancelled", "skipped"])
       await setup.sql`
-        insert into run (change_request_id, kind, state, not_before, max_wait_at, started_at)
-        values (${setup.changeRequestId}, 'review', ${state}, now(), now(), now())`;
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, started_at)
+        values (${setup.changeRequestId}, 'group/app', 'review', ${state}, now(), now(), now())`;
     expect(await run(setup, quiet(), caps)).toMatchObject({
       state: "completed",
     });

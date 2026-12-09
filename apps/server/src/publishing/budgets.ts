@@ -1,8 +1,9 @@
 import type { Budgets, Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { GitlabDiff } from "../forge/gitlab.ts";
+import type { RunStopReason } from "../scheduling/stop-reasons.ts";
 
-export type BudgetSkip = { stopReason: string; notice: string };
+export type BudgetSkip = { stopReason: RunStopReason; notice: string };
 
 const count = (n: number) => n.toLocaleString("en-US");
 const usd = (n: number) => `$${n.toFixed(2)}`;

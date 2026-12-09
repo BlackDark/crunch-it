@@ -256,8 +256,8 @@ describe("worker loop", () => {
         insert into change_request (project_id, iid, head_sha, state, draft)
         values (${projectId}, 1, 'sha-1', 'opened', false) returning id`;
       await sql`
-        insert into run (change_request_id, kind, not_before, max_wait_at)
-        values (${changeRequest?.id ?? 0}, 'review', now(), now())`;
+        insert into run (change_request_id, project_path, kind, not_before, max_wait_at)
+        values (${changeRequest?.id ?? 0}, 'group/app', 'review', now(), now())`;
 
       const child = startCli([role], {
         CRUNCH_IT_PORT: "0",
