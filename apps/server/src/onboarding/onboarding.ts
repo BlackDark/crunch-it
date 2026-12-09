@@ -5,7 +5,7 @@ import {
   type MasterKey,
   type Result,
 } from "@crunch-it/core";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, sql as expression, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { Sql } from "../db/client.ts";
 import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
@@ -181,27 +181,48 @@ export async function disableProject(
   baseUrl: string,
   env: Env,
 ): Promise<Result<void>> {
-  if (row.registerWebhook && row.webhookId !== null) {
-    const [credential] = await db
-      .select()
-      .from(forgeCredential)
-      .where(eq(forgeCredential.id, row.credentialId));
-    const client = clientFor(baseUrl, credential?.secretRef ?? "", env);
-    if (!client.ok) return client;
-    const deleted = await client.value.deleteHook(
-      row.externalId,
-      row.webhookId,
-    );
-    if (!deleted.ok && deleted.status !== 404) return deleted;
-  }
+  const unhooked = await deleteWebhook(db, row, baseUrl, env);
   await db
     .update(project)
     .set({
       enabled: false,
-      ...(row.registerWebhook ? { webhookId: null } : {}),
+      ...(unhooked.ok && row.registerWebhook ? { webhookId: null } : {}),
     })
     .where(eq(project.id, row.id));
+  return unhooked;
+}
+
+async function deleteWebhook(
+  db: Db,
+  row: ProjectRow,
+  baseUrl: string,
+  env: Env,
+): Promise<Result<void>> {
+  if (!row.registerWebhook || row.webhookId === null)
+    return { ok: true, value: undefined };
+  const [credential] = await db
+    .select()
+    .from(forgeCredential)
+    .where(eq(forgeCredential.id, row.credentialId));
+  const client = clientFor(baseUrl, credential?.secretRef ?? "", env);
+  if (!client.ok) return client;
+  const deleted = await client.value.deleteHook(row.externalId, row.webhookId);
+  if (!deleted.ok && deleted.status !== 404) return deleted;
   return { ok: true, value: undefined };
+}
+
+async function disableAll(
+  db: Db,
+  rows: { project: ProjectRow; baseUrl: string }[],
+  env: Env,
+  report: OnboardingReport,
+) {
+  for (const { project: row, baseUrl } of rows) {
+    const disabled = await disableProject(db, row, baseUrl, env);
+    report.disabled.push(row.path);
+    if (!disabled.ok)
+      report.errors.push(`${row.path}: webhook not deleted: ${disabled.error}`);
+  }
 }
 
 async function syncForge(
@@ -247,6 +268,7 @@ async function syncForge(
       defaultBranch: entry.gitlab.default_branch,
       registerWebhook: entry.registerWebhook,
       enabled: true,
+      ...(entry.registerWebhook ? {} : { webhookId: null }),
     };
     const [row] = await db
       .insert(project)
@@ -274,8 +296,9 @@ async function syncForge(
 
   const keptIds = wanted.value.map((entry) => entry.gitlab.id);
   const removed = await db
-    .select()
+    .select({ project, baseUrl: forgeInstance.baseUrl })
     .from(project)
+    .innerJoin(forgeInstance, eq(project.forgeInstanceId, forgeInstance.id))
     .where(
       and(
         eq(project.forgeInstanceId, instance.value.id),
@@ -285,12 +308,35 @@ async function syncForge(
           : undefined,
       ),
     );
-  for (const row of removed) {
-    const disabled = await disableProject(db, row, forge.baseUrl, env);
-    if (!disabled.ok) report.errors.push(`${row.path}: ${disabled.error}`);
-    else report.disabled.push(row.path);
-  }
+  await disableAll(db, removed, env, report);
   return { ok: true, value: undefined };
+}
+
+async function disableRemovedForges(
+  db: Db,
+  config: HostConfig,
+  env: Env,
+  report: OnboardingReport,
+) {
+  const configured = config.forges
+    .filter((forge) => Object.keys(forge.credentials).length > 0)
+    .map((forge) => forge.baseUrl.replace(/\/+$/, ""));
+  const orphaned = await db
+    .select({ project, baseUrl: forgeInstance.baseUrl })
+    .from(project)
+    .innerJoin(forgeInstance, eq(project.forgeInstanceId, forgeInstance.id))
+    .where(
+      and(
+        eq(project.enabled, true),
+        configured.length > 0
+          ? notInArray(
+              expression<string>`rtrim(${forgeInstance.baseUrl}, '/')`,
+              configured,
+            )
+          : undefined,
+      ),
+    );
+  await disableAll(db, orphaned, env, report);
 }
 
 export async function syncAllowList({
@@ -310,6 +356,7 @@ export async function syncAllowList({
         const synced = await syncForge(db, config, forge, env, report);
         if (!synced.ok) report.errors.push(`${forge.baseUrl}: ${synced.error}`);
       }
+      await disableRemovedForges(db, config, env, report);
     } finally {
       await lock`select pg_advisory_unlock(${onboardingLockId})`;
     }
