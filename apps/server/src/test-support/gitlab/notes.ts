@@ -15,7 +15,7 @@ import {
   type SchedulerTiming,
 } from "../../scheduling/scheduler.ts";
 import { accessLevel, uniqueName } from "./fixture.ts";
-import { gitlab, type Setup, setUp } from "./merge-request.ts";
+import { asBot, gitlab, type Setup, setUp } from "./merge-request.ts";
 
 const masterSecret = "notes-test-master-secret-0123456789";
 
@@ -260,3 +260,27 @@ export async function setUpNotes(
 }
 
 export { accessLevel };
+
+export async function botReplies(setup: NotesSetup, discussionId: string) {
+  const discussion = await setup.discussion(discussionId);
+  return discussion.notes.filter((n) => n.author.id === setup.bot.userId);
+}
+
+export async function botThread(setup: NotesSetup, body = "A Finding.") {
+  const created = await asBot(setup).createDiscussion(
+    setup.project.id,
+    setup.iid,
+    body,
+  );
+  if (!created.ok) throw new Error(created.error);
+  return created.value;
+}
+
+export async function runCount(setup: NotesSetup) {
+  const [row] = await setup.sql<{ count: number }[]>`
+    select count(*)::int as count from run`;
+  return row?.count ?? 0;
+}
+
+export const mention = (setup: NotesSetup, text: string) =>
+  `@${setup.bot.username} ${text}`;
