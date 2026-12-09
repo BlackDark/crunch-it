@@ -4,7 +4,7 @@ Self-hosted AI code reviewer for merge requests (GitLab first), driven by webhoo
 
 ## Verify
 
-`mise run check` green before every commit: Biome, `tsc --noEmit` and Vitest, including Postgres integration tests. It starts the Postgres container from `compose.yaml`, so Docker must be running. `mise run db:down` stops it.
+`mise run check` green before every commit: Biome, `tsc --noEmit`, a check that the migrations in `apps/server/drizzle` cover `schema.ts`, and Vitest, including Postgres integration tests. It starts the Postgres container from `compose.yaml`, so Docker must be running. `mise run db:down` stops it.
 
 `mise run test:gitlab`: onboarding and adapter tests against a real GitLab CE container from `compose.yaml` (needs Docker with about 3 GB free memory). Not part of `check`; CI runs it only on the release-please PR and on manual runs, so run it yourself before committing GitLab-facing changes. `mise run test:isolation`: builds the image and checks the runner container's isolation with Docker Compose (`compose.isolation.yaml`). Not part of `check`.
 
