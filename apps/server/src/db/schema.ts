@@ -306,7 +306,11 @@ export const modelCall = pgTable(
     cost: numeric("cost", { precision: 20, scale: 10 }),
     createdAt: createdAt(),
   },
-  (table) => [index("model_call_run").on(table.runId)],
+  (table) => [
+    index("model_call_run").on(table.runId),
+    // Daily and monthly spend caps sum the calls since a point in time.
+    index("model_call_created_at").on(table.createdAt),
+  ],
 );
 
 export const learningScope = pgEnum("learning_scope", ["project", "group"]);

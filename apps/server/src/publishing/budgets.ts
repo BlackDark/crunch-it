@@ -1,4 +1,4 @@
-import type { Budgets, Result } from "@crunch-it/core";
+import type { Budgets, HostConfig, Result, SpendCaps } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { GitlabDiff } from "../forge/gitlab.ts";
 import type { RunStopReason } from "../scheduling/stop-reasons.ts";
@@ -8,37 +8,230 @@ export type BudgetSkip = { stopReason: RunStopReason; notice: string };
 const count = (n: number) => n.toLocaleString("en-US");
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
+export type SpendHost = Pick<HostConfig, "budgets" | "forges">;
+type GroupCaps = { group: string; caps: SpendCaps };
+
+const spendKeys = [
+  "dailyCostUsd",
+  "dailyTokens",
+  "monthlyCostUsd",
+  "monthlyTokens",
+] as const;
+
+/** Only the spend caps that are set. */
+function setCaps(caps: SpendCaps | undefined): SpendCaps {
+  const set: SpendCaps = {};
+  for (const key of spendKeys)
+    if (caps?.[key] !== undefined) set[key] = caps[key];
+  return set;
+}
+
+/** Onboarding strips every trailing slash the same way. */
+const trimSlashes = (url: string) => url.replace(/\/+$/, "");
+
 /**
- * The daily cap per Project on the UTC day and the hourly caps per Change
- * Request. Every Run kind counts, but only Runs that entered `running` and
- * were neither skipped nor cancelled count towards the Run cap.
+ * The spend caps a Run of one Project must pass: the global per-Project caps,
+ * replaced key by key by its `projects` entry, and the caps of every `groups`
+ * entry and subgroup that contains it, outermost first. A `projects` entry
+ * names the Project by id or by path, and GitLab paths ignore case.
  */
-export async function spendingCap(
+export function runSpendCaps(
+  host: SpendHost,
+  baseUrl: string,
+  target: { path: string; externalId: number },
+): { project: SpendCaps; groups: GroupCaps[] } {
+  const forge = host.forges.find(
+    (f) => trimSlashes(f.baseUrl) === trimSlashes(baseUrl),
+  );
+  const path = target.path.toLowerCase();
+  const entry = forge?.projects.find(
+    (p) =>
+      p.project.toLowerCase() === path ||
+      p.project === String(target.externalId),
+  );
+  const project = {
+    ...setCaps(host.budgets),
+    ...setCaps(entry?.budgets),
+  };
+  const below = (group: string) => path.startsWith(`${group.toLowerCase()}/`);
+  const groups: GroupCaps[] = [];
+  for (const groupEntry of forge?.groups ?? []) {
+    if (!below(groupEntry.group)) continue;
+    const { subgroups, ...caps } = groupEntry.budgets ?? {};
+    groups.push({ group: groupEntry.group, caps: setCaps(caps) });
+    for (const subgroup of subgroups ?? [])
+      if (below(subgroup.group))
+        groups.push({ group: subgroup.group, caps: setCaps(subgroup) });
+  }
+  return {
+    project,
+    groups: groups
+      .filter(({ caps }) => Object.keys(caps).length > 0)
+      .sort((a, b) => a.group.length - b.group.length),
+  };
+}
+
+type Spent = {
+  dayCost: number;
+  dayTokens: number;
+  monthCost: number;
+  monthTokens: number;
+};
+
+const tokens = (sql: Sql) =>
+  sql`m.input_tokens + m.output_tokens + m.cached_tokens + m.cache_write_tokens`;
+
+/**
+ * Spend of the UTC day and month up to `now`, over the model calls `scope`
+ * selects. Without a month, the month totals cover the day only.
+ */
+async function spent(
   sql: Sql,
-  budgets: Budgets,
-  run: { id: number; changeRequestId: number; projectRowId: number },
-): Promise<Result<BudgetSkip | undefined>> {
-  const [day] = await sql<{ cost: number; unpricedTokens: number }[]>`
-    select coalesce(sum(m.cost), 0)::float8 as cost,
-      coalesce(sum(m.input_tokens + m.output_tokens + m.cached_tokens
-        + m.cache_write_tokens) filter (where m.cost is null), 0)::float8
-        as "unpricedTokens"
+  scope: ReturnType<Sql>,
+  { day, month }: { day: Date; month: Date | undefined },
+): Promise<Spent> {
+  const [row] = await sql<Spent[]>`
+    select
+      coalesce(sum(m.cost) filter (where m.created_at >= ${day}), 0)::float8
+        as "dayCost",
+      coalesce(sum(${tokens(sql)})
+        filter (where m.cost is null and m.created_at >= ${day}), 0)::float8
+        as "dayTokens",
+      coalesce(sum(m.cost), 0)::float8 as "monthCost",
+      coalesce(sum(${tokens(sql)}) filter (where m.cost is null), 0)::float8
+        as "monthTokens"
     from model_call m
     join run r on r.id = m.run_id
     join change_request cr on cr.id = r.change_request_id
-    where cr.project_id = ${run.projectRowId}
-      and m.created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`;
+    join project p on p.id = cr.project_id
+    where m.created_at >= ${month ?? day} and ${scope}`;
+  return row ?? { dayCost: 0, dayTokens: 0, monthCost: 0, monthTokens: 0 };
+}
+
+const limits = (cost: number | undefined, tokens: number | undefined) =>
+  [
+    cost === undefined ? undefined : usd(cost),
+    tokens === undefined
+      ? undefined
+      : `${count(tokens)} tokens of unpriced models`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" or ");
+
+const reached = (
+  spentCost: number,
+  spentTokens: number,
+  cost?: number,
+  tokens?: number,
+) =>
+  (cost !== undefined && spentCost >= cost) ||
+  (tokens !== undefined && spentTokens >= tokens);
+
+/** The first daily or monthly cap of `caps` that `spending` reached. */
+function overCap(
+  who: string,
+  caps: SpendCaps,
+  spending: Spent,
+  nextMonth: string,
+  reasons: { daily: RunStopReason; monthly: RunStopReason },
+): BudgetSkip | undefined {
   if (
-    (day?.cost ?? 0) >= budgets.dailyCostUsd ||
-    (day?.unpricedTokens ?? 0) >= budgets.dailyTokens
+    reached(
+      spending.dayCost,
+      spending.dayTokens,
+      caps.dailyCostUsd,
+      caps.dailyTokens,
+    )
   )
     return {
-      ok: true,
-      value: {
-        stopReason: "daily_cap",
-        notice: `The Project reached its daily cap (${usd(budgets.dailyCostUsd)} or ${count(budgets.dailyTokens)} tokens of unpriced models), so no Run starts until the next UTC day.`,
-      },
+      stopReason: reasons.daily,
+      notice: `${who} reached its daily cap (${limits(caps.dailyCostUsd, caps.dailyTokens)}), so no Run starts until the next UTC day.`,
     };
+  if (
+    reached(
+      spending.monthCost,
+      spending.monthTokens,
+      caps.monthlyCostUsd,
+      caps.monthlyTokens,
+    )
+  )
+    return {
+      stopReason: reasons.monthly,
+      notice: `${who} reached its monthly cap (${limits(caps.monthlyCostUsd, caps.monthlyTokens)}), so no Run starts until ${nextMonth} UTC.`,
+    };
+  return undefined;
+}
+
+/**
+ * The spend caps of the Project and of its groups over the UTC day and month,
+ * then the hourly caps per Change Request. Every Run kind counts, but only
+ * Runs that entered `running` and were neither skipped nor cancelled count
+ * towards the Run cap. Group caps are soft: Runs of other Projects in the
+ * group may start at the same time.
+ */
+export async function spendingCap(
+  sql: Sql,
+  host: SpendHost,
+  run: {
+    id: number;
+    changeRequestId: number;
+    projectRowId: number;
+    baseUrl: string;
+    projectPath: string;
+    projectExternalId: number;
+  },
+  now = new Date(),
+): Promise<Result<BudgetSkip | undefined>> {
+  const budgets = host.budgets;
+  const caps = runSpendCaps(host, run.baseUrl, {
+    path: run.projectPath,
+    externalId: run.projectExternalId,
+  });
+  const day = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  // Without a monthly cap, sum only the day's calls.
+  const window = (scoped: SpendCaps) => ({
+    day,
+    month:
+      scoped.monthlyCostUsd !== undefined || scoped.monthlyTokens !== undefined
+        ? month
+        : undefined,
+  });
+  const nextMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+  )
+    .toISOString()
+    .slice(0, 10);
+  const projectSkip = overCap(
+    "The Project",
+    caps.project,
+    await spent(
+      sql,
+      sql`cr.project_id = ${run.projectRowId}`,
+      window(caps.project),
+    ),
+    nextMonth,
+    { daily: "daily_cap", monthly: "monthly_cap" },
+  );
+  if (projectSkip) return { ok: true, value: projectSkip };
+  for (const { group, caps: groupCaps } of caps.groups) {
+    const groupSkip = overCap(
+      `The group \`${group.replaceAll("`", "")}\``,
+      groupCaps,
+      await spent(
+        sql,
+        sql`p.forge_instance_id = (
+            select forge_instance_id from project where id = ${run.projectRowId})
+          and starts_with(lower(r.project_path), ${`${group.toLowerCase()}/`})`,
+        window(groupCaps),
+      ),
+      nextMonth,
+      { daily: "group_daily_cap", monthly: "group_monthly_cap" },
+    );
+    if (groupSkip) return { ok: true, value: groupSkip };
+  }
   const [hour] = await sql<{ runs: number; cost: number }[]>`
     select
       (select count(*) from run
