@@ -57,6 +57,9 @@ jobs:
       app: ${{ steps.areas.outputs.app }}
       lint: ${{ steps.areas.outputs.lint }}
       sha: ${{ steps.commit.outputs.sha }}
+      durations-1: ${{ steps.durations-1.outputs.cache-matched-key }}
+      durations-2: ${{ steps.durations-2.outputs.cache-matched-key }}
+      durations-3: ${{ steps.durations-3.outputs.cache-matched-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +68,29 @@ jobs:
           persist-credentials: false
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The app shards restore these exact keys: each shard computes its share of the test files from the
+      # durations, so all shards need the same snapshot, even when main saves a newer one meanwhile.
+      - id: durations-1
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/1
+          key: vitest-durations-1-${{ github.run_id }}
+          restore-keys: vitest-durations-1-
+          lookup-only: true
+      - id: durations-2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/2
+          key: vitest-durations-2-${{ github.run_id }}
+          restore-keys: vitest-durations-2-
+          lookup-only: true
+      - id: durations-3
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vitest-durations/3
+          key: vitest-durations-3-${{ github.run_id }}
+          restore-keys: vitest-durations-3-
+          lookup-only: true
       - id: areas
         env:
           CHECKOUT_REF: ${{ inputs.ref }}
@@ -120,21 +146,24 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: needs.changes.outputs.durations-1 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vitest-durations/1
-          key: vitest-durations-1-${{ github.run_id }}
-          restore-keys: vitest-durations-1-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          key: ${{ needs.changes.outputs.durations-1 }}
+          fail-on-cache-miss: true
+      - if: needs.changes.outputs.durations-2 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vitest-durations/2
-          key: vitest-durations-2-${{ github.run_id }}
-          restore-keys: vitest-durations-2-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          key: ${{ needs.changes.outputs.durations-2 }}
+          fail-on-cache-miss: true
+      - if: needs.changes.outputs.durations-3 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vitest-durations/3
-          key: vitest-durations-3-${{ github.run_id }}
-          restore-keys: vitest-durations-3-
+          key: ${{ needs.changes.outputs.durations-3 }}
+          fail-on-cache-miss: true
       - run: pnpm install --frozen-lockfile
       - if: matrix.shard == 1
         run: pnpm biome check . && pnpm tsc --noEmit
