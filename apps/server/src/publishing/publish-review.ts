@@ -230,17 +230,39 @@ async function draftAndBulkPublish(
     }
     return { ok: true, value: "superseded" };
   }
-  const reviewerState = await settleApprovalBeforePublish(target, plan, hooks);
+  const settled = await settleApprovalBeforePublish(target, plan, hooks);
+  if (!settled.ok) return settled;
+  const reviewerState = await changedReviewerState(target, settled.value);
   if (!reviewerState.ok) return reviewerState;
-  if (!(await hooks.verify())) return lost;
-  const published = await forge.bulkPublish(
-    projectId,
-    iid,
-    reviewerState.value,
-  );
-  if (!published.ok) return published;
+  if (created.length > 0 || reviewerState.value !== undefined) {
+    if (!(await hooks.verify())) return lost;
+    const published = await forge.bulkPublish(
+      projectId,
+      iid,
+      reviewerState.value,
+    );
+    if (!published.ok) return published;
+  }
   await hooks.bulkPublished();
   return { ok: true, value: "published" };
+}
+
+/**
+ * Drops a reviewer state the Bot User already holds: GitLab writes a system
+ * note, and notifies the author, for every `bulk_publish` that carries one,
+ * even when the state stays the same (docs/gitlab-behaviour.md, Q3).
+ */
+async function changedReviewerState(
+  target: PublishTarget,
+  state: ReviewerState | undefined,
+): Promise<GitlabResult<ReviewerState | undefined>> {
+  if (state === undefined) return { ok: true, value: undefined };
+  const reviewers = await target.forge.reviewers(target.projectId, target.iid);
+  if (!reviewers.ok) return reviewers;
+  const current = reviewers.value.find(
+    (r) => r.user.id === target.botUserId,
+  )?.state;
+  return { ok: true, value: current === state ? undefined : state };
 }
 
 /**

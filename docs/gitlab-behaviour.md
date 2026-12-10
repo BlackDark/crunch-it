@@ -43,7 +43,7 @@ So `reviewed` replaces an earlier `requested_changes` in the reviewer state on C
 
 Lowest version: not determined. The container's docs carry no history note for `reviewer_state`, the 19.6.2 CHANGELOG has no entry naming it, and no older image was run. See "Not verifiable here".
 
-Consequence: on CE the reviewer state is a label without merge effect; the Verdict still maps to it.
+Consequence: on CE the reviewer state is a label without merge effect; the Verdict still maps to it. Every `bulk_publish` that carries a `reviewer_state` writes a system note ("requested changes") and notifies the author, also when the state does not change, so publishing sends the state only when the Bot User's current state differs.
 
 ### Q4. Can the bot request changes?
 

@@ -138,10 +138,12 @@ describe("findingBody", () => {
 
 /**
  * A GitLab whose merge request reports the heads in `heads`, one per read
- * (the last repeats), with no threads yet; it records every call.
+ * (the last repeats), with no threads yet, and the Bot User as a reviewer in
+ * `botState` when given; it records every call and each `bulk_publish` body.
  */
-function movingGitlab(heads: string[]) {
+function movingGitlab(heads: string[], botState?: string) {
   const calls: string[] = [];
+  const bulkPublishes: unknown[] = [];
   let reads = 0;
   let nextDraft = 100;
   const json = (data: unknown, status = 200) =>
@@ -166,6 +168,12 @@ function movingGitlab(heads: string[]) {
         },
       });
     }
+    if (path === "/reviewers")
+      return json(
+        botState ? [{ user: { id: botUserId }, state: botState }] : [],
+      );
+    if (path === "/draft_notes/bulk_publish")
+      bulkPublishes.push(JSON.parse(String(init?.body ?? "{}")));
     if (method === "POST" && path === "/draft_notes")
       return json({ id: nextDraft++, author_id: botUserId });
     if (method === "DELETE") return json(undefined, 204);
@@ -179,7 +187,7 @@ function movingGitlab(heads: string[]) {
     botUserId,
     positionlessDrafts: true,
   };
-  return { calls, target };
+  return { calls, bulkPublishes, target };
 }
 
 const pinned = "a".repeat(40);
@@ -238,5 +246,52 @@ describe("publishReview on a head that moved", () => {
 
     expect(published.ok && published.value.state).toBe("published");
     expect(gitlab.calls).toContain("POST /draft_notes/bulk_publish");
+  });
+});
+
+describe("publishReview with the reviewer state", () => {
+  const verdictOnly: ReviewPlan = {
+    ...plan,
+    findings: [],
+    reviewerState: "requested_changes",
+  };
+
+  it("leaves out a reviewer state the Bot User already holds", async () => {
+    const gitlab = movingGitlab([pinned], "requested_changes");
+
+    const published = await publishReview(
+      gitlab.target,
+      { ...verdictOnly, findings: plan.findings },
+      hooks,
+    );
+
+    expect(published.ok && published.value.state).toBe("published");
+    expect(gitlab.bulkPublishes).toEqual([{}]);
+  });
+
+  it("skips bulk_publish with no drafts and an unchanged state, and still marks it done", async () => {
+    const gitlab = movingGitlab([pinned], "requested_changes");
+    let marked = false;
+
+    const published = await publishReview(gitlab.target, verdictOnly, {
+      ...hooks,
+      bulkPublished: async () => {
+        marked = true;
+      },
+    });
+
+    expect(published.ok && published.value.state).toBe("published");
+    expect(gitlab.calls).not.toContain("POST /draft_notes/bulk_publish");
+    expect(marked).toBe(true);
+  });
+
+  it("sends a reviewer state that differs from the Bot User's", async () => {
+    const gitlab = movingGitlab([pinned], "reviewed");
+
+    await publishReview(gitlab.target, verdictOnly, hooks);
+
+    expect(gitlab.bulkPublishes).toEqual([
+      { reviewer_state: "requested_changes" },
+    ]);
   });
 });
