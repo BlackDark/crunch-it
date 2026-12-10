@@ -89,6 +89,8 @@ export const changeRequest = pgTable(
     state: text("state"),
     draft: boolean("draft"),
     isFork: boolean("is_fork"),
+    /** Kept current from merge request webhooks; a comment webhook fills it only while it is null. */
+    title: text("title"),
     paused: boolean("paused").notNull().default(false),
     /** The username that paused the Change Request, shown in the Status Comment. */
     pausedBy: text("paused_by"),
@@ -299,7 +301,10 @@ export const modelCall = pgTable(
     runId: bigint("run_id", { mode: "number" })
       .notNull()
       .references(() => run.id),
+    /** The engine's role, `review` or `summary`; rows from before `fallback` existed may hold `fallback`. */
     role: text("role").notNull(),
+    /** The fallback model answered this call, on a Run's last attempt. */
+    fallback: boolean("fallback").notNull().default(false),
     model: text("model").notNull(),
     inputTokens: integer("input_tokens").notNull(),
     outputTokens: integer("output_tokens").notNull(),

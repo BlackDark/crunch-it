@@ -5,7 +5,7 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 ## Reviews
 
 - Inline discussions with a title, severity and category badges, committable suggestions with the right line range, and a walkthrough.
-- One status comment per merge request, edited in place, with the Verdict, a table of open findings, a reviewer guide (effort, risk, files to read first, tests), the running state, and a Run history with token use and cost. Optionally a `review-effort::<1-5>` label on the merge request.
+- One status comment per merge request, edited in place, with the Verdict, a table of open findings, a reviewer guide (effort, risk, files to read first, tests), the running state, and a Run history with token use and cost, and each model call of the Run with its Purpose (review, walkthrough or reply), marking calls on the fallback model. Optionally a `review-effort::<1-5>` label on the merge request.
 - Incremental reviews of only what changed since the last review, and a full review when history changes or the target branch moves.
 - A verdict policy: request changes at a configurable severity, optional approval, and comment-only Runs for forks and unprotected targets.
 

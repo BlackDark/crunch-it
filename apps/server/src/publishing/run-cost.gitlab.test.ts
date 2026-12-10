@@ -43,7 +43,7 @@ describe("tokens and cost in the Status Comment", () => {
       "| review | `scenario-review` | 600 | 200 | 400 | 0 | $0.0049 |",
     );
     expect(priced?.body).toContain(
-      "| summary | `scenario-summary` | 300 | 50 | 0 | 0 | $0.00040 |",
+      "| walkthrough | `scenario-summary` | 300 | 50 | 0 | 0 | $0.00040 |",
     );
     expect(priced?.body).not.toContain("≥");
 
@@ -71,7 +71,7 @@ describe("tokens and cost in the Status Comment", () => {
       "| review | `scenario-review` | 1,500 | 100 | 0 | 0 | $0.0060 |",
     );
     expect(body).toContain(
-      "| summary | `scenario-summary` | 300 | 50 | 0 | 0 | n/a |",
+      "| walkthrough | `scenario-summary` | 300 | 50 | 0 | 0 | n/a |",
     );
     expect(body).toMatch(
       /\| 2 \| [^|]+\| review `[0-9a-f]{8}` \| ✅ completed \| 1,950 \| ≥ \$0\.0060 \|/,

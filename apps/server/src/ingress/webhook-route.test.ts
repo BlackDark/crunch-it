@@ -242,6 +242,48 @@ describe("POST /webhooks/:project", () => {
     expect(scheduled).toEqual([]);
   });
 
+  describe("the Change Request title", () => {
+    const titled = async (name: string, title: string) => {
+      const payload = JSON.parse(await fixture(name));
+      if (payload.object_kind === "note") payload.merge_request.title = title;
+      else payload.object_attributes.title = title;
+      return JSON.stringify(payload);
+    };
+    const title = async (sql: postgres.Sql) =>
+      (
+        await sql<{ title: string | null }[]>`select title from change_request`
+      )[0]?.title;
+
+    it("follows a title changed on GitLab, also by an edit that stores no event", async () => {
+      const { sql, deliver, events } = await ingress();
+
+      await deliver(await titled("merge-request-open", "First"));
+      await deliver(await titled("merge-request-update-labels", "Renamed"));
+
+      expect(await title(sql)).toBe("Renamed");
+      expect(await events()).toHaveLength(1);
+    });
+
+    it("comes from a comment when the comment is the first delivery", async () => {
+      const { sql, deliver } = await ingress();
+
+      await deliver(
+        await titled("note-merge-request-individual", "From a note"),
+      );
+
+      expect(await title(sql)).toBe("From a note");
+    });
+
+    it("is not brought back by a late comment with an old title", async () => {
+      const { sql, deliver } = await ingress();
+
+      await deliver(await titled("merge-request-open", "Current"));
+      await deliver(await titled("note-merge-request-diff", "Old"));
+
+      expect(await title(sql)).toBe("Current");
+    });
+  });
+
   it("a note inserts a shell change request and never overwrites one", async () => {
     const { sql, deliver } = await ingress();
     const changeRequests = () => sql`

@@ -294,10 +294,11 @@ describe("model calls and their cost", () => {
       "scenario-fallback",
       "scenario-fallback",
     ]);
-    const roles = await sql`select role, model from model_call order by id`;
-    expect(roles.slice(-2)).toEqual([
-      { role: "fallback", model: "scenario-fallback" },
-      { role: "fallback", model: "scenario-fallback" },
+    const calls =
+      await sql`select role, fallback, model from model_call order by id`;
+    expect(calls.slice(-2)).toEqual([
+      { role: "review", fallback: true, model: "scenario-fallback" },
+      { role: "summary", fallback: true, model: "scenario-fallback" },
     ]);
   }, 30_000);
 

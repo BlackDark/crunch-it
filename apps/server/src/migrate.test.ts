@@ -127,6 +127,54 @@ describe("crunch-it migrate", () => {
       await sql.end();
     }
   });
+
+  it("marks fallback calls and fills Change Request titles from the newest stored event that has one", async () => {
+    const databaseUrl = await createTestDatabase();
+    await migrateUpTo(databaseUrl, "0020_paused_by");
+    const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    const mr = (title: string) => sql.json({ object_attributes: { title } });
+    const note = (title: string) => sql.json({ merge_request: { title } });
+    try {
+      await sql`
+        insert into forge_instance (kind, base_url) values ('gitlab', 'https://g');
+        insert into forge_credential (forge_instance_id, name, secret_ref)
+          values (1, 'bot', 'BOT_TOKEN');
+        insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+          values (1, 1, 7, 'acme/app', false);
+        insert into change_request (project_id, iid) values (1, 1), (1, 2), (1, 3);
+        insert into run (change_request_id, kind, not_before, max_wait_at, project_path)
+          values (1, 'review', now(), now(), 'acme/app');
+        insert into model_call (run_id, role, model, input_tokens, output_tokens, cached_tokens, cache_write_tokens)
+          values (1, 'review', 'm', 1, 1, 0, 0), (1, 'fallback', 'f', 1, 1, 0, 0)`.simple();
+      await sql`
+        insert into event (project_id, change_request_id, kind, payload, delivery_id) values
+          (1, 1, 'merge_request', ${mr("Old title")}, 'a'),
+          (1, 1, 'note', ${note("New title")}, 'b'),
+          (1, 1, 'note', ${sql.json({ merge_request: {} })}, 'c'),
+          (1, 2, 'merge_request', ${mr("Only one")}, 'd')`;
+
+      expect(await migrateDatabase(databaseUrl)).toEqual({
+        ok: true,
+        value: undefined,
+      });
+
+      expect(
+        await sql`select role, fallback from model_call order by id`,
+      ).toEqual([
+        { role: "review", fallback: false },
+        { role: "fallback", fallback: true },
+      ]);
+      expect(
+        await sql`select iid::int, title from change_request order by iid`,
+      ).toEqual([
+        { iid: 1, title: "New title" },
+        { iid: 2, title: "Only one" },
+        { iid: 3, title: null },
+      ]);
+    } finally {
+      await sql.end();
+    }
+  });
 });
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));

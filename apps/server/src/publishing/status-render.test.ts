@@ -67,7 +67,8 @@ const view = (overrides: Partial<StatusView> = {}): StatusView => ({
   cost: {
     calls: [
       {
-        role: "review",
+        purpose: "review",
+        fallback: false,
         model: "claude-sonnet-5-5",
         input: 900,
         output: 150,
@@ -76,7 +77,8 @@ const view = (overrides: Partial<StatusView> = {}): StatusView => ({
         cost: 0.018,
       },
       {
-        role: "summary",
+        purpose: "walkthrough",
+        fallback: true,
         model: "unpriced-model",
         input: 100,
         output: 50,
@@ -244,7 +246,7 @@ describe("renderStatus", () => {
       "| review | `claude-sonnet-5-5` | 900 | 150 | 3,000 | 500 | $0.018 |",
     );
     expect(rendered).toContain(
-      "| summary | `unpriced-model` | 100 | 50 | 0 | 0 | n/a |",
+      "| walkthrough | `unpriced-model` (fallback) | 100 | 50 | 0 | 0 | n/a |",
     );
   });
 
