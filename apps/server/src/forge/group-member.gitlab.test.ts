@@ -18,36 +18,54 @@ async function user() {
   });
 }
 
+/** A private group with a subgroup and a Project, and a Maintainer on the outer group. */
+async function estate() {
+  const gitlab = gitlabAdmin();
+  const outer = await gitlab.createGroup(uniqueName("crunch-it-test"));
+  const inner = await gitlab.createGroup("inner", outer.id);
+  const project = await gitlab.createProject(inner.id, "app");
+  const maintainer = await user();
+  const stranger = await user();
+  await gitlab.api("POST", `groups/${outer.id}/members`, {
+    user_id: maintainer.id,
+    access_level: accessLevel.maintainer,
+  });
+  return { gitlab, outer, inner, project, maintainer, stranger };
+}
+
+/** The role, or the HTTP status of the refusal. */
+async function roleOrStatus(token: string, groupPath: string, userId: number) {
+  const member = await gitlabClient(inject("gitlabUrl"), token).groupMember(
+    groupPath,
+    userId,
+  );
+  return member.ok ? member.value.access_level : member.status;
+}
+
 describe("group roles through the Bot User", () => {
-  it("reads inherited roles on a private subgroup, with a group or a Project token", async () => {
-    const gitlab = gitlabAdmin();
-    const outer = await gitlab.createGroup(uniqueName("crunch-it-test"));
-    const inner = await gitlab.createGroup("inner", outer.id);
-    const project = await gitlab.createProject(inner.id, "app");
-    const maintainer = await user();
-    const stranger = await user();
-    await gitlab.api("POST", `groups/${outer.id}/members`, {
-      user_id: maintainer.id,
-      access_level: accessLevel.maintainer,
-    });
-    const groupBot = await gitlab.createGroupAccessToken(
+  it("a group token reads inherited roles on a subgroup", async () => {
+    const { gitlab, outer, inner, maintainer, stranger } = await estate();
+    const bot = await gitlab.createGroupAccessToken(
       outer.id,
       accessLevel.developer,
       ["api"],
     );
-    const projectBot = await gitlab.createProjectAccessToken(
+    expect(await roleOrStatus(bot.token, inner.full_path, maintainer.id)).toBe(
+      accessLevel.maintainer,
+    );
+    expect(await roleOrStatus(bot.token, inner.full_path, stranger.id)).toBe(
+      404,
+    );
+  });
+
+  it("a Project token cannot see its private parent group, so only admins change it", async () => {
+    const { gitlab, inner, project, maintainer } = await estate();
+    const bot = await gitlab.createProjectAccessToken(
       project.id,
       accessLevel.developer,
     );
-
-    for (const bot of [groupBot, projectBot]) {
-      const client = gitlabClient(inject("gitlabUrl"), bot.token);
-      const member = await client.groupMember(inner.full_path, maintainer.id);
-      expect(member.ok && member.value.access_level).toBe(
-        accessLevel.maintainer,
-      );
-      const none = await client.groupMember(inner.full_path, stranger.id);
-      expect(!none.ok && none.status).toBe(404);
-    }
+    expect(await roleOrStatus(bot.token, inner.full_path, maintainer.id)).toBe(
+      404,
+    );
   });
 });
