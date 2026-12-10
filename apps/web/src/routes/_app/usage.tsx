@@ -12,13 +12,20 @@ import {
 import { z } from "zod";
 import { Page, PageHeader } from "../../components/app-shell.tsx";
 import { ColumnChart } from "../../components/column-chart.tsx";
+import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Segmented } from "../../components/ui/segmented.tsx";
+import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
-import { type UsageBy, type UsageRow, usageQuery } from "../../lib/api.ts";
+import {
+  projectsQuery,
+  type UsageBy,
+  type UsageRow,
+  usageQuery,
+} from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { compact, count, shortDay, usd, usdAxis } from "../../lib/format.ts";
 import { useRetry } from "../../lib/retry.ts";
@@ -31,6 +38,7 @@ export const Route = createFileRoute("/_app/usage")({
   validateSearch: z.object({
     range: z.enum(ranges).default("30").catch("30"),
     by: z.enum(["project", "group", "day"]).default("project").catch("project"),
+    project: z.number().int().optional().catch(undefined),
   }),
   component: UsagePage,
 });
@@ -86,8 +94,12 @@ function UsagePage() {
   const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const projects = useQuery(() => projectsQuery());
+  // A Project the user no longer sees falls back to all of them.
+  const project = () => projects.data?.find((p) => p.id === search().project);
   const query = () => ({
     ...window(search().range),
+    project: project()?.id,
     by: search().by as UsageBy,
   });
   const usage = useQuery(() => usageQuery(query()));
@@ -124,16 +136,39 @@ function UsagePage() {
             { value: "month", label: m.range_month() },
           ]}
         />
-        <Segmented
-          label={m.by_label()}
-          value={search().by}
-          onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
-          options={[
-            { value: "project", label: m.by_project() },
-            { value: "group", label: m.by_group() },
-            { value: "day", label: m.by_day() },
-          ]}
-        />
+        <div class="flex flex-wrap items-center gap-3">
+          <Select
+            label={m.col_project()}
+            value={String(project()?.id ?? "all")}
+            onChange={(value) =>
+              navigate({
+                search: (prev) => ({
+                  ...prev,
+                  project: value === "all" ? undefined : Number(value),
+                }),
+              })
+            }
+            options={[
+              { value: "all", label: m.all_projects() },
+              ...(projects.data ?? []).map((p) => ({
+                value: String(p.id),
+                label: p.path,
+                mono: true,
+              })),
+            ]}
+            class="w-48"
+          />
+          <Segmented
+            label={m.by_label()}
+            value={search().by}
+            onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
+            options={[
+              { value: "project", label: m.by_project() },
+              { value: "group", label: m.by_group() },
+              { value: "day", label: m.by_day() },
+            ]}
+          />
+        </div>
       </div>
       <Errored
         fallback={(error, reset) => (
@@ -190,6 +225,12 @@ function UsagePage() {
                 />
                 <UsageTable rows={usage.data} by={search().by} />
               </Card>
+              <FindingPrecision
+                since={query().since}
+                until={query().until}
+                project={query().project}
+                scope={project()?.path ?? m.all_projects()}
+              />
             </Show>
           </div>
         </Loading>

@@ -3,7 +3,7 @@
 Topics deferred on purpose. Each says why it waits.
 
 - **Prepare step** (install deps so the agent can resolve types and definitions): never run install scripts from MR code. If added, it is configured from the context ref, runs in the sandbox, has no secrets, and is off by default.
-- **Web app, next steps** (`apps/web`, ADR 0007): Finding precision per Project and browser tests. Each waits for a first user asking for it.
+- **Web app, next steps** (`apps/web`, ADR 0007): browser tests. They wait for a first user asking for it.
 - **More sign-in methods**: GitHub and Gitea sign-in follow their adapters. Reverse-proxy auth (a trusted header from an identity-aware proxy) and personal API tokens for scripts fit as further Better Auth plugins; they wait for a deployment that needs them.
 - **Further forges** (GitHub, Gitea): the adapter interface is designed for them from day one; the implementations wait.
 - **Cross-project context**: the agent may need to read other Projects. A scoped, read-only token stays in the worker and the agent gets a mediated tool such as `read_other_project_file` (see ADR 0002). Needs an allow-list of readable Projects.

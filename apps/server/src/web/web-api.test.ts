@@ -841,6 +841,48 @@ describe("web usage and budgets", () => {
     ]);
   });
 
+  it("counts Findings per category over visible Projects, or one of them", async () => {
+    const s = await withRuns();
+    const { cookie } = await signIn(s);
+    const findings = async (path: string, states: string[]) => {
+      const [run] = await s.sql<{ id: string; crId: string }[]>`
+        select r.id, r.change_request_id as "crId" from run r
+        where r.project_path = ${path} order by r.id limit 1`;
+      for (const state of states)
+        await s.sql`
+          insert into finding (change_request_id, first_run_id, severity, category,
+            message, path, start_line, end_line, side, state)
+          values (${run?.crId ?? 0}, ${run?.id ?? 0}, 'high', 'bug', 'm', 'a.ts', 1, 1, 'new', ${state})`;
+    };
+    await findings("acme/app", ["open", "dismissed"]);
+    await findings("acme/infra", ["dismissed"]);
+    await findings("other/secret", ["dismissed", "dismissed"]);
+
+    const all = await get(
+      s,
+      "/api/precision?since=2026-11-01&until=2026-12-09",
+      cookie,
+    );
+    expect(await all.json()).toEqual([
+      {
+        category: "bug",
+        findings: 3,
+        open: 1,
+        fixed: 0,
+        dismissed: 2,
+        dismissedShare: 2 / 3,
+      },
+    ]);
+    const app = await get(
+      s,
+      `/api/precision?since=2026-11-01&until=2026-12-09&project=${s.projects["acme/app"]}`,
+      cookie,
+    );
+    expect(
+      ((await app.json()) as { dismissedShare: number }[])[0]?.dismissedShare,
+    ).toBe(0.5);
+  });
+
   it("rejects a malformed usage query", async () => {
     const s = await withRuns();
     const { cookie } = await signIn(s);

@@ -29,6 +29,10 @@ export type Me = InferResponseType<typeof api.me.$get, 200>;
 export type Overview = InferResponseType<typeof api.overview.$get, 200>;
 export type Project = InferResponseType<typeof api.projects.$get, 200>[number];
 export type UsageRow = InferResponseType<typeof api.usage.$get, 200>[number];
+export type PrecisionRow = InferResponseType<
+  typeof api.precision.$get,
+  200
+>[number];
 export type Learning = InferResponseType<
   typeof api.learnings.$get,
   200
@@ -65,14 +69,28 @@ export const projectsQuery = () =>
     queryFn: () => read<Project[]>(api.projects.$get()),
   });
 
-export const usageQuery = (query: {
-  since: string;
-  until: string;
-  by: UsageBy;
-}) =>
+type UsageWindow = { since: string; until: string; project?: number };
+
+/** Query parameters are strings; an absent Project means every visible one. */
+const windowParams = ({ project, ...rest }: UsageWindow) => ({
+  ...rest,
+  ...(project === undefined ? {} : { project: String(project) }),
+});
+
+export const usageQuery = (query: UsageWindow & { by: UsageBy }) =>
   queryOptions({
     queryKey: ["usage", query],
-    queryFn: () => read<UsageRow[]>(api.usage.$get({ query })),
+    queryFn: () =>
+      read<UsageRow[]>(
+        api.usage.$get({ query: { ...windowParams(query), by: query.by } }),
+      ),
+  });
+
+export const precisionQuery = (query: UsageWindow) =>
+  queryOptions({
+    queryKey: ["precision", query],
+    queryFn: () =>
+      read<PrecisionRow[]>(api.precision.$get({ query: windowParams(query) })),
   });
 
 export const learningsQuery = () =>

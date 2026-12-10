@@ -190,6 +190,54 @@ export async function usageReport(
   return { ok: true, value: [...rows.values()] };
 }
 
+export type PrecisionRow = {
+  category: string;
+  /** Published Findings: open, fixed or dismissed. */
+  findings: number;
+  open: number;
+  fixed: number;
+  dismissed: number;
+  /** `dismissed / findings`; a resolved thread is a weak signal, not a verdict. */
+  dismissedShare: number;
+};
+
+/**
+ * Published Findings of the Runs a selection matches in `[since, until)`, per
+ * category, most Findings first. `by` is ignored.
+ */
+export async function findingPrecision(
+  sql: Sql,
+  query: UsageQuery,
+): Promise<Result<PrecisionRow[]>> {
+  const forge = await forgeOf(sql, query);
+  if (!forge.ok) return forge;
+  if (forge.value === undefined) return { ok: true, value: [] };
+  const rows = await sql<Omit<PrecisionRow, "dismissedShare">[]>`
+    select f.category,
+           count(*)::int as findings,
+           (count(*) filter (where f.state = 'open'))::int as open,
+           (count(*) filter (where f.state = 'fixed'))::int as fixed,
+           (count(*) filter (where f.state = 'dismissed'))::int as dismissed
+    from finding f
+    join run r on r.id = f.first_run_id
+    join change_request cr on cr.id = r.change_request_id
+    join project p on p.id = cr.project_id
+    where p.forge_instance_id = ${forge.value}
+      and r.created_at >= ${query.since} and r.created_at < ${query.until}
+      and f.state in ${sql(findingStates)}
+      and ${pathFilter(sql, query)}
+      and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+    group by f.category
+    order by count(*) desc, f.category`;
+  return {
+    ok: true,
+    value: rows.map((row) => ({
+      ...row,
+      dismissedShare: row.dismissed / row.findings,
+    })),
+  };
+}
+
 function add(row: UsageRow, group: Group) {
   row[`runs_${group.kind}`] += group.runs;
   row[`runs_${group.state}`] += group.runs;
