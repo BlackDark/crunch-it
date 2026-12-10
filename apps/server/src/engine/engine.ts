@@ -10,6 +10,7 @@ import {
   type EngineEvent,
   engineStartSchema,
   type GuideRow,
+  type ModelError,
   type ModelRole,
   type RunSnapshot,
   type StopReason,
@@ -23,6 +24,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { createConfinedTools } from "./confined-tools.ts";
+import { providerStatus } from "./provider-error.ts";
 import {
   askedGuideRows,
   findingTools,
@@ -315,10 +317,45 @@ async function createSession(start: EngineStartParsed) {
   };
 }
 
+const providerName = (spec: RoleModel) =>
+  "provider" in spec ? spec.provider : "";
+
+/**
+ * The hop that failed a model request: role, model and endpoint host, and
+ * the HTTP status when the provider error carries one. `baseUrl` is where
+ * pi sent it, also for a provider it knows by name.
+ */
+function modelError(
+  start: EngineStartParsed,
+  role: ModelRole,
+  error: string,
+  baseUrl: string | undefined,
+): ModelError {
+  const spec = start.models[role];
+  const status = providerStatus(error);
+  const url = spec.baseUrl ?? baseUrl;
+  return {
+    role,
+    model: spec.model,
+    host: url ? new URL(url).host : providerName(spec),
+    ...(status === undefined ? {} : { status }),
+  };
+}
+
 /** Runs one Run inside the engine process and reports it through `emit`. */
 export async function executeRun(input: unknown, emit: Emit) {
-  const end = (stopReason: StopReason, message: string) =>
-    emit({ version: 1, type: "end", stopReason, message });
+  const end = (
+    stopReason: StopReason,
+    message: string,
+    modelError?: ModelError,
+  ) =>
+    emit({
+      version: 1,
+      type: "end",
+      stopReason,
+      message,
+      ...(modelError ? { modelError } : {}),
+    });
   const start = engineStartSchema.parse(input);
   const snapshot = readSnapshot(join(start.runDir, "snapshot"));
   const built = await createSession(start);
@@ -349,11 +386,22 @@ export async function executeRun(input: unknown, emit: Emit) {
     const last = phase.messages.at(-1);
     if (thrown !== undefined) return { ok: false as const, error: thrown };
     if (last === undefined) return { ok: false as const, error: "no reply" };
-    if (last.stopReason === "error" || last.stopReason === "aborted")
+    if (last.stopReason === "error" || last.stopReason === "aborted") {
+      const error = last.errorMessage ?? last.stopReason;
       return {
         ok: false as const,
-        error: last.errorMessage ?? last.stopReason,
+        error,
+        modelError:
+          last.stopReason === "error"
+            ? modelError(
+                start,
+                phase.role,
+                error,
+                built.model(phase.role).baseUrl,
+              )
+            : undefined,
       };
+    }
     return { ok: true as const, text: textOf(last) };
   };
   const language = snapshot.config.language;
@@ -376,7 +424,7 @@ export async function executeRun(input: unknown, emit: Emit) {
       );
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);
-      if (!review.ok) return end("error", review.error);
+      if (!review.ok) return end("error", review.error, review.modelError);
 
       phase = { role: "summary", messages: [] };
       await session.setModel(built.model("summary"));
@@ -412,7 +460,7 @@ export async function executeRun(input: unknown, emit: Emit) {
       );
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);
-      if (!reply.ok) return end("error", reply.error);
+      if (!reply.ok) return end("error", reply.error, reply.modelError);
       const text = replies.get(discussionId);
       if (text === undefined)
         return end(

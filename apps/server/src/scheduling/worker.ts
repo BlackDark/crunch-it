@@ -59,6 +59,8 @@ export type RunOutcome =
       state: RunEndState;
       stopReason?: RunStopReason;
       error?: string;
+      /** A request the model endpoint rejected: no retry, or only on the fallback model. */
+      retry?: "never" | "fallback";
     }
   // A transient Forge error (5xx, 429) after startPublishing succeeded.
   | { state: "publish_retry"; error: string; retryAfterMs?: number };

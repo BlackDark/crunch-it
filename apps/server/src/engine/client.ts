@@ -11,6 +11,7 @@ import {
   engineEventSchema,
   type Finding,
   type LearningProposal,
+  type ModelError,
   type Resolution,
   type Result,
   type ReviewerGuide,
@@ -27,6 +28,8 @@ const diagnosticsLimit = 4096;
 export type RunReport = {
   stopReason: StopReason;
   message: string;
+  /** The model request that ended the Run, when one did. */
+  modelError?: ModelError;
   simulated: boolean;
   findings: Finding[];
   resolutions: Resolution[];
@@ -253,6 +256,7 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
         ended = true;
         report.stopReason = event.stopReason;
         report.message = event.message;
+        if (event.modelError) report.modelError = event.modelError;
         break;
     }
   };

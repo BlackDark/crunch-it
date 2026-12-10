@@ -2,6 +2,7 @@ import type {
   EngineModel,
   EngineStart,
   HostConfig,
+  ModelError,
   Price,
   Result,
   StopReason,
@@ -104,6 +105,55 @@ function modelsFor(run: ClaimedRun, models: RoleModels) {
   };
 }
 
+/** Answers that the same request gets again on every attempt (`docs/config.md`, Budgets and failures). */
+const permanentStatuses = new Set([400, 401, 403, 404]);
+
+/**
+ * A Run ended by a failed model request: the error names the hop. A request
+ * the endpoint rejects is not retried; only a fallback model on another
+ * endpoint or key gets one attempt.
+ */
+/**
+ * Where a model's requests go: its base URL, or the name of a provider pi
+ * knows without one, and the variable that holds its key. The worker never
+ * sees key values (`docs/deployment-options.md`), so two variables count as
+ * two keys.
+ */
+export const endpointOf = (model: EngineModel) => ({
+  url: model.baseUrl ?? ("provider" in model ? model.provider : undefined),
+  key: model.apiKeyEnv,
+});
+
+function rejectedOutcome(
+  configured: RoleModels,
+  used: { review: EngineModel; summary: EngineModel },
+  role: "fallback" | undefined,
+  modelError: ModelError,
+  message: string,
+): RunOutcome {
+  const { status } = modelError;
+  const hop = `${role ?? modelError.role} model ${modelError.model} at ${modelError.host}`;
+  const error =
+    status === undefined
+      ? `${hop} failed: ${message}`
+      : `${hop} answered ${message}`;
+  if (status === undefined || !permanentStatuses.has(status))
+    return { state: "failed", stopReason: "error", error };
+  const { fallback } = configured;
+  const rejecting = endpointOf(used[modelError.role]);
+  const other = fallback && endpointOf(fallback);
+  const fallbackElsewhere =
+    role === undefined &&
+    other !== undefined &&
+    (other.url !== rejecting.url || other.key !== rejecting.key);
+  return {
+    state: "failed",
+    stopReason: "error",
+    error,
+    retry: fallbackElsewhere ? "fallback" : "never",
+  };
+}
+
 function usageRecorder(
   deps: EngineExecutionDeps,
   run: ClaimedRun,
@@ -196,7 +246,9 @@ export function engineExecution(
         control,
       );
       if (finished) return finished;
-      const { stopReason, message } = result.value;
+      const { stopReason, message, modelError } = result.value;
+      if (stopReason === "error" && modelError)
+        return rejectedOutcome(deps.models, models, role, modelError, message);
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,

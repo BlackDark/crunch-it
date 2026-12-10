@@ -124,12 +124,18 @@ function work(sql: postgres.Sql, execute: RunExecution) {
   onTestFinished(() => worker.stop());
 }
 
-type RunRow = { id: string; state: string; attempt: number; error: string };
+type RunRow = {
+  id: string;
+  state: string;
+  attempt: number;
+  error: string;
+  stopReason: string | null;
+};
 
 const runRow = async (sql: postgres.Sql, changeRequestId: number) =>
   (
     await sql<RunRow[]>`
-      select id, state, attempt, error from run
+      select id, state, attempt, error, stop_reason as "stopReason" from run
       where change_request_id = ${changeRequestId}`
   )[0];
 
@@ -294,6 +300,79 @@ describe("model calls and their cost", () => {
       { role: "fallback", model: "scenario-fallback" },
     ]);
   }, 30_000);
+
+  it("a request the endpoint rejects ends the Run after one attempt, without the fallback on the same endpoint, and names the hop", async () => {
+    const sql = await database();
+    const { setup, model } = await deps(sql, {}, tmpdir(), {
+      replies: [{ status: 400 }],
+    });
+    const execution = engineExecution({
+      ...setup,
+      models: { ...model.models, fallback: model.fallback },
+    });
+    if (!execution.ok) throw new Error(execution.error);
+    const changeRequestId = await scheduleReview(sql);
+    work(sql, execution.value);
+
+    await expect
+      .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+      .toMatchObject({ state: "failed", attempt: 1, stopReason: "error" });
+    const { error } = (await runRow(sql, changeRequestId)) as RunRow;
+    expect(error).toMatch(
+      /^review model scenario-review at 127\.0\.0\.1:\d+ answered 400: .*scenario failure/,
+    );
+    expect(model.requests).toHaveLength(1);
+  }, 30_000);
+
+  it("a rejected request moves straight to a fallback model on another endpoint", async () => {
+    const sql = await database();
+    const { setup, model } = await deps(sql, {}, tmpdir(), {
+      replies: [{ status: 401 }],
+    });
+    const other = await startScenarioModel({
+      replies: [{ text: "done" }, { text: "Walkthrough." }],
+    });
+    onTestFinished(other.close);
+    const execution = engineExecution({
+      ...setup,
+      env: { ...setup.env, ...other.env },
+      models: { ...model.models, fallback: other.fallback },
+    });
+    if (!execution.ok) throw new Error(execution.error);
+    const changeRequestId = await scheduleReview(sql);
+    work(sql, execution.value);
+
+    // No backoff before the fallback attempt: it is claimed straight away.
+    await expect
+      .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+      .toMatchObject({ state: "completed", attempt: 3 });
+    expect(model.requests).toHaveLength(1);
+    expect(other.requests.map((request) => request.model)).toEqual([
+      "scenario-fallback",
+      "scenario-fallback",
+    ]);
+  }, 30_000);
+
+  it.each([429, 503])(
+    "a request answered %i is retried as before",
+    async (status) => {
+      const sql = await database();
+      const { setup } = await deps(sql, {}, tmpdir(), {
+        replies: [{ status }, { status }, { status }],
+      });
+      const execution = engineExecution(setup);
+      if (!execution.ok) throw new Error(execution.error);
+      const changeRequestId = await scheduleReview(sql);
+      work(sql, execution.value);
+
+      await expect
+        .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
+        .toMatchObject({ state: "retry_wait", attempt: 2 });
+      const { error } = (await runRow(sql, changeRequestId)) as RunRow;
+      expect(error).toMatch(/^review model scenario-review at \S+ answered /);
+    },
+    30_000,
+  );
 });
 
 const expectedReport = [

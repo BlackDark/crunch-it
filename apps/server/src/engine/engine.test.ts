@@ -423,3 +423,28 @@ describe("replies", () => {
     });
   });
 });
+
+describe("model errors", () => {
+  it("names the role, model, host and status of a request the endpoint rejects", async () => {
+    const { model, request, env } = await setup({ replies: [{ status: 400 }] });
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "error",
+        modelError: {
+          role: "review",
+          model: "scenario-review",
+          host: new URL(request.models.review.baseUrl ?? "").host,
+          status: 400,
+        },
+      },
+    });
+    expect(model.requests).toHaveLength(1);
+  });
+});

@@ -82,9 +82,25 @@ export type Ending =
         | "superseded";
       stopReason?: RunStopReason;
       error?: string;
+      /** Set when the model endpoint rejected the request (`docs/config.md`, Budgets and failures). */
+      retry?: "never" | "fallback";
     }
   | { state: "publish_retry"; error: string; retryAfterMs?: number }
   | { state: "shutdown" };
+
+/**
+ * After a model request the endpoint rejected (`retry` set): no retry, or
+ * straight to the last attempt, which runs on the fallback model.
+ */
+function afterRejected(run: SettlingRun, retry: "never" | "fallback") {
+  if (retry === "never" || run.attempt >= run.maxAttempts)
+    return stay(run, "failed");
+  return {
+    ...stay(run, "retry_wait"),
+    attempt: run.maxAttempts,
+    delayMs: 0,
+  };
+}
 
 export function afterEnding(run: SettlingRun, ending: Ending): Transition {
   if (run.state === "publishing") {
@@ -100,6 +116,8 @@ export function afterEnding(run: SettlingRun, ending: Ending): Transition {
   if (run.cancelRequested) return stay(run, "cancelled");
   if (ending.state === "shutdown")
     return { ...stay(run, "retry_wait"), delayMs: 0 };
+  if (ending.state === "failed" && ending.retry !== undefined)
+    return afterRejected(run, ending.retry);
   if (ending.state === "failed" || ending.state === "publish_retry")
     return afterFailure(run);
   return stay(run, ending.state);
