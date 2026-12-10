@@ -408,12 +408,23 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
     void learning().id;
     return undefined;
   });
+  // Each Edit or Cancel starts a new session.
+  let session = 0;
+  const startEdit = () => {
+    session++;
+    setDraft(learning().text);
+  };
+  const cancelEdit = () => {
+    session++;
+    setDraft(undefined);
+  };
   const save = () => {
     const text = draft();
     if (text === undefined || !ruleReady(text) || edit.isPending) return;
-    // A later edit session keeps its own draft when this save completes.
+    // Only the session that saved closes; a later one keeps its draft.
+    const saving = session;
     edit.mutate({ id: learning().id, text }).then(
-      () => setDraft((current) => (current === text ? undefined : current)),
+      () => saving === session && setDraft(undefined),
       () => {},
     );
   };
@@ -542,9 +553,7 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
                 <Icon icon={Check} />
                 {edit.isPending ? m.action_working() : m.action_save()}
               </Button>
-              <Button onClick={() => setDraft(undefined)}>
-                {m.action_cancel()}
-              </Button>
+              <Button onClick={cancelEdit}>{m.action_cancel()}</Button>
             </div>
             <Show when={edit.isError && edit.error}>
               {(error) => (
@@ -620,7 +629,7 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
             <Show
               when={learning().state !== "expired" && draft() === undefined}
             >
-              <Button onClick={() => setDraft(learning().text)}>
+              <Button onClick={startEdit}>
                 <Icon icon={Pencil} />
                 {m.action_edit()}
               </Button>
