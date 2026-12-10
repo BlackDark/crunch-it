@@ -325,7 +325,9 @@ async function publishReviewPlan(
   const ids = plan.findings.map((f) => f.id);
   if (published.value.state === "superseded") {
     await recordThreads(sql, ids, new Map());
-    return { outcome: { state: "superseded" } };
+    return {
+      outcome: { state: "superseded", stopReason: published.value.stopReason },
+    };
   }
   await recordThreads(sql, ids, published.value.threads);
   let fixed = 0;

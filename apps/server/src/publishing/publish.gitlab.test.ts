@@ -398,7 +398,13 @@ describe("publishReview", () => {
       hooks,
     );
 
-    expect(published).toEqual({ ok: true, value: { state: "superseded" } });
+    expect(published).toEqual({
+      ok: true,
+      value: {
+        state: "superseded",
+        stopReason: "head_moved_before_bulk_publish",
+      },
+    });
     expect(await botDiscussions(setup)).toEqual([]);
     expect(
       await gitlab.api(
@@ -425,7 +431,10 @@ describe("publishReview", () => {
       hooks,
     );
 
-    expect(published).toEqual({ ok: true, value: { state: "superseded" } });
+    expect(published).toEqual({
+      ok: true,
+      value: { state: "superseded", stopReason: "head_moved_before_drafts" },
+    });
     expect(await botDiscussions(setup)).toEqual([]);
   });
 });

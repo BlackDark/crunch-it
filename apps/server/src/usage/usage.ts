@@ -3,7 +3,11 @@ import type { Sql } from "../db/client.ts";
 import { forgeInstanceIdOf } from "../db/forge-instance.ts";
 import { runKind, runState } from "../db/schema.ts";
 import { formatUsd } from "../publishing/status-render.ts";
-import { runStopReasons } from "../scheduling/stop-reasons.ts";
+import {
+  type RunStopReason,
+  runStopReasons,
+  supersededStopReasons,
+} from "../scheduling/stop-reasons.ts";
 
 export const usageGroupings = ["project", "group", "day"] as const;
 export type UsageGrouping = (typeof usageGroupings)[number];
@@ -26,11 +30,22 @@ export type UsageQuery = {
 
 const findingStates = ["open", "fixed", "dismissed"] as const;
 
+type SupersededStopReason = (typeof supersededStopReasons)[number];
+const isSupersededStopReason = (
+  reason: RunStopReason,
+): reason is SupersededStopReason =>
+  (supersededStopReasons as readonly RunStopReason[]).includes(reason);
+
 /** The fixed column set of `csv` and `json`, after `key`. */
 export const usageColumns = [
   ...runKind.enumValues.map((kind) => `runs_${kind}` as const),
   ...runState.enumValues.map((state) => `runs_${state}` as const),
-  ...runStopReasons.map((reason) => `stop_${reason}` as const),
+  ...runStopReasons
+    .filter(
+      (reason): reason is Exclude<RunStopReason, SupersededStopReason> =>
+        !isSupersededStopReason(reason),
+    )
+    .map((reason) => `stop_${reason}` as const),
   "tokens_input",
   "tokens_output",
   "tokens_cache_read",
@@ -40,6 +55,7 @@ export const usageColumns = [
   ...findingStates.map((state) => `findings_${state}` as const),
   "commands",
   "replies",
+  ...supersededStopReasons.map((reason) => `stop_${reason}` as const),
 ] as const;
 
 export type UsageRow = { key: string; cost_is_lower_bound: boolean } & Record<

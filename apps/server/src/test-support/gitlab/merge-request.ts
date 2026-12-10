@@ -305,22 +305,43 @@ export async function scheduleRun(
 
 /** The newest Run once it has ended, skipping retry delays. */
 export async function settledRun(setup: Setup) {
-  let row: { state: string; error: string | null } | undefined;
+  let row: { id: string; state: string; error: string | null } | undefined;
   await expect
     .poll(
       async () => {
         await setup.sql`
           update run set not_before = now()
           where change_request_id = ${setup.changeRequestId} and state = 'retry_wait'`;
-        [row] = await setup.sql<{ state: string; error: string | null }[]>`
-          select state, error from run where change_request_id = ${setup.changeRequestId}
+        [row] = await setup.sql<
+          { id: string; state: string; error: string | null }[]
+        >`
+          select id::text, state, error from run
+          where change_request_id = ${setup.changeRequestId}
           order by id desc limit 1`;
         return row?.state;
       },
       { timeout: 90_000, interval: 250 },
     )
     .not.toMatch(/^(queued|running|publishing|retry_wait)$/);
-  return row;
+  if (!row) return row;
+  if (row.state === "superseded") await reportSuperseded(setup, row.id);
+  return { state: row.state, error: row.error };
+}
+
+/** Says which head check superseded the Run and what GitLab reports now. */
+async function reportSuperseded(setup: Setup, runId: string) {
+  const [run] = await setup.sql<
+    { stopReason: string | null; headSha: string | null }[]
+  >`
+    select stop_reason as "stopReason", head_sha as "headSha" from run
+    where id = ${runId}`;
+  const mr = await gitlab().api<{
+    sha: string;
+    diff_refs: { head_sha: string } | null;
+  }>("GET", `projects/${setup.project.id}/merge_requests/${setup.iid}`);
+  console.warn(
+    `Run superseded (${run?.stopReason ?? "no stop reason"}): pinned ${run?.headSha}, merge request sha ${mr.sha}, diff_refs head ${mr.diff_refs?.head_sha}`,
+  );
 }
 
 export async function runReview(setup: Setup, explicit = true) {

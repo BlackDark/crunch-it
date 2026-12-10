@@ -41,7 +41,7 @@ export type RunPreparation = {
 };
 
 export type PrepareError =
-  | { kind: "superseded" }
+  | { kind: "superseded"; stopReason: "head_not_in_merge_request" }
   | ({ kind: "skipped" } & BudgetSkip)
   | { kind: "failed"; error: string };
 
@@ -216,7 +216,10 @@ export async function prepareRun(
   });
   if (!opened.ok) {
     if (opened.error.kind === "head_not_in_merge_request")
-      return { ok: false, error: { kind: "superseded" } };
+      return {
+        ok: false,
+        error: { kind: "superseded", stopReason: "head_not_in_merge_request" },
+      };
     return fail(
       "message" in opened.error
         ? opened.error.message

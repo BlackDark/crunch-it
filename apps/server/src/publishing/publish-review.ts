@@ -44,9 +44,14 @@ export type ReviewPlan = {
 
 export type Thread = { discussionId: string; noteId: number };
 
+/** Why publishing stopped for a newer head: the check that saw it. */
+export type SupersededReason =
+  | "head_moved_before_drafts"
+  | "head_moved_before_bulk_publish";
+
 export type Published =
   | { state: "published"; threads: Map<string, Thread> }
-  | { state: "superseded" };
+  | { state: "superseded"; stopReason: SupersededReason };
 
 export type PublishHooks = {
   /** False once the lease is lost: no further Forge write may happen. */
@@ -266,11 +271,20 @@ export async function publishReview(
     if (!mergeRequest.ok) return mergeRequest;
     const refs = mergeRequest.value.diff_refs;
     if (refs.head_sha !== plan.headSha)
-      return { ok: true, value: { state: "superseded" } };
+      return {
+        ok: true,
+        value: { state: "superseded", stopReason: "head_moved_before_drafts" },
+      };
     const drafted = await draftAndBulkPublish(target, plan, refs, hooks);
     if (!drafted.ok) return drafted;
     if (drafted.value === "superseded")
-      return { ok: true, value: { state: "superseded" } };
+      return {
+        ok: true,
+        value: {
+          state: "superseded",
+          stopReason: "head_moved_before_bulk_publish",
+        },
+      };
   }
 
   const readBack = await forge.discussions(projectId, iid);

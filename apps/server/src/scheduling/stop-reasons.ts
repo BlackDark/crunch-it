@@ -1,3 +1,13 @@
+/**
+ * Which head check ended a Run `superseded`. Usage reports put their columns
+ * after all others, so the earlier columns keep their places.
+ */
+export const supersededStopReasons = [
+  "head_not_in_merge_request",
+  "head_moved_before_drafts",
+  "head_moved_before_bulk_publish",
+] as const;
+
 /** Every `run.stop_reason` the service writes; a Run may also have none. */
 export const runStopReasons = [
   "draft",
@@ -17,5 +27,6 @@ export const runStopReasons = [
   "budget_exceeded",
   "cancelled",
   "error",
+  ...supersededStopReasons,
 ] as const;
 export type RunStopReason = (typeof runStopReasons)[number];
