@@ -64,8 +64,9 @@ describe("group roles through the Bot User", () => {
       project.id,
       accessLevel.developer,
     );
-    expect(await roleOrStatus(bot.token, inner.full_path, maintainer.id)).toBe(
-      403,
+    // GitLab answers 403 or 404 (19.6.3 gives both across runs): either way the group is hidden.
+    expect([403, 404]).toContain(
+      await roleOrStatus(bot.token, inner.full_path, maintainer.id),
     );
   });
 });
