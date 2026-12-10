@@ -20,6 +20,7 @@ import {
 } from "../../components/cap-meter.tsx";
 import { ColumnChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
+import { ShareBar } from "../../components/model-costs.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { Stat } from "../../components/stat.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
@@ -298,9 +299,69 @@ function OverviewBody() {
             </div>
           </Show>
         </Card>
-        <PendingLearnings />
+        <div class="grid grid-cols-1 gap-4 lg:col-span-4 lg:gap-6">
+          <ModelsThisMonth />
+          <PendingLearnings />
+        </div>
       </div>
     </div>
+  );
+}
+
+function ModelsThisMonth() {
+  const overview = useQuery(() => overviewQuery());
+  return (
+    <Card>
+      <CardHeader
+        title={m.models_month_title()}
+        subtitle={m.models_month_subtitle()}
+        actions={
+          <Link
+            to="/usage"
+            search={{ by: "model", range: "month" }}
+            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
+          >
+            {m.nav_usage()} <Icon icon={ArrowRight} class="size-3.5" />
+          </Link>
+        }
+      />
+      <div class="divide-y divide-line px-5 pb-2">
+        <For
+          each={overview.data.monthByModel.slice(0, 5)}
+          keyed={(row) => row.model}
+          fallback={<EmptyState title={m.spend_none()} class="py-8" />}
+        >
+          {(row) => (
+            <div class="py-2.5">
+              <div class="flex items-baseline justify-between gap-3">
+                <span
+                  class="truncate font-mono text-[13px]"
+                  title={row().model}
+                >
+                  {row().model}
+                </span>
+                <span
+                  class={[
+                    "shrink-0 text-sm font-medium tabular",
+                    { "text-ink-3": row().share === null },
+                  ]}
+                >
+                  {row().share === null
+                    ? m.models_no_price()
+                    : `${row().costIsLowerBound ? "≥ " : ""}${usd(row().costUsd)}`}
+                </span>
+              </div>
+              <div class="mt-1 flex items-center justify-between gap-3 text-xs text-ink-3 tabular">
+                <span>
+                  {compact(row().tokens)} {m.col_tokens().toLowerCase()}
+                </span>
+                <ShareBar share={row().share ?? undefined} />
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </Card>
   );
 }
 
@@ -309,7 +370,7 @@ function PendingLearnings() {
   const action = useLearningAction();
   const pending = () => learnings.data.filter((l) => l.state === "pending");
   return (
-    <Card class="flex flex-col lg:col-span-4">
+    <Card class="flex flex-col">
       <CardHeader
         title={m.pending_title()}
         actions={

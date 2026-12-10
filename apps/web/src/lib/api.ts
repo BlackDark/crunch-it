@@ -29,6 +29,8 @@ export type Me = InferResponseType<typeof api.me.$get, 200>;
 export type Overview = InferResponseType<typeof api.overview.$get, 200>;
 export type Project = InferResponseType<typeof api.projects.$get, 200>[number];
 export type UsageRow = InferResponseType<typeof api.usage.$get, 200>[number];
+export type ModelRow = InferResponseType<typeof api.models.$get, 200>[number];
+export type ModelBy = "model" | "purpose" | "model_purpose";
 export type PrecisionRow = InferResponseType<
   typeof api.precision.$get,
   200
@@ -83,6 +85,15 @@ export const usageQuery = (query: UsageWindow & { by: UsageBy }) =>
     queryFn: () =>
       read<UsageRow[]>(
         api.usage.$get({ query: { ...windowParams(query), by: query.by } }),
+      ),
+  });
+
+export const modelsQuery = (query: UsageWindow & { by: ModelBy }) =>
+  queryOptions({
+    queryKey: ["models", query],
+    queryFn: () =>
+      read<ModelRow[]>(
+        api.models.$get({ query: { ...windowParams(query), by: query.by } }),
       ),
   });
 

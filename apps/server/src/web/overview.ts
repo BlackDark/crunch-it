@@ -3,6 +3,7 @@ import type { Sql } from "../db/client.ts";
 import { runKind } from "../db/schema.ts";
 import { expirePending } from "../learnings/learning-store.ts";
 import { spendStatus } from "../publishing/budgets.ts";
+import { modelUsage } from "../usage/model-usage.ts";
 import { type UsageRow, usageReport } from "../usage/usage.ts";
 import type { Viewer, VisibleProject } from "./access.ts";
 
@@ -17,7 +18,15 @@ const runsOf = (row: UsageRow) =>
   runKind.enumValues.reduce((sum, kind) => sum + row[`runs_${kind}`], 0);
 const findingsOf = (row: UsageRow) =>
   row.findings_open + row.findings_fixed + row.findings_dismissed;
-const tokensOf = (row: UsageRow) =>
+const tokensOf = (
+  row: Pick<
+    UsageRow,
+    | "tokens_input"
+    | "tokens_output"
+    | "tokens_cache_read"
+    | "tokens_cache_write"
+  >,
+) =>
   row.tokens_input +
   row.tokens_output +
   row.tokens_cache_read +
@@ -57,20 +66,27 @@ export async function overviewOf(
     forge: viewer.baseUrl,
     projectIds: projects.map((p) => p.id),
   };
-  const [daily, monthByProject, caps, pending] = await Promise.all([
-    usageReport(sql, { ...scope, since, until, by: "day" }),
-    usageReport(sql, { ...scope, since: month, until, by: "project" }),
-    spendStatus(
-      sql,
-      host,
-      { id: viewer.forgeInstanceId, baseUrl: viewer.baseUrl },
-      projects,
-      now,
-    ),
-    pendingLearnings(sql, projects),
-  ]);
+  const [daily, monthByProject, monthByModel, caps, pending] =
+    await Promise.all([
+      usageReport(sql, { ...scope, since, until, by: "day" }),
+      usageReport(sql, { ...scope, since: month, until, by: "project" }),
+      modelUsage(sql, { ...scope, since: month, until }, "model"),
+      spendStatus(
+        sql,
+        host,
+        { id: viewer.forgeInstanceId, baseUrl: viewer.baseUrl },
+        projects,
+        now,
+      ),
+      pendingLearnings(sql, projects),
+    ]);
   if (!daily.ok) return daily;
   if (!monthByProject.ok) return monthByProject;
+  if (!monthByModel.ok) return monthByModel;
+  const pricedSpend = monthByModel.value.reduce(
+    (sum, row) => sum + row.cost_usd,
+    0,
+  );
   const byDay = new Map(daily.value.map((row) => [row.key, row]));
   return {
     ok: true as const,
@@ -95,6 +111,20 @@ export async function overviewOf(
           tokens: tokensOf(row),
         }))
         .sort((a, b) => b.costUsd - a.costUsd),
+      monthByModel: monthByModel.value.map((row) => ({
+        model: row.model ?? "",
+        costUsd: row.cost_usd,
+        costIsLowerBound: row.cost_is_lower_bound,
+        /** Priced cost over all priced cost; null for a model without a price. */
+        share:
+          row.cost_usd === 0 && row.cost_is_lower_bound
+            ? null
+            : pricedSpend > 0
+              ? row.cost_usd / pricedSpend
+              : 0,
+        tokens: tokensOf(row),
+        fallbackCalls: row.fallbackCalls,
+      })),
       caps: caps.filter((cap) => Object.keys(cap.caps).length > 0),
       pendingLearnings: pending,
       projects: projects.length,

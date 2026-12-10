@@ -274,17 +274,38 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
           values (${cr?.id ?? 0}, ${path}, ${kind}, 'completed', ${at}, ${at}, ${at}, ${at}, ${at})
           returning id`;
         if (kind === "cleanup") continue;
-        const calls = 1 + Math.floor(next() * 3);
-        for (let c = 0; c < calls; c++) {
-          const input = Math.floor(20_000 + next() * 140_000);
+        // Review calls on the review model, then one summary call (the
+        // walkthrough, or the reply). One Run in 25 ran on the fallback model,
+        // which has no price.
+        const onFallback = next() < 0.04;
+        const roles = [
+          ...Array.from(
+            { length: kind === "reply" ? 0 : 1 + Math.floor(next() * 3) },
+            () => "review",
+          ),
+          "summary",
+        ];
+        for (const role of roles) {
+          const summary = role === "summary";
+          const input = Math.floor(
+            (summary ? 4_000 : 20_000) + next() * (summary ? 16_000 : 140_000),
+          );
           const output = Math.floor(1_000 + next() * 9_000);
-          const cost =
-            ((input * 2.5 + output * 12) / 1_000_000) *
-            (kind === "full_review" ? 2.2 : 1) *
-            boost;
+          const model = onFallback
+            ? "qwen3-coder-local"
+            : summary
+              ? "claude-haiku-5-5"
+              : "claude-sonnet-5-5";
+          const rate = summary ? 0.3 : 1;
+          const cost = onFallback
+            ? null
+            : ((input * 2.5 + output * 12) / 1_000_000) *
+              rate *
+              (kind === "full_review" ? 2.2 : 1) *
+              boost;
           await sql`
-            insert into model_call (run_id, role, model, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost, created_at)
-            values (${run?.id ?? 0}, 'review', 'review-model', ${input}, ${output}, ${Math.floor(input * 0.4)}, 0, ${cost}, ${at})`;
+            insert into model_call (run_id, role, fallback, model, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost, created_at)
+            values (${run?.id ?? 0}, ${role}, ${onFallback}, ${model}, ${input}, ${output}, ${Math.floor(input * 0.4)}, 0, ${cost}, ${at})`;
         }
         if (kind === "review" || kind === "full_review") {
           const findings = Math.floor(next() * 4);

@@ -71,7 +71,7 @@ function emptyRow(key: string): UsageRow {
 }
 
 /** Runs of one Forge whose path the selection matches, in any window. */
-function pathFilter(sql: Sql, query: UsageQuery) {
+export function pathFilter(sql: Sql, query: UsageQuery) {
   if (query.project !== undefined)
     return sql`r.project_path = ${query.project}`;
   if (query.group !== undefined)
@@ -79,7 +79,8 @@ function pathFilter(sql: Sql, query: UsageQuery) {
   return sql`true`;
 }
 
-async function forgeOf(
+/** The Forge a selection is on; an error when it spans several. */
+export async function forgeOf(
   sql: Sql,
   query: UsageQuery,
 ): Promise<Result<number | undefined>> {
@@ -286,10 +287,14 @@ function table(rows: UsageRow[]) {
     column === "cost_usd"
       ? `${row.cost_is_lower_bound ? "≥ " : "≈ "}${formatUsd(row.cost_usd)}`
       : String(row[column]);
-  const lines = [
+  return aligned([
     ["key", ...columns],
     ...rows.map((row) => [row.key, ...columns.map((c) => cell(row, c))]),
-  ];
+  ]);
+}
+
+/** Lines of cells as a plain-text table, each column as wide as its widest cell. */
+export function aligned(lines: string[][]) {
   const widths = lines[0]?.map((_, i) =>
     Math.max(...lines.map((line) => line[i]?.length ?? 0)),
   );
@@ -303,7 +308,7 @@ function table(rows: UsageRow[]) {
     .join("\n");
 }
 
-const csvValue = (value: unknown) => {
+export const csvValue = (value: unknown) => {
   const text = String(value);
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };

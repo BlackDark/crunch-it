@@ -14,6 +14,10 @@ import { Page, PageHeader } from "../../components/app-shell.tsx";
 import { ColumnChart } from "../../components/column-chart.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
+import {
+  ModelBreakdown,
+  ModelCostTable,
+} from "../../components/model-costs.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
@@ -21,6 +25,8 @@ import { Segmented } from "../../components/ui/segmented.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
+  type ModelRow,
+  modelsQuery,
   projectsQuery,
   type UsageBy,
   type UsageRow,
@@ -37,7 +43,10 @@ type Range = (typeof ranges)[number];
 export const Route = createFileRoute("/_app/usage")({
   validateSearch: z.object({
     range: z.enum(ranges).default("30").catch("30"),
-    by: z.enum(["project", "group", "day"]).default("project").catch("project"),
+    by: z
+      .enum(["project", "group", "day", "model", "purpose"])
+      .default("project")
+      .catch("project"),
     project: z.number().int().optional().catch(undefined),
   }),
   component: UsagePage,
@@ -78,8 +87,8 @@ const sortValue: Record<SortKey, (row: UsageRow) => number | string> = {
   commands: (row) => row.commands,
 };
 
-function csv(rows: UsageRow[]) {
-  const columns = Object.keys(rows[0] ?? { key: "" }) as (keyof UsageRow)[];
+function csv<Row extends object>(rows: Row[]) {
+  const columns = Object.keys(rows[0] ?? { key: "" }) as (keyof Row)[];
   const cell = (value: unknown) => {
     const text = String(value);
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
@@ -97,21 +106,40 @@ function UsagePage() {
   const projects = useQuery(() => projectsQuery());
   // A Project the user no longer sees falls back to all of them.
   const project = () => projects.data?.find((p) => p.id === search().project);
+  const byModel = () => search().by === "model" || search().by === "purpose";
   const query = () => ({
     ...window(search().range),
     project: project()?.id,
-    by: search().by as UsageBy,
+    // Runs and Findings cannot be split by model: the totals stay per Project.
+    by: (byModel() ? "project" : search().by) as UsageBy,
   });
   const usage = useQuery(() => usageQuery(query()));
+  const models = useQuery(() => ({
+    ...modelsQuery({
+      ...query(),
+      by: search().by === "purpose" ? "purpose" : "model",
+    }),
+    enabled: byModel(),
+  }));
   // The chart always shows days; the table follows the grouping.
   const daily = useQuery(() => usageQuery({ ...query(), by: "day" }));
   const byLabel = () =>
-    ({ project: m.by_project(), group: m.by_group(), day: m.by_day() })[
-      search().by
-    ];
+    ({
+      project: m.by_project(),
+      group: m.by_group(),
+      day: m.by_day(),
+      model: m.by_model(),
+      purpose: m.by_purpose(),
+    })[search().by];
 
   const exportCsv = () => {
-    const blob = new Blob([csv(usage.data)], { type: "text/csv" });
+    const rows: object[] = byModel()
+      ? (models.data ?? []).map(({ model, purpose, ...row }: ModelRow) => ({
+          key: model ?? purpose,
+          ...row,
+        }))
+      : usage.data;
+    const blob = new Blob([csv(rows)], { type: "text/csv" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = `crunch-it-usage-${query().since}-${query().until}-by-${search().by}.csv`;
@@ -166,6 +194,8 @@ function UsagePage() {
               { value: "project", label: m.by_project() },
               { value: "group", label: m.by_group() },
               { value: "day", label: m.by_day() },
+              { value: "model", label: m.by_model() },
+              { value: "purpose", label: m.by_purpose() },
             ]}
           />
         </div>
@@ -223,8 +253,26 @@ function UsagePage() {
                     </Button>
                   }
                 />
-                <UsageTable rows={usage.data} by={search().by} />
+                <Show
+                  when={byModel()}
+                  fallback={<UsageTable rows={usage.data} by={query().by} />}
+                >
+                  <ModelCostTable
+                    since={query().since}
+                    until={query().until}
+                    project={query().project}
+                    by={search().by === "purpose" ? "purpose" : "model"}
+                  />
+                </Show>
               </Card>
+              <Show when={project() && !byModel()}>
+                <ModelBreakdown
+                  since={query().since}
+                  until={query().until}
+                  project={query().project}
+                  scope={project()?.path ?? ""}
+                />
+              </Show>
               <FindingPrecision
                 since={query().since}
                 until={query().until}
