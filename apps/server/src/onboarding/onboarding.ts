@@ -27,6 +27,8 @@ export type OnboardingReport = {
   onboarded: string[];
   disabled: string[];
   errors: string[];
+  /** Projects with `registerWebhook: false`: their hook is set up by hand at this URL. */
+  manualHooks: { path: string; url: string }[];
 };
 
 type Wanted = {
@@ -291,7 +293,11 @@ async function syncForge(
         report.errors.push(`${row.path}: ${hooked.error}`);
         continue;
       }
-    }
+    } else
+      report.manualHooks.push({
+        path: row.path,
+        url: webhookUrl(config, row.id),
+      });
     report.onboarded.push(row.path);
   }
 
@@ -346,7 +352,12 @@ export async function syncAllowList({
   env,
 }: OnboardingDeps): Promise<Result<OnboardingReport>> {
   const db = drizzle(sql);
-  const report: OnboardingReport = { onboarded: [], disabled: [], errors: [] };
+  const report: OnboardingReport = {
+    onboarded: [],
+    disabled: [],
+    errors: [],
+    manualHooks: [],
+  };
   const lock = await sql.reserve();
   try {
     const [held] = await lock<{ locked: boolean }[]>`

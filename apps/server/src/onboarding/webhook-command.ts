@@ -31,12 +31,21 @@ export async function webhookToken(
   if (rows.length > 1) {
     return { ok: false, error: `project ${path} exists on several forges` };
   }
+  const token = deriveSigningToken(key, {
+    forgeInstanceId: row.forgeInstanceId,
+    projectId: row.id,
+  });
+  const url = config.publicUrl
+    ? webhookUrl(config, row.id)
+    : `<publicUrl>/webhooks/${row.id} (publicUrl is not set)`;
   return {
     ok: true,
-    value: deriveSigningToken(key, {
-      forgeInstanceId: row.forgeInstanceId,
-      projectId: row.id,
-    }),
+    value: [
+      `URL: ${url}`,
+      `Signing token: ${token}`,
+      "In GitLab (Settings > Webhooks): put the token into Signing token, not Secret token, and leave Secret token empty.",
+      "Triggers: Merge request events and Comments. Keep SSL verification on.",
+    ].join("\n"),
   };
 }
 

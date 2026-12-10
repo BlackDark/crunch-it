@@ -117,6 +117,13 @@ async function store(
   });
 }
 
+/**
+ * GitLab shows the response body in the hook's Recent events, so whoever set
+ * the hook up sees which field is wrong. The token is never compared or logged.
+ */
+export const secretTokenHint =
+  "secret token sent, expected a signing token: put the crunch-it webhook token value into the hook's Signing token field and clear Secret token";
+
 export function webhookApp(deps: WebhookDeps) {
   return new Hono().post(
     "/webhooks/:project",
@@ -132,6 +139,11 @@ export function webhookApp(deps: WebhookDeps) {
       if (!project) return c.text("unknown project", 404);
 
       const body = new Uint8Array(await c.req.arrayBuffer());
+      if (
+        c.req.header("webhook-signature") === undefined &&
+        c.req.header("x-gitlab-token") !== undefined
+      )
+        return c.text(secretTokenHint, 401);
       const verified = verifyWebhook(
         deps.keyring,
         { forgeInstanceId: project.forgeInstanceId, projectId: project.id },

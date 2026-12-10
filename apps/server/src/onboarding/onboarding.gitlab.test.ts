@@ -160,6 +160,10 @@ async function signedDeliveryVerifies(
 
 const keyringV1: WebhookKeyring = { current: { secret: secretV1, version: 1 } };
 
+/** The token from `crunch-it webhook token`, which also prints the URL and settings. */
+const printedToken = (stdout: string) =>
+  stdout.match(/^Signing token: (\S+)$/m)?.[1] ?? "";
+
 describe("onboarding a project on GitLab CE", () => {
   it("registers a signed webhook, stores raw metadata and the Bot User, and never the signing token", async () => {
     const app = await gitlab.createProject(group.id, "app");
@@ -221,7 +225,7 @@ describe("onboarding a project on GitLab CE", () => {
 
     const tokenOutput = await webhookCli(["token", app.path], settings);
     expect(tokenOutput.code).toBe(0);
-    const signingToken = tokenOutput.stdout.trim();
+    const signingToken = printedToken(tokenOutput.stdout);
     const stored = JSON.stringify([
       ...(await sql`select * from forge_instance`),
       ...(await sql`select * from forge_credential`),
@@ -282,10 +286,12 @@ describe("onboarding a project on GitLab CE", () => {
 
     const printed = await webhookCli(["token", app.path], settings);
     expect(printed).toMatchObject({ code: 0, stderr: "" });
+    const url = `${publicUrl}/webhooks/${row.id}`;
+    expect(printed.stdout).toContain(`URL: ${url}\n`);
     const hook = await gitlab.createHook(
       app.id,
-      `${publicUrl}/webhooks/${row.id}`,
-      printed.stdout.trim(),
+      url,
+      printedToken(printed.stdout),
     );
     expect(await signedDeliveryVerifies(app.id, hook.id, keyringV1)).toEqual({
       ok: true,
