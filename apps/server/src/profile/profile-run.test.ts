@@ -20,6 +20,7 @@ import {
   startNpmRegistry,
 } from "../test-support/npm-registry.ts";
 import { seedProject } from "../test-support/project.ts";
+import { runsAsRoot } from "../test-support/root.ts";
 import { makeRunDir } from "../test-support/run-dir.ts";
 import { type BuilderDeps, buildNext } from "./builder.ts";
 import { createProfileStore } from "./profile-store.ts";
@@ -201,7 +202,10 @@ describe("Runs on the Pi Profile", () => {
     expect(after).toMatchObject({ profileSpecId: second });
     expect(after.prompt).toContain("PROFILE ONE");
     expect(after.prompt).toContain("writer-skill");
-    expect(after.prompt).toContain("PROFILE WRITE EACCES");
+    // As root the write passes the permission bits; profile-store.test.ts checks the bits.
+    expect(after.prompt).toContain(
+      runsAsRoot ? "PROFILE WRITE " : "PROFILE WRITE EACCES",
+    );
 
     await store.sweep();
     expect((await cli("rollback")).code).toBe(0);
