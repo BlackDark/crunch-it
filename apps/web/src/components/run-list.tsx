@@ -12,6 +12,8 @@ import { RunStateBadge } from "./run-state.tsx";
 type RunRow = {
   /** Shown when the list spans Change Requests. */
   changeRequest?: { iid: number; title: string | null };
+  /** Shown when the list spans Projects. */
+  project?: { path: string };
   id: number;
   kind: string;
   state: string;
@@ -52,6 +54,9 @@ export function RunList(props: { runs: RunRow[] }) {
                 <span class="mt-0.5 block truncate text-xs text-ink-3 tabular">
                   <Show when={run().changeRequest}>
                     {(cr) => `${changeRequestName(cr())} · `}
+                  </Show>
+                  <Show when={run().project}>
+                    {(project) => `${project().path} · `}
                   </Show>
                   {dateTime(run().createdAt)}
                   <Show when={(run().findings ?? 0) > 0}>

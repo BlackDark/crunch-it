@@ -22,6 +22,7 @@ import { ColumnChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ShareBar } from "../../components/model-costs.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
+import { RunList } from "../../components/run-list.tsx";
 import { Stat } from "../../components/stat.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -31,6 +32,7 @@ import { learningsQuery, overviewQuery } from "../../lib/api.ts";
 import {
   compact,
   count,
+  duration,
   monthName,
   relative,
   shortDay,
@@ -52,6 +54,7 @@ export const Route = createFileRoute("/_app/")({
 function OverviewSkeleton() {
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
+      <Skeleton class="h-[132px] rounded-card" />
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <For each={[1, 2, 3, 4]}>
           {() => <Skeleton class="h-[104px] rounded-card" />}
@@ -160,6 +163,12 @@ function OverviewBody() {
 
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
+      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
+        <Show when={overview.data.attention.total > 0}>
+          <NeedsAttention />
+        </Show>
+        <QueueCard wide={overview.data.attention.total === 0} />
+      </div>
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <Stat
           label={m.stat_spend()}
@@ -189,7 +198,7 @@ function OverviewBody() {
       </div>
 
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
-        <Card class="flex flex-col lg:col-span-8">
+        <Card class="flex flex-col lg:col-span-12">
           <CardHeader
             title={m.chart_cost_title()}
             subtitle={m.chart_cost_subtitle()}
@@ -205,39 +214,6 @@ function OverviewBody() {
               />
             </div>
           </div>
-        </Card>
-        <Card class="flex flex-col lg:col-span-4">
-          <CardHeader
-            title={m.caps_title()}
-            subtitle={caps().length > 0 ? capsSubtitle() : m.caps_subtitle()}
-          />
-          <div class="flex-1 divide-y divide-line px-5">
-            <For
-              each={showAllCaps() ? caps() : caps().slice(0, 3)}
-              keyed={(status) => `${status.scope}:${status.name}`}
-              fallback={
-                <EmptyState icon={Wallet} title={m.caps_none()} class="py-8" />
-              }
-            >
-              {(status) => <CapMeters status={status()} />}
-            </For>
-          </div>
-          <Show when={caps().length > 3}>
-            <button
-              type="button"
-              class="flex items-center justify-center gap-1.5 border-t border-line px-5 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised/60 hover:text-ink"
-              aria-expanded={showAllCaps() ? "true" : "false"}
-              onClick={() => setShowAllCaps((v) => !v)}
-            >
-              {showAllCaps()
-                ? m.caps_fewer()
-                : m.caps_more({ count: caps().length - 3 })}
-              <Icon
-                icon={showAllCaps() ? ChevronUp : ChevronDown}
-                class="size-3.5"
-              />
-            </button>
-          </Show>
         </Card>
       </div>
 
@@ -317,12 +293,138 @@ function OverviewBody() {
             </div>
           </Show>
         </Card>
-        <div class="grid grid-cols-1 gap-4 lg:col-span-4 lg:gap-6">
+        <div class="lg:col-span-4">
           <ModelsThisMonth />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
+        <Card class="flex flex-col lg:col-span-8">
+          <CardHeader
+            title={m.caps_title()}
+            subtitle={caps().length > 0 ? capsSubtitle() : m.caps_subtitle()}
+          />
+          <div class="flex-1 divide-y divide-line px-5">
+            <For
+              each={showAllCaps() ? caps() : caps().slice(0, 3)}
+              keyed={(status) => `${status.scope}:${status.name}`}
+              fallback={
+                <EmptyState icon={Wallet} title={m.caps_none()} class="py-8" />
+              }
+            >
+              {(status) => <CapMeters status={status()} />}
+            </For>
+          </div>
+          <Show when={caps().length > 3}>
+            <button
+              type="button"
+              class="flex items-center justify-center gap-1.5 border-t border-line px-5 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised/60 hover:text-ink"
+              aria-expanded={showAllCaps() ? "true" : "false"}
+              onClick={() => setShowAllCaps((v) => !v)}
+            >
+              {showAllCaps()
+                ? m.caps_fewer()
+                : m.caps_more({ count: caps().length - 3 })}
+              <Icon
+                icon={showAllCaps() ? ChevronUp : ChevronDown}
+                class="size-3.5"
+              />
+            </button>
+          </Show>
+        </Card>
+        <div class="lg:col-span-4">
           <PendingLearnings />
         </div>
       </div>
     </div>
+  );
+}
+
+/** The whole queue, hidden Projects included, as the metrics count it. */
+function QueueCard(props: { wide: boolean }) {
+  const overview = useQuery(() => overviewQuery());
+  const queue = () => overview.data.queue;
+  const figures = () => [
+    { label: m.queue_running(), value: count(queue().running) },
+    { label: m.queue_waiting(), value: count(queue().waiting) },
+    {
+      label: m.queue_oldest(),
+      value:
+        queue().oldestWaitMs === null
+          ? "–"
+          : duration(queue().oldestWaitMs ?? 0),
+    },
+  ];
+  return (
+    <Card class={props.wide ? "lg:col-span-12" : "lg:col-span-4"}>
+      <CardHeader
+        title={m.queue_title()}
+        subtitle={m.queue_subtitle()}
+        actions={
+          <Link
+            to="/runs"
+            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
+          >
+            {m.nav_runs()} <Icon icon={ArrowRight} class="size-3.5" />
+          </Link>
+        }
+      />
+      <dl
+        class={[
+          "border-t border-line",
+          props.wide
+            ? "grid grid-cols-3 divide-x divide-line"
+            : "divide-y divide-line",
+        ]}
+      >
+        <For each={figures()} keyed={(figure) => figure.label}>
+          {(figure) => (
+            <div
+              class={[
+                "min-w-0 px-5 py-3",
+                { "flex items-baseline justify-between gap-3": !props.wide },
+              ]}
+            >
+              <dt class="truncate text-xs font-medium text-ink-2">
+                {figure().label}
+              </dt>
+              <dd
+                class={[
+                  "truncate font-semibold tracking-tight tabular text-ink",
+                  props.wide ? "mt-1 text-xl" : "text-lg",
+                ]}
+              >
+                {figure().value}
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Card>
+  );
+}
+
+/** Recent Runs that failed, hit their budget or were refused by a cap. */
+function NeedsAttention() {
+  const overview = useQuery(() => overviewQuery());
+  return (
+    <Card class="lg:col-span-8">
+      <CardHeader
+        title={m.attention_title()}
+        subtitle={m.attention_subtitle()}
+        actions={
+          <Link
+            to="/runs"
+            search={{ attention: true }}
+            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
+          >
+            {m.attention_all({ count: count(overview.data.attention.total) })}
+            <Icon icon={ArrowRight} class="size-3.5" />
+          </Link>
+        }
+      />
+      <RunList runs={overview.data.attention.runs} />
+    </Card>
   );
 }
 

@@ -1,5 +1,6 @@
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
+import { claimable, claimOrder } from "./queue.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
 import type { RunStopReason } from "./stop-reasons.ts";
 import {
@@ -113,24 +114,8 @@ export async function claimNext(
              r.plan, r.head_sha as "headSha", r.base_sha as "baseSha",
              cr.project_id as "projectId", cr.iid, cr.is_fork as "isFork", cr.paused
       from run r join change_request cr on cr.id = r.change_request_id
-      where (cr.lease_owner is null or cr.lease_expires_at <= now())
-        and (r.state = 'running'
-          or (r.state = 'publishing'
-            and (cr.lease_owner is not null or r.not_before <= now()))
-          or (r.state in ('retry_wait', 'queued') and r.not_before <= now()
-            and not exists (
-              select 1 from run other
-              where other.change_request_id = r.change_request_id
-                and other.id <> r.id
-                and (other.state in ('running', 'publishing')
-                  or (r.state = 'queued' and other.state = 'retry_wait')))))
-      order by case
-                 when r.state = 'publishing' and cr.lease_owner is not null then 0
-                 when r.state = 'running' then 1
-                 when r.state = 'publishing' then 2
-                 when r.state = 'retry_wait' then 3
-                 else 4 end,
-               r.not_before, r.id
+      where ${claimable(tx)}
+      order by ${claimOrder(tx)}
       limit 1
       for update of r, cr skip locked`;
     if (!candidate) return undefined;

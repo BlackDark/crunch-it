@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/solid-router";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from "lucide";
+import { ArrowDown, ArrowUp } from "lucide";
 import { For, Show } from "solid-js";
 import type {
   ChangeRequestPage,
@@ -9,9 +9,9 @@ import type {
 import { count, relative, usd } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
+import { Pager } from "./pager.tsx";
 import { ProjectPath } from "./project-path.tsx";
 import { ChangeRequestStateBadge } from "./run-state.tsx";
-import { Button } from "./ui/button.tsx";
 
 type Sorting = {
   sort: ChangeRequestSort;
@@ -121,11 +121,6 @@ export function ChangeRequestTable(
     props.showAuthor ? "max-2xl:hidden" : "max-xl:hidden";
   const laterHidden = () =>
     props.showAuthor ? "max-2xl:hidden" : "max-lg:hidden";
-  const from = () => (props.pageNumber - 1) * props.page.pageSize + 1;
-  const to = () =>
-    Math.min(props.page.total, props.pageNumber * props.page.pageSize);
-  const last = () =>
-    Math.max(1, Math.ceil(props.page.total / props.page.pageSize));
 
   return (
     <>
@@ -246,37 +241,12 @@ export function ChangeRequestTable(
           </tbody>
         </table>
       </div>
-      <Show when={props.page.total > props.page.pageSize}>
-        <nav class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-xs text-ink-2 tabular">
-          <span>
-            {m.page_range({
-              from: count(from()),
-              to: count(to()),
-              total: count(props.page.total),
-            })}
-          </span>
-          <div class="flex gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={m.page_prev()}
-              disabled={props.pageNumber <= 1}
-              onClick={() => props.onPage(props.pageNumber - 1)}
-            >
-              <Icon icon={ChevronLeft} class="size-3.5" />
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={m.page_next()}
-              disabled={props.pageNumber >= last()}
-              onClick={() => props.onPage(props.pageNumber + 1)}
-            >
-              <Icon icon={ChevronRight} class="size-3.5" />
-            </Button>
-          </div>
-        </nav>
-      </Show>
+      <Pager
+        total={props.page.total}
+        pageSize={props.page.pageSize}
+        page={props.pageNumber}
+        onPage={props.onPage}
+      />
     </>
   );
 }

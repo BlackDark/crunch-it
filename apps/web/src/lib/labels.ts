@@ -59,3 +59,21 @@ export const stopReasonLabel = (reason: string) => reason.replaceAll("_", " ");
 /** "!12 Fix totals", or "!12" without a stored title. */
 export const changeRequestName = (cr: { iid: number; title: string | null }) =>
   cr.title ? `!${cr.iid} ${cr.title}` : `!${cr.iid}`;
+
+/** Why a Run waits, in words. */
+export const waitingReasonLabel = (run: {
+  reason: string;
+  blockedBy: number | null;
+}) =>
+  pick(
+    {
+      worker: m.reason_worker,
+      worker_lost: m.reason_worker_lost,
+      coalescing: m.reason_coalescing,
+      retry: m.reason_retry,
+      publish_wait: m.reason_publish_wait,
+      blocked: () => m.reason_blocked({ id: String(run.blockedBy ?? "") }),
+      leased: m.reason_leased,
+    },
+    run.reason,
+  );
