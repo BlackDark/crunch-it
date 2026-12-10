@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -11,6 +11,7 @@ import {
   extensionPackage,
   startNpmRegistry,
 } from "../test-support/npm-registry.ts";
+import { runsAsRoot } from "../test-support/root.ts";
 import { buildNext } from "./builder.ts";
 import { createProfileStore, type ProfileStoreDeps } from "./profile-store.ts";
 import { activateSpec, insertSpec } from "./spec-store.ts";
@@ -74,12 +75,19 @@ describe("worker profile store", { timeout: 30_000 }, () => {
       join(dir, String(id), "agent-files", "web-search.json"),
     ]);
     const packageDir = profile.start.packageDirs[0] ?? "";
-    await expect(
-      writeFile(join(packageDir, "extension.js"), "tampered"),
-    ).rejects.toMatchObject({ code: "EACCES" });
-    await expect(
-      writeFile(join(packageDir, "planted.js"), "planted"),
-    ).rejects.toMatchObject({ code: "EACCES" });
+    expect((await stat(packageDir)).mode & 0o777).toBe(0o550);
+    expect((await stat(join(packageDir, "extension.js"))).mode & 0o777).toBe(
+      0o440,
+    );
+    // Root writes past the bits; the checks above cover it there.
+    if (!runsAsRoot) {
+      await expect(
+        writeFile(join(packageDir, "extension.js"), "tampered"),
+      ).rejects.toMatchObject({ code: "EACCES" });
+      await expect(
+        writeFile(join(packageDir, "planted.js"), "planted"),
+      ).rejects.toMatchObject({ code: "EACCES" });
+    }
     profile.release();
   });
 
