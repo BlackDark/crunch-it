@@ -115,20 +115,18 @@ const permanentStatuses = new Set([400, 401, 403, 404]);
  */
 /**
  * Where a model's requests go: its base URL, or the name of a provider pi
- * knows without one, and the key it sends, so two names for one key match.
+ * knows without one, and the variable that holds its key. The worker never
+ * sees key values (`docs/deployment-options.md`), so two variables count as
+ * two keys.
  */
-export const endpointOf = (
-  model: EngineModel,
-  env: Record<string, string | undefined>,
-) => ({
+export const endpointOf = (model: EngineModel) => ({
   url: model.baseUrl ?? ("provider" in model ? model.provider : undefined),
-  key: env[model.apiKeyEnv] ?? model.apiKeyEnv,
+  key: model.apiKeyEnv,
 });
 
 function rejectedOutcome(
   configured: RoleModels,
   used: { review: EngineModel; summary: EngineModel },
-  env: Record<string, string | undefined>,
   role: "fallback" | undefined,
   modelError: ModelError,
   message: string,
@@ -142,8 +140,8 @@ function rejectedOutcome(
   if (status === undefined || !permanentStatuses.has(status))
     return { state: "failed", stopReason: "error", error };
   const { fallback } = configured;
-  const rejecting = endpointOf(used[modelError.role], env);
-  const other = fallback && endpointOf(fallback, env);
+  const rejecting = endpointOf(used[modelError.role]);
+  const other = fallback && endpointOf(fallback);
   const fallbackElsewhere =
     role === undefined &&
     other !== undefined &&
@@ -250,14 +248,7 @@ export function engineExecution(
       if (finished) return finished;
       const { stopReason, message, modelError } = result.value;
       if (stopReason === "error" && modelError)
-        return rejectedOutcome(
-          deps.models,
-          models,
-          deps.env,
-          role,
-          modelError,
-          message,
-        );
+        return rejectedOutcome(deps.models, models, role, modelError, message);
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,

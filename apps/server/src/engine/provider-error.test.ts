@@ -14,18 +14,17 @@ describe("provider errors", () => {
     expect(providerStatus(error)).toBe(status);
   });
 
-  it("tells endpoints apart by URL or provider name, and by key value", () => {
-    const env = { KEY_A: "one", KEY_B: "one", KEY_C: "two" };
+  it("tells endpoints apart by URL or provider name, and by key variable", () => {
     const named = (provider: string, apiKeyEnv: string) =>
       ({ provider, model: "m", apiKeyEnv }) as Parameters<typeof endpointOf>[0];
-    expect(endpointOf(named("anthropic", "KEY_A"), env)).not.toEqual(
-      endpointOf(named("deepseek", "KEY_A"), env),
+    expect(endpointOf(named("anthropic", "KEY_A"))).not.toEqual(
+      endpointOf(named("deepseek", "KEY_A")),
     );
-    expect(endpointOf(named("anthropic", "KEY_A"), env)).toEqual(
-      endpointOf(named("anthropic", "KEY_B"), env),
+    expect(endpointOf(named("anthropic", "KEY_A"))).toEqual(
+      endpointOf(named("anthropic", "KEY_A")),
     );
-    expect(endpointOf(named("anthropic", "KEY_A"), env)).not.toEqual(
-      endpointOf(named("anthropic", "KEY_C"), env),
+    expect(endpointOf(named("anthropic", "KEY_A"))).not.toEqual(
+      endpointOf(named("anthropic", "KEY_B")),
     );
   });
 });
