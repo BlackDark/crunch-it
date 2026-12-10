@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   type EngineExecutionDeps,
   engineExecution,
@@ -24,11 +24,6 @@ import { makeRunDir } from "../test-support/run-dir.ts";
 import { type BuilderDeps, buildNext } from "./builder.ts";
 import { createProfileStore } from "./profile-store.ts";
 import { activateSpec, insertSpec } from "./spec-store.ts";
-
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
 
 const writer = extensionPackage("crunch-writer", "1.0.0", "writer_tool", {
   files: {
@@ -56,9 +51,9 @@ const limits = {
 async function setup() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 6, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const registry = await startNpmRegistry([writer]);
-  cleanups.push(registry.close);
+  onTestFinished(registry.close);
   const builder: BuilderDeps = {
     sql,
     owner: "builder",
@@ -81,7 +76,7 @@ async function setup() {
     { text: "walkthrough" },
   ]).flat();
   const model = await startScenarioModel({ replies });
-  cleanups.push(model.close);
+  onTestFinished(model.close);
   const profileDir = mkdtempSync(join(tmpdir(), "profiles-"));
   const store = createProfileStore({ sql, dir: profileDir, limits });
   return { sql, build, cli, model, store };
@@ -129,7 +124,7 @@ function execution(
     execute: built.value,
     timing: { leaseMs: 5000, heartbeatMs: 500, marginMs: 1500, pollMs: 50 },
   });
-  cleanups.push(() => worker.stop());
+  onTestFinished(() => worker.stop());
 }
 
 async function changeRequest(sql: postgres.Sql) {

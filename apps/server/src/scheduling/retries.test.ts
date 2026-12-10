@@ -1,8 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { resilienceHarness } from "../test-support/resilience.ts";
-import { runCleanups, sleep } from "../test-support/scheduling.ts";
-
-afterEach(runCleanups);
+import { sleep } from "../test-support/scheduling.ts";
 
 describe("retrying failed Runs", () => {
   it("retries wait 15 and then 60 seconds, and the third failure is final", async () => {

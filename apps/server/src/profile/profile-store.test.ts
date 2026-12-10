@@ -4,7 +4,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { startScript } from "../test-support/cli.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
@@ -15,11 +15,6 @@ import { buildNext } from "./builder.ts";
 import { createProfileStore, type ProfileStoreDeps } from "./profile-store.ts";
 import { activateSpec, insertSpec } from "./spec-store.ts";
 
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
 const limits = {
   maxTarballBytes: 200 * 1024 ** 2,
   maxUnpackedBytes: 500 * 1024 ** 2,
@@ -28,11 +23,11 @@ const limits = {
 async function setup() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const registry = await startNpmRegistry([
     extensionPackage("crunch-tools", "1.0.0", "fixture_tool"),
   ]);
-  cleanups.push(registry.close);
+  onTestFinished(registry.close);
   const build = async (spec: Parameters<typeof insertSpec>[1]) => {
     const row = await insertSpec(sql, spec, "op");
     const outcome = await buildNext({

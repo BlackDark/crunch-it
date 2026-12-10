@@ -1,16 +1,11 @@
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { gitlabCapabilities } from "../forge/capabilities.ts";
 import { gitlabClient } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { updateStatusComment } from "./status-comment.ts";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
 
 const botUserId = 20;
 const head = "a71d2c0f00000000000000000000000000000000";
@@ -51,7 +46,7 @@ function fakeGitlab() {
 async function setup() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const { projectId } = await seedProject(sql, { botUserId });
   const [changeRequest] = await sql<{ id: string }[]>`
     insert into change_request (project_id, iid, head_sha, state)

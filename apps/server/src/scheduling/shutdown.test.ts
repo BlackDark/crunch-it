@@ -1,23 +1,16 @@
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { startScript } from "../test-support/cli.ts";
 import {
   aborted,
   gate,
   resilienceHarness,
 } from "../test-support/resilience.ts";
-import {
-  deferCleanup,
-  runCleanups,
-  sleep,
-  workerTiming,
-} from "../test-support/scheduling.ts";
+import { sleep, workerTiming } from "../test-support/scheduling.ts";
 
 const workerProcessPath = fileURLToPath(
   new URL("../test-support/worker-process.ts", import.meta.url),
 );
-
-afterEach(runCleanups);
 
 describe("graceful shutdown", () => {
   it("SIGTERM mid-Run leaves a retry_wait Run that another worker claims at once with no attempt used", async () => {
@@ -26,7 +19,7 @@ describe("graceful shutdown", () => {
     const child = startScript(workerProcessPath, [], {
       DATABASE_URL: h.databaseUrl,
     });
-    deferCleanup(async () => {
+    onTestFinished(async () => {
       child.kill("SIGKILL");
     });
     let output = "";

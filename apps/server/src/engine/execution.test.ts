@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { startSupervisor } from "../runner/supervisor.ts";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import {
@@ -21,11 +21,6 @@ import {
   noProfile,
 } from "./execution.ts";
 import { type Scenario, startScenarioModel } from "./scenario-model.ts";
-
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
 
 const findingScenario: Scenario = {
   replies: [
@@ -54,7 +49,7 @@ const findingScenario: Scenario = {
 async function database() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   return sql;
 }
 
@@ -65,7 +60,7 @@ async function deps(
   scenario = findingScenario,
 ) {
   const model = await startScenarioModel(scenario);
-  cleanups.push(model.close);
+  onTestFinished(model.close);
   const reports: [ClaimedRun, RunReport][] = [];
   const setup: EngineExecutionDeps = {
     sql,
@@ -126,7 +121,7 @@ function work(sql: postgres.Sql, execute: RunExecution) {
     execute,
     timing: { leaseMs: 5000, heartbeatMs: 500, marginMs: 1500, pollMs: 50 },
   });
-  cleanups.push(() => worker.stop());
+  onTestFinished(() => worker.stop());
 }
 
 type RunRow = { id: string; state: string; attempt: number; error: string };
@@ -165,7 +160,7 @@ describe("engine execution in the worker loop", () => {
 
   it("in production mode runs the engine through the runner's control socket, without the model key", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "crunch-it-runs-")));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const socketPath = join(root, "runner.sock");
     const sql = await database();
     const { setup, reports } = await deps(sql, {}, root);
@@ -176,7 +171,7 @@ describe("engine execution in the worker loop", () => {
       watchdogMs: 60_000,
     });
     if (!supervisor.ok) throw new Error(supervisor.error);
-    cleanups.push(() => supervisor.value.close());
+    onTestFinished(() => supervisor.value.close());
     const execution = engineExecution({
       ...setup,
       mode: "production",

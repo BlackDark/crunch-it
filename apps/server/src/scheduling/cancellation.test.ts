@@ -1,16 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   aborted,
   gate,
   resilienceHarness,
 } from "../test-support/resilience.ts";
-import {
-  runCleanups,
-  sleep,
-  workerTiming,
-} from "../test-support/scheduling.ts";
-
-afterEach(runCleanups);
+import { sleep, workerTiming } from "../test-support/scheduling.ts";
 
 describe("cancelling Runs on a newer push", () => {
   const fullReview = {

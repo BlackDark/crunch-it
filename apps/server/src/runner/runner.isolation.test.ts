@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import type { EngineStart } from "@crunch-it/core";
-import { afterEach, describe, expect, inject, it, vi } from "vitest";
+import { describe, expect, inject, it, onTestFinished, vi } from "vitest";
 import {
   type Connect,
   childProcess,
@@ -33,11 +33,6 @@ const exec = promisify(execFile);
 const relayScript =
   "const s = require('node:net').connect(process.argv[1]); process.stdin.pipe(s); s.pipe(process.stdout); s.on('close', () => process.exit(0)); s.on('error', (e) => { console.error(e.message); process.exit(1); });";
 const profile = { base: "/profile/base", probe: "/profile/probe" };
-
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
 
 function composeArgs(...args: string[]) {
   return ["compose", "-f", composeFile, ...args];
@@ -77,7 +72,7 @@ function relay(): ChildProcess {
     { env: composeEnv(runs), stdio: ["pipe", "pipe", "inherit"] },
   );
   child.stdin?.on("error", () => {});
-  cleanups.push(() => {
+  onTestFinished(() => {
     child.kill();
   });
   return child;
@@ -105,13 +100,13 @@ async function scenarioModel(
       ? { listen: "0.0.0.0", advertise: "host.docker.internal" }
       : undefined,
   );
-  cleanups.push(model.close);
+  onTestFinished(model.close);
   return model;
 }
 
 async function sharedRunDir() {
   const run = await makeSharedRunDir(runs);
-  cleanups.push(() => rmSync(run.dir, { recursive: true, force: true }));
+  onTestFinished(() => rmSync(run.dir, { recursive: true, force: true }));
   return run;
 }
 
@@ -195,7 +190,9 @@ describe("a Run through the runner container", () => {
   it("yields the same report as the child-process engine, and the worker can remove its Run directory", async () => {
     const local = await scenarioModel(reviewScenario, false);
     const localRun = makeRunDir();
-    cleanups.push(() => rmSync(localRun.dir, { recursive: true, force: true }));
+    onTestFinished(() =>
+      rmSync(localRun.dir, { recursive: true, force: true }),
+    );
     const remote = await scenarioModel(reviewScenario);
     const remoteRun = await makeSharedRunDir(runs);
 
