@@ -114,6 +114,7 @@ describe("requesting changes", () => {
       state: "completed",
       error: null,
     });
+    expect(await requestedChangesNotes(setup)).toHaveLength(1);
     await pushed(setup, "next");
     await review(setup, [
       submit(finding({ severity: "high", message: "Another." })),
@@ -360,7 +361,7 @@ describe("approval", () => {
     expect(await botState(setup)).toBe("approved");
   });
 
-  it("completes the Run with every thread recorded when a push makes the approval conflict after bulk_publish", async () => {
+  it("completes the Run with every thread recorded when a push makes the approval conflict after publishing", async () => {
     const setup = await setUp();
     await review(setup, [
       submit(finding({ severity: "nit", message: "Nit." })),
@@ -369,10 +370,12 @@ describe("approval", () => {
       select id::text from finding where change_request_id = ${setup.changeRequestId}`;
 
     await pushed(setup, "fixed");
+    // The reviewer read straight before `bulk_publish`, which this Run skips:
+    // its state stays `reviewed` and it has no drafts.
     let pushedAfterPublish = false;
     const pushAfterBulkPublish: typeof fetch = async (input, init) => {
       const response = await fetch(input, init);
-      if (!pushedAfterPublish && String(input).endsWith("/bulk_publish")) {
+      if (!pushedAfterPublish && String(input).endsWith("/reviewers")) {
         pushedAfterPublish = true;
         await pushed(setup, "late");
       }
