@@ -11,7 +11,7 @@
     "bun": ">=1.4.5"
   },
   "scripts": {
-    "check": "biome check . && tsc --noEmit && bun --bun vitest run"
+    "check": "biome check . && tsc --noEmit && tsc --noEmit -p apps/web && bun --bun vitest run"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

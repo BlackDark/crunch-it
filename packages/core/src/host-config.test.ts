@@ -409,3 +409,91 @@ describe("host config metrics endpoint", () => {
     ).toEqual([]);
   });
 });
+
+describe("host config web sign-in", () => {
+  const authSecret = "a".repeat(32);
+  const publicUrl = "https://crunch-it.example.com";
+  const forge = (oauth?: object) => ({
+    baseUrl: "https://gitlab.example.com",
+    credentials: { bot: { tokenEnv: "GITLAB_TOKEN" } },
+    ...(oauth ? { oauth } : {}),
+  });
+  const oauth = { clientId: "id", clientSecretEnv: "GITLAB_OAUTH_SECRET" };
+
+  it("has no web sign-in without an oauth client", () => {
+    const config = hostConfigSchema.parse({
+      command: "api",
+      databaseUrl,
+      forges: [forge()],
+    });
+    expect(config.forges[0]?.oauth).toBeUndefined();
+    expect(config.authSecret).toBeUndefined();
+  });
+
+  it("gives an oauth client no admins by default", () => {
+    const config = hostConfigSchema.parse({
+      command: "api",
+      databaseUrl,
+      authSecret,
+      publicUrl,
+      forges: [forge(oauth)],
+    });
+    expect(config.forges[0]?.oauth).toEqual({ ...oauth, admins: [] });
+  });
+
+  it.each(["api", "all"])(
+    "%s requires authSecret and publicUrl with an oauth client",
+    (command) => {
+      expect(
+        issuesFor({
+          command,
+          databaseUrl,
+          webhookSecret: authSecret,
+          forges: [forge(oauth)],
+        }),
+      ).toEqual(["authSecret", "publicUrl"]);
+    },
+  );
+
+  it("rejects two sign-in Forges with the same provider id", () => {
+    expect(
+      issuesFor({
+        command: "api",
+        databaseUrl,
+        authSecret,
+        publicUrl,
+        forges: [
+          { ...forge(oauth), baseUrl: "https://gitlab-a.example.com" },
+          { ...forge(oauth), baseUrl: "https://gitlab.a.example.com" },
+        ],
+      }),
+    ).toEqual(["forges.1.baseUrl"]);
+  });
+
+  it("lets roles that serve no web app skip authSecret", () => {
+    expect(
+      issuesFor({ command: "builder", databaseUrl, forges: [forge(oauth)] }),
+    ).toEqual([]);
+  });
+
+  it("rejects a short authSecret and an invalid clientSecretEnv", () => {
+    expect(
+      issuesFor({
+        command: "api",
+        databaseUrl,
+        publicUrl,
+        authSecret: "short",
+        forges: [forge({ ...oauth, clientSecretEnv: "1BAD" })],
+      }),
+    ).toEqual(["authSecret", "forges.0.oauth.clientSecretEnv"]);
+  });
+
+  it("takes webDir as an absolute path", () => {
+    expect(issuesFor({ command: "api", databaseUrl, webDir: "dist" })).toEqual([
+      "webDir",
+    ]);
+    expect(
+      issuesFor({ command: "api", databaseUrl, webDir: "/srv/web" }),
+    ).toEqual([]);
+  });
+});

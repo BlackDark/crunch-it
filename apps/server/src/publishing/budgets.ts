@@ -71,7 +71,7 @@ export function runSpendCaps(
   };
 }
 
-type Spent = {
+export type Spent = {
   dayCost: number;
   dayTokens: number;
   monthCost: number;
@@ -301,3 +301,59 @@ export const isOverForgeLimit = (diff: GitlabDiff) =>
 
 export const forgeLimitNotice = (path: string) =>
   `\`${path.replaceAll("`", "")}\` is over GitLab's diff size limit, so this Review skips it.`;
+
+export type CapStatus = {
+  scope: "project" | "group";
+  /** The Project's or the group's path. */
+  name: string;
+  caps: SpendCaps;
+  spent: Spent;
+};
+
+/**
+ * What each Project and each group with caps spent this UTC day and month,
+ * against the caps a Run of it must pass. Groups appear once, outermost first.
+ */
+export async function spendStatus(
+  sql: Sql,
+  host: SpendHost,
+  forge: { id: number; baseUrl: string },
+  projects: { id: number; path: string; externalId: number }[],
+  now = new Date(),
+): Promise<CapStatus[]> {
+  const window = {
+    day: new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    ),
+    month: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+  };
+  const groups = new Map<string, GroupCaps>();
+  const statuses: CapStatus[] = [];
+  for (const project of projects) {
+    const caps = runSpendCaps(host, forge.baseUrl, project);
+    for (const group of caps.groups)
+      if (!groups.has(group.group.toLowerCase()))
+        groups.set(group.group.toLowerCase(), group);
+    statuses.push({
+      scope: "project",
+      name: project.path,
+      caps: caps.project,
+      spent: await spent(sql, sql`cr.project_id = ${project.id}`, window),
+    });
+  }
+  const groupStatuses: CapStatus[] = [];
+  for (const { group, caps } of groups.values())
+    groupStatuses.push({
+      scope: "group",
+      name: group,
+      caps,
+      spent: await spent(
+        sql,
+        sql`p.forge_instance_id = ${forge.id}
+          and starts_with(lower(r.project_path), ${`${group.toLowerCase()}/`})`,
+        window,
+      ),
+    });
+  groupStatuses.sort((a, b) => a.name.length - b.name.length);
+  return [...groupStatuses, ...statuses];
+}

@@ -41,6 +41,17 @@ shell = "bash -c"
 depends = ["db:up", "db:check"]
 run = "bun run check"
 
+[tasks."web:dev"]
+description = "The web app with hot reload, proxying /api to CRUNCH_IT_API (default http://localhost:8080)"
+dir = "apps/web"
+run = "bun run dev"
+
+[tasks."web:demo"]
+description = "The web app on a seeded demo database with a fake GitLab sign-in (http://localhost:8090)"
+shell = "bash -c"
+depends = ["db:up"]
+run = "bun run --cwd apps/web build && bun apps/server/src/test-support/web-demo/demo.ts"
+
 [tasks."test:gitlab"]
 description = "Adapter and end-to-end tests against a real GitLab CE container (docs/testing.md)"
 shell = "bash -c"

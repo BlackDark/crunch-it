@@ -3,3 +3,5 @@
 **/test-support
 .git
 docs
+apps/web/dist
+apps/web/src/paraglide

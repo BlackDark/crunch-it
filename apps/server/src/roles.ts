@@ -28,6 +28,9 @@ import { createRepoCache, type RepoCache } from "./repo-cache/repo-cache.ts";
 import { startSupervisor } from "./runner/supervisor.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
 import { type RunExecution, startWorker } from "./scheduling/worker.ts";
+import { webApi } from "./web/api.ts";
+import { signInForges, webAuth } from "./web/auth.ts";
+import { webStatic } from "./web/static.ts";
 
 const onboardingIntervalMs = 10 * 60 * 1000;
 
@@ -169,6 +172,39 @@ function listen(
   });
 }
 
+/**
+ * The web app's API when a Forge has an OAuth client, and its built files
+ * when `webDir` is set. Returns how to close the API's own Postgres client.
+ */
+async function startWeb(
+  app: Hono,
+  config: HostConfig,
+): Promise<Result<() => Promise<void>>> {
+  let stop = async () => {};
+  if (signInForges(config).length > 0 && config.databaseUrl !== undefined) {
+    // Each gets its own client: drizzle rewrites the JSON serializers of the one it wraps.
+    const authSql = await connect(config.databaseUrl, 4);
+    if (!authSql.ok) return authSql;
+    const sql = await connect(config.databaseUrl, 4);
+    if (!sql.ok) return sql;
+    stop = async () => {
+      await authSql.value.end();
+      await sql.value.end();
+    };
+    app.route(
+      "/",
+      webApi({
+        sql: sql.value,
+        auth: webAuth({ sql: authSql.value, host: config, env: process.env }),
+        host: config,
+        forge: { env: process.env },
+      }),
+    );
+  }
+  if (config.webDir !== undefined) app.route("/", webStatic(config.webDir));
+  return { ok: true, value: stop };
+}
+
 export type StartedRole = { stop(): Promise<void> };
 
 // A process running as PID 1 in a container has no default SIGTERM handler.
@@ -277,6 +313,11 @@ export async function startRole(
       "/",
       webhookApp({ sql: sql.value, keyring, scheduler: createScheduler() }),
     );
+  }
+  if (role === "api" || role === "all") {
+    const web = await startWeb(app, config);
+    if (!web.ok) return web;
+    stops.push(web.value);
   }
   listen(app, port);
   if ((role === "api" || role === "all") && config.metricsPort !== undefined)

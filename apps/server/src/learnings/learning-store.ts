@@ -460,3 +460,64 @@ export async function markApplied(sql: Db, ids: number[]) {
     update learning set last_applied_at = now()
     where id = any(${ids}::bigint[]) and state = 'active'`;
 }
+
+export type OwnedLearning = ListedLearning & {
+  /** The Project row of a Project Learning. */
+  projectId: number | null;
+  source: LearningSource;
+  confirmedBy: string | null;
+  updatedAt: Date;
+  /** Where it was proposed: the Change Request and, for one from a Finding, the Finding. */
+  origin: {
+    projectPath: string;
+    changeRequestIid: number;
+    finding: {
+      title: string | null;
+      severity: string;
+      path: string;
+      line: number;
+    } | null;
+  } | null;
+};
+
+/**
+ * Every Learning of the Projects, in every state, and of every group above
+ * one of their paths, newest change first.
+ */
+export async function learningsOf(
+  sql: Sql,
+  forgeInstanceId: number,
+  projects: { id: number; path: string }[],
+): Promise<OwnedLearning[]> {
+  if (projects.length === 0) return [];
+  await expirePending(sql);
+  const ids = projects.map((p) => p.id);
+  const paths = projects.map((p) => p.path);
+  return sql<OwnedLearning[]>`
+    with owned as (
+      select ${columns(sql)}, ${stale(sql)}, project_id::int as "projectId",
+             source, confirmed_by as "confirmedBy", updated_at as "updatedAt",
+             source_finding_id, source_event_id
+      from learning
+      where project_id = any(${ids})
+         or (scope = 'group' and forge_instance_id = ${forgeInstanceId}
+           and exists (select from unnest(${paths}::text[]) as path
+             where starts_with(path, group_path || '/')))
+    )
+    select owned.id, owned.scope, owned."groupPath", owned.text, owned.state,
+           owned.author, owned."createdAt", owned."confirmedAt",
+           owned."lastAppliedAt", owned.stale, owned."projectId", owned.source,
+           owned."confirmedBy", owned."updatedAt",
+           case when cr.id is null then null else json_build_object(
+             'projectPath', p.path,
+             'changeRequestIid', cr.iid,
+             'finding', case when f.id is null then null else json_build_object(
+               'title', f.title, 'severity', f.severity,
+               'path', f.path, 'line', f.start_line) end) end as origin
+    from owned
+    left join finding f on f.id = owned.source_finding_id
+    left join event e on e.id = owned.source_event_id
+    left join change_request cr on cr.id = coalesce(f.change_request_id, e.change_request_id)
+    left join project p on p.id = cr.project_id
+    order by owned."updatedAt" desc, owned.id desc`;
+}

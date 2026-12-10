@@ -10,10 +10,16 @@
       "**",
       "!apps/server/drizzle",
       "!**/*.md",
-      "!packages/core/crunch-it.schema.json"
+      "!packages/core/crunch-it.schema.json",
+      "!apps/web/src/routeTree.gen.ts"
     ]
   },
   "formatter": {
     "indentStyle": "space"
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   }
 }

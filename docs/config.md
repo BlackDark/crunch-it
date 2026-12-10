@@ -27,7 +27,9 @@ A group settings file or project file that sets a host-only key (any host config
 | `port` | `CRUNCH_IT_PORT` | Listen port; defaults per role (`docs/deployment-options.md`) |
 | `metricsPort` | `CRUNCH_IT_METRICS_PORT` | Port of `GET /metrics` on the `api` and `all` roles; unset (the default) serves no metrics. Must differ from the role's listen port (`port`, or 8080), so metrics are never served next to webhook ingress. See Metrics |
 | `metricsProjectLabels` | (file only) | Whether metrics carry a `project` label, default `true`. Turn it off on large instances; series then stop at the top-level group |
-| `publicUrl` | `CRUNCH_IT_PUBLIC_URL` | Base URL the Forge sends webhooks to |
+| `publicUrl` | `CRUNCH_IT_PUBLIC_URL` | Base URL the Forge sends webhooks to, and the address of the web app |
+| `authSecret` | `CRUNCH_IT_AUTH_SECRET` | Secret that signs web sessions, at least 32 characters. Required on `api` and `all` once a `forges` entry has `oauth`. See Web app |
+| `webDir` | `CRUNCH_IT_WEB_DIR` | Absolute path of the built web app; `api` and `all` serve it. The image sets it to `/app/apps/web/dist` |
 | `webhookSecret` | `CRUNCH_IT_WEBHOOK_SECRET` | Master secret for webhook signing tokens, at least 32 characters |
 | `webhookSecretVersion` | `CRUNCH_IT_WEBHOOK_SECRET_VERSION` | Key version of `webhookSecret`, default 1 |
 | `webhookPreviousSecret` | `CRUNCH_IT_WEBHOOK_PREVIOUS_SECRET` | The master secret before the last rotation, valid as version `webhookSecretVersion - 1` |
@@ -245,7 +247,7 @@ The role check comes first: below the required role a command is refused before 
 
 A pending Learning expires 30 days after it was created. Expiry is applied whenever Learnings are read (`learn`, `accept`, `learnings`, Run start), so there is no background job. A retried note posts the answer its first attempt stored, even if Learnings were turned off in between.
 
-Until the web UI exists (#43), these commands and the CLI below are the only way to see and manage Learnings.
+Besides these commands and the CLI below, the web app lists Learnings and lets a Maintainer accept, disable and enable a Project's Learnings (see Web app). Group Learnings stay CLI-only.
 
 ### Proposals from dismissed Findings
 
@@ -269,3 +271,38 @@ crunch-it learnings restore --reset <id>
 ```
 
 `list` prints, for a Project, the active and pending Learnings that reach it; for a group, the group's own Learnings in every state. `export` prints the owner's own Learnings in every state as JSON. `add` creates an active Learning; it is the only way to create a group Learning. A group Learning follows the group's current path on its Forge, matched at a `/` boundary, so a Project moved to another group gets the new group's Learnings. `restore` returns each Learning of a reset to its state before it; a pending one older than 30 days becomes expired, never active. `enable` and `restore` check the Project's caps like `learn` does (group Learnings stay uncapped): `enable` past a cap is refused, and `restore` leaves an active Learning that no longer fits disabled under its reset id, says how many, and can be run again once there is room. `--forge` is needed only when the path matches on more than one Forge.
+
+## Web app
+
+The `api` and `all` roles serve a web app at `publicUrl`. It shows spend by day and Project, each budget cap against what was spent today and this month, usage by Project, group or day with a CSV export, and the Learnings of the Projects the user can see.
+
+### Sign-in
+
+People sign in with their Forge account over OAuth. Add an `oauth` key to the `forges` entry and create an application on the Forge:
+
+```yaml
+publicUrl: https://crunch-it.example.com
+forges:
+  - baseUrl: https://gitlab.example.com
+    oauth:
+      clientId: 0f3a…              # the application id
+      clientSecretEnv: GITLAB_OAUTH_SECRET
+      admins: [alice]              # see every enabled Project; optional
+```
+
+On GitLab: User settings (or Admin area) > Applications, scope `read_user` only, confidential, redirect URI `<publicUrl>/api/auth/callback/<provider id>`. The provider id is the Forge's base URL with every character other than a letter or digit replaced by `-`, for example `gitlab-example-com` for `https://gitlab.example.com`; the sign-in page lists one button per Forge with `oauth`. `authSecret` is required once any entry has `oauth`.
+
+Sessions live in Postgres (`auth_*` tables), so every `api` replica accepts them. The service keeps no Forge token: it drops the OAuth tokens as soon as the sign-in completes.
+
+### What a user sees
+
+The Bot User credential checks the user's membership in each enabled Project (`GET /projects/:id/members/all/:user_id`), so group and inherited memberships count. Reporter or higher sees a Project; the result is cached per user for 10 minutes and checked again at each sign-in. Accepting, disabling and enabling a Learning needs Maintainer on its Project and is checked against the Forge on every change. Names in `admins` see every enabled Project and may change every Project Learning; they match the Forge username in any case.
+
+Usage and caps count only the Projects the user sees. A group cap is listed when the user sees a Project under the group, with the spend of the whole group.
+
+Changing requests must come from `publicUrl`'s origin; others are refused with 403.
+
+### Development
+
+`mise run web:demo` serves the app on a seeded database with a fake GitLab that signs everyone in as `@ada`, at `http://localhost:8090`. `mise run web:dev` starts Vite with hot reload and proxies `/api` to `CRUNCH_IT_API` (default `http://localhost:8080`), for example a running demo started with `CRUNCH_IT_DEMO_PUBLIC_URL=http://localhost:5173 mise run web:demo`, so its sign-in and origin check expect the Vite origin: `CRUNCH_IT_API=http://localhost:8090 mise run web:dev`. One demo runs at a time; a second refuses to start while the first holds its database.
+
