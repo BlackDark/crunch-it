@@ -1,4 +1,10 @@
-import type { Budgets, HostConfig, Result, SpendCaps } from "@crunch-it/core";
+import {
+  type Budgets,
+  findForge,
+  type HostConfig,
+  type Result,
+  type SpendCaps,
+} from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { GitlabDiff } from "../forge/gitlab.ts";
 import type { RunStopReason } from "../scheduling/stop-reasons.ts";
@@ -26,9 +32,6 @@ function setCaps(caps: SpendCaps | undefined): SpendCaps {
   return set;
 }
 
-/** Onboarding strips every trailing slash the same way. */
-const trimSlashes = (url: string) => url.replace(/\/+$/, "");
-
 /**
  * The spend caps a Run of one Project must pass: the global per-Project caps,
  * replaced key by key by its `projects` entry, and the caps of every `groups`
@@ -40,9 +43,7 @@ export function runSpendCaps(
   baseUrl: string,
   target: { path: string; externalId: number },
 ): { project: SpendCaps; groups: GroupCaps[] } {
-  const forge = host.forges.find(
-    (f) => trimSlashes(f.baseUrl) === trimSlashes(baseUrl),
-  );
+  const forge = findForge(host.forges, baseUrl);
   const path = target.path.toLowerCase();
   const entry = forge?.projects.find(
     (p) =>

@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import type { Result } from "@crunch-it/core";
+import { type Result, trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import {
   formatUsage,
@@ -85,7 +85,7 @@ export async function runUsageCommand(
   if (!format.ok) return format;
   const rows = await usageReport(deps.sql, {
     forge: values.forge,
-    group: values.group?.replace(/\/+$/, ""),
+    group: values.group === undefined ? undefined : trimSlashes(values.group),
     project: values.project,
     since: since.value,
     until: until.value,

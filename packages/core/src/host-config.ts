@@ -4,13 +4,7 @@ import { z } from "zod";
 import { configLayerShape } from "./config-layer.ts";
 import { profileSpecSchema } from "./profile-spec.ts";
 import { engineModelSchema, priceSchema } from "./run-protocol.ts";
-
-/** A URL without trailing slashes; a loop, as a regex here can backtrack. */
-export function trimSlashes(url: string) {
-  let end = url.length;
-  while (end > 0 && url[end - 1] === "/") end--;
-  return url.slice(0, end);
-}
+import { trimSlashes } from "./url.ts";
 
 /**
  * The stable id of a Forge's sign-in provider, from its base URL: it is part

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Result } from "./result.ts";
+import { trimSlashes } from "./url.ts";
 
 export type PackageSource =
   | { kind: "npm"; source: string; name: string; version: string }
@@ -29,7 +30,7 @@ function gitName(url: string) {
   const bare = scp
     ? `${scp[1]}/${scp[2]}`
     : url.replace(/^[a-z+]+:\/\/([^@/]+@)?/, "");
-  return bare.replace(/\.git$/, "").replace(/\/+$/, "");
+  return trimSlashes(bare.replace(/\.git$/, ""));
 }
 
 function parseGit(source: string, spec: string): Result<PackageSource> {

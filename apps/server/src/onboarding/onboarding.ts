@@ -4,6 +4,7 @@ import {
   type HostConfig,
   type MasterKey,
   type Result,
+  trimSlashes,
 } from "@crunch-it/core";
 import { and, eq, sql as expression, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -42,7 +43,7 @@ export function currentMasterKey(config: HostConfig): MasterKey | undefined {
 
 export function webhookUrl(config: HostConfig, projectId: number) {
   const base = config.publicUrl ?? "";
-  return `${base.replace(/\/$/, "")}/webhooks/${projectId}`;
+  return `${trimSlashes(base)}/webhooks/${projectId}`;
 }
 
 export function clientFor(
@@ -320,7 +321,7 @@ async function disableRemovedForges(
 ) {
   const configured = config.forges
     .filter((forge) => Object.keys(forge.credentials).length > 0)
-    .map((forge) => forge.baseUrl.replace(/\/+$/, ""));
+    .map((forge) => trimSlashes(forge.baseUrl));
   const orphaned = await db
     .select({ project, baseUrl: forgeInstance.baseUrl })
     .from(project)
