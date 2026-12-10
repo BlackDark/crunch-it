@@ -2,6 +2,10 @@ import { type HostConfig, providerIdOf, trimSlashes } from "@crunch-it/core";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
+import {
+  projectSettings,
+  type SettingsHost,
+} from "../config/project-settings.ts";
 import type { Sql } from "../db/client.ts";
 import { spendStatus } from "../publishing/budgets.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
@@ -38,7 +42,8 @@ import { dayMs, overviewOf } from "./overview.ts";
 export type WebApiDeps = {
   sql: Sql;
   auth: WebAuth;
-  host: Pick<HostConfig, "forges" | "budgets" | "learningCaps" | "publicUrl">;
+  host: Pick<HostConfig, "forges" | "budgets" | "learningCaps" | "publicUrl"> &
+    SettingsHost;
   forge: ForgeAccess;
   now?: () => Date;
 };
@@ -252,6 +257,37 @@ export function webApi(deps: WebApiDeps) {
             caps: caps.filter((cap) => Object.keys(cap.caps).length > 0),
           });
         })
+        .get(
+          "/projects/:id/settings",
+          zValidator("param", rowId),
+          async (c) => {
+            const id = c.req.valid("param").id;
+            const project = (await projectsOf(c.get("viewer"))).find(
+              (p) => p.id === id,
+            );
+            if (!project) return c.json({ error: "not found" }, 404);
+            // Group settings can sit in Projects that others cannot read.
+            if (project.accessLevel < editLevel)
+              return c.json(
+                { error: "Seeing the settings needs the Maintainer role." },
+                403,
+              );
+            const settings = await projectSettings(
+              sql,
+              { host, access: deps.forge, signal: c.req.raw.signal },
+              id,
+            );
+            if (!settings.ok) {
+              // The detail can name a variable; only the log gets it.
+              console.error(`settings of project ${id}: ${settings.error}`);
+              return c.json(
+                { error: "The settings could not be read from the Forge." },
+                502,
+              );
+            }
+            return c.json(settings.value);
+          },
+        )
         .get("/precision", zValidator("query", usageParams), async (c) => {
           const query = c.req.valid("query");
           const precision = await findingPrecision(

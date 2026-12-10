@@ -43,8 +43,32 @@ const demoGroupRoles: Record<string, number> = {
   "acme/data": 40,
 };
 
+/** Settings files the Project settings card reads, by GitLab project id. */
+const demoSettingsProjects: Record<string, number> = {
+  "acme/crunch-it-settings": 900,
+  "acme/platform/crunch-it-settings": 901,
+};
+const demoSettingsFiles: Record<number, string> = {
+  900: "instructions: Follow the Acme security checklist.\nreview:\n  ignoreGlobs: ['**/*.lock']\nautoReview:\n  ignoreAuthors: [renovate-bot]\n",
+  901: "review:\n  minSeverity: high\nweb:\n  enabled: true\n",
+  // acme/platform/api-gateway
+  100: "instructions: Check every route for an auth guard.\nreview:\n  pathInstructions:\n    - path: 'migrations/**'\n      instructions: Migrations must be reversible.\n  maxFindings: 0\n",
+};
+
 function fakeGitlab(externalRoles: Map<number, number>) {
   return new Hono()
+    .get("/api/v4/projects/:id/repository/files/:file/raw", (c) => {
+      const file = demoSettingsFiles[Number(c.req.param("id"))];
+      return file === undefined
+        ? c.json({ message: "404 File Not Found" }, 404)
+        : c.text(file);
+    })
+    .get("/api/v4/projects/:id", (c) => {
+      const id = demoSettingsProjects[decodeURIComponent(c.req.param("id"))];
+      return id === undefined
+        ? c.json({ message: "404 Project Not Found" }, 404)
+        : c.json({ id, default_branch: "main" });
+    })
     .get("/oauth/authorize", (c) => {
       const back = new URL(c.req.query("redirect_uri") ?? publicUrl);
       back.searchParams.set("code", "demo");
@@ -164,6 +188,13 @@ async function main() {
       hourlyCostUsd: 20,
     },
     learningCaps: { maxActive: 50, maxActiveBytes: 8192, maxPending: 20 },
+    allowedContextRefs: [],
+    prompts: {},
+    webAllowed: false,
+    webTools: [],
+    approvalAllowed: false,
+    learningsAllowed: true,
+    commandOverrides: ["review.minSeverity" as const],
   };
   const env = { BOT_TOKEN: "bot", OAUTH_SECRET: "demo" };
   const app = new Hono();

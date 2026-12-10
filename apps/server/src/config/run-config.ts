@@ -52,6 +52,12 @@ export type RunConfig = {
   webTools: string[];
 };
 
+/** What reading the layers needs of a Project on its Forge. */
+export type ConfigSource = Pick<
+  ForgeContext,
+  "forge" | "projectId" | "baseUrl" | "projectPath" | "defaultBranch"
+>;
+
 export type RunConfigDeps = {
   host: RunConfigHost;
   access: ForgeAccess;
@@ -76,7 +82,7 @@ type ConfigRef = { name: string; fallback: boolean };
 
 /** ADR 0003, from GitLab's evaluated branch record, never by name. */
 async function configRef(
-  context: ForgeContext,
+  context: ConfigSource,
   targetBranch: string,
 ): Promise<Result<ConfigRef>> {
   const read = await context.forge.branch(context.projectId, targetBranch);
@@ -104,7 +110,7 @@ type GroupLevel = { group: string; entry: GroupEntry };
  * The groups from the outermost allow-list entry that contains the Project
  * down to its own group, each with the nearest entry that contains it.
  */
-function groupLevels(host: RunConfigHost, context: ForgeContext) {
+function groupLevels(host: RunConfigHost, context: ConfigSource) {
   const forge = findForge(host.forges, context.baseUrl);
   if (!forge) return undefined;
   const nearest = (group: string) =>
@@ -129,7 +135,7 @@ function groupLevels(host: RunConfigHost, context: ForgeContext) {
 /** One group's `crunch-it-settings` Project; absent or empty ones add nothing. */
 async function readGroupLevel(
   deps: RunConfigDeps,
-  context: ForgeContext,
+  context: ConfigSource,
   forge: RunConfigHost["forges"][number],
   level: GroupLevel,
 ): Promise<Result<ReadLayer>> {
@@ -170,17 +176,41 @@ async function readGroupLevel(
  */
 async function groupLayers(
   deps: RunConfigDeps,
-  context: ForgeContext,
-): Promise<Result<ReadLayer[]>> {
+  context: ConfigSource,
+): Promise<Result<GroupLayer[]>> {
   const found = groupLevels(deps.host, context);
   if (!found) return { ok: true, value: [] };
-  const layers: ReadLayer[] = [];
+  const layers: GroupLayer[] = [];
   for (const level of found.levels) {
     const read = await readGroupLevel(deps, context, found.forge, level);
     if (!read.ok) return read;
-    layers.push(read.value);
+    layers.push({ group: level.group, ...read.value });
   }
   return { ok: true, value: layers };
+}
+
+export type GroupLayer = ReadLayer & { group: string };
+export type ReadLayers = { groups: GroupLayer[]; project: ReadLayer };
+
+/**
+ * The group settings files, top group first, and the project file read from
+ * `branch`; `null` reads no project file. Any failed read but a 404 fails.
+ */
+export async function readLayers(
+  deps: RunConfigDeps,
+  context: ConfigSource,
+  branch: string | null,
+): Promise<Result<ReadLayers>> {
+  const groups = await groupLayers(deps, context);
+  if (!groups.ok) return groups;
+  if (branch === null)
+    return { ok: true, value: { groups: groups.value, project: noLayer } };
+  const project = await readLayer(
+    "project file",
+    context.forge.fileRaw(context.projectId, configFileName, branch),
+  );
+  if (!project.ok) return project;
+  return { ok: true, value: { groups: groups.value, project: project.value } };
 }
 
 async function hostPrompts(paths: RunConfigHost["prompts"]) {
@@ -262,20 +292,16 @@ export async function resolveRunConfig(
 ): Promise<Result<RunConfig>> {
   const ref = await configRef(context, mergeRequest.target_branch);
   if (!ref.ok) return ref;
-  const groups = await groupLayers(deps, context);
-  if (!groups.ok) return groups;
-  const project = await readLayer(
-    "project file",
-    context.forge.fileRaw(context.projectId, configFileName, ref.value.name),
-  );
-  if (!project.ok) return project;
+  const layers = await readLayers(deps, context, ref.value.name);
+  if (!layers.ok) return layers;
+  const { groups, project } = layers.value;
   const prompts = await hostPrompts(deps.host.prompts);
   if (!prompts.ok) return prompts;
   const command = commandOverrideLayer(overridableKeys, overrides);
   const { config, hash } = resolveReviewConfig([
     hostLayer(deps.host),
-    ...groups.value.map((group) => group.layer ?? {}),
-    project.value.layer ?? {},
+    ...groups.map((group) => group.layer ?? {}),
+    project.layer ?? {},
     command.ok ? command.value : {},
   ]);
   const choice = contextChoice(deps.host, config, mergeRequest, ref.value);
@@ -285,8 +311,8 @@ export async function resolveRunConfig(
       config,
       hash,
       notices: [
-        ...groups.value.flatMap((group) => group.notices),
-        ...project.value.notices,
+        ...groups.flatMap((group) => group.notices),
+        ...project.notices,
         ...(command.ok
           ? []
           : [`The command's overrides are ignored: ${command.error}.`]),

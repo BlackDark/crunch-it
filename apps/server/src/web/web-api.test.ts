@@ -152,6 +152,29 @@ async function setup(options: { admins?: string[]; now?: Date } = {}) {
       hourlyCostUsd: 20,
     },
     learningCaps: { maxActive: 50, maxActiveBytes: 8192, maxPending: 20 },
+    allowedContextRefs: [],
+    prompts: { review: "/etc/crunch-it/review.md" },
+    webAllowed: false,
+    webTools: [],
+    approvalAllowed: false,
+    learningsAllowed: false,
+    commandOverrides: ["review.minSeverity" as const],
+    models: {
+      review: {
+        baseUrl: "https://llm.internal.example/v1",
+        model: "review-model",
+        apiKeyEnv: "LLM_KEY",
+        contextWindow: 128_000,
+        maxTokens: 8_192,
+        thinking: "off" as const,
+      },
+      summary: {
+        provider: "anthropic",
+        model: "summary-model",
+        apiKeyEnv: "ANTHROPIC_KEY",
+        thinking: "off" as const,
+      },
+    },
   };
   const env = { BOT_TOKEN: "bot-token", OAUTH_SECRET: "secret" };
   const auth = webAuth({ sql: authSql, host, env });
@@ -429,6 +452,78 @@ describe("web Project visibility", () => {
     );
     expect(paths).toEqual(["acme/app", "acme/infra"]);
     expect(s.gitlab.memberCalls).toBe(0);
+  });
+});
+
+describe("web Project settings", () => {
+  it("shows a Maintainer the effective settings without endpoints, secrets, variable names or host paths", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const { cookie } = await signIn(s);
+    const response = await get(
+      s,
+      `/api/projects/${s.projects["acme/app"]}/settings`,
+      cookie,
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      models: [
+        { role: "review", model: "review-model" },
+        { role: "summary", model: "summary-model" },
+      ],
+      prompts: ["review"],
+      notices: [],
+    });
+    expect(body.settings).toContainEqual(
+      expect.objectContaining({
+        key: "review.maxFindings",
+        value: 20,
+        source: { kind: "default" },
+      }),
+    );
+    const text = JSON.stringify(body);
+    for (const hidden of [
+      "llm.internal",
+      "LLM_KEY",
+      "ANTHROPIC_KEY",
+      "BOT_TOKEN",
+      "bot-token",
+      "/etc/crunch-it",
+    ])
+      expect(text).not.toContain(hidden);
+  });
+
+  it("refuses a Reporter, and answers 404 for a Project the viewer cannot see", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 20);
+    const { cookie } = await signIn(s);
+    const reporter = await get(
+      s,
+      `/api/projects/${s.projects["acme/app"]}/settings`,
+      cookie,
+    );
+    expect(reporter.status).toBe(403);
+    expect(await reporter.json()).not.toHaveProperty("settings");
+    const hidden = await get(
+      s,
+      `/api/projects/${s.projects["other/secret"]}/settings`,
+      cookie,
+    );
+    expect(hidden.status).toBe(404);
+  });
+
+  it("gives a general error, never the variable's name, when the Project's credential is missing", async () => {
+    const s = await setup({ admins: ["ADA"] });
+    delete (s.env as Record<string, string | undefined>).BOT_TOKEN;
+    const { cookie } = await signIn(s);
+    const response = await get(
+      s,
+      `/api/projects/${s.projects["acme/app"]}/settings`,
+      cookie,
+    );
+    expect(response.status).toBe(502);
+    expect(JSON.stringify(await response.json())).not.toContain("BOT_TOKEN");
   });
 });
 

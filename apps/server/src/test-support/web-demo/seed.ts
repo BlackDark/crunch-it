@@ -239,8 +239,8 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   const external = new Map<string, number>();
   for (const [i, [path]] of projects.entries()) {
     const [row] = await sql<{ id: string }[]>`
-      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
-      values (${forgeId}, ${credential?.id ?? 0}, ${100 + i}, ${path}, false) returning id`;
+      insert into project (forge_instance_id, credential_id, external_id, path, default_branch, register_webhook)
+      values (${forgeId}, ${credential?.id ?? 0}, ${100 + i}, ${path}, 'main', false) returning id`;
     ids.set(path, Number(row?.id));
     external.set(path, 100 + i);
   }
