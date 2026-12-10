@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/solid-query";
 import { hc, type InferResponseType } from "hono/client";
 import type { WebApi } from "../../../server/src/web/api.ts";
+import type { LearningAction } from "../../../server/src/web/learnings.ts";
 
 const client = hc<WebApi>("/");
 const api = client.api;
@@ -35,7 +36,7 @@ export type Learning = InferResponseType<
 export type Provider = InferResponseType<typeof api.providers.$get>[number];
 export type LearningState = Learning["state"];
 export type UsageBy = "project" | "group" | "day";
-export type LearningAction = "accept" | "disable" | "enable";
+export type { LearningAction };
 
 export const meQuery = () =>
   queryOptions({
