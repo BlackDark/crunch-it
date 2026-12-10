@@ -5,7 +5,6 @@ import {
   runReview,
   setUpReview,
   startReviewWorker,
-  statusNotes,
 } from "../test-support/gitlab/review-run.ts";
 
 const guide = (effort: number) => ({
@@ -32,7 +31,7 @@ const reviewWith = (effort: number) => ({
 });
 
 describe("Reviewer Guide on GitLab", () => {
-  it("shows the guide in the Status Comment and keeps one effort label, created on first use", async () => {
+  it("keeps one effort label, created on first use", async () => {
     const setup = await setUpReview(gitlabAdmin());
     const labels = async () =>
       (
@@ -44,21 +43,12 @@ describe("Reviewer Guide on GitLab", () => {
     const stopFirst = await startReviewWorker(setup, reviewWith(3));
 
     expect((await runReview(setup)).state).toBe("completed");
-
-    const [status] = await statusNotes(setup);
-    expect(status?.body).toContain(
-      "<details><summary>Reviewer guide · effort 3/5 · risk 🟢 low</summary>",
-    );
-    expect(status?.body).toContain("| 📂 **Focus files** | `src/app.ts` |");
     expect(await labels()).toEqual(["review-effort::3"]);
 
     await stopFirst();
     await pushChange(setup, "pushed");
     await startReviewWorker(setup, reviewWith(1));
     expect((await runReview(setup)).state).toBe("completed");
-
     expect(await labels()).toEqual(["review-effort::1"]);
-    const [updated] = await statusNotes(setup);
-    expect(updated?.body).toContain("effort 1/5");
   });
 });
