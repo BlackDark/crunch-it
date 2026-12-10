@@ -87,7 +87,7 @@ Consequence: classify on `action`, `oldrev`, `changes.draft` and `changes.target
 
 Exists right after the merge request is created and points at its head. After a push through the commits API, `git ls-remote` showed the new head within about 100 ms. In one run, `GET .../merge_requests/:iid` still returned the old `sha` and `diff_refs` after the ref had moved.
 
-Consequence: fetching the ref is safe; when comparing heads, re-read the merge request until `diff_refs.head_sha` matches the pushed head, as step 1 does for null `diff_refs`.
+Consequence: fetching the ref is safe; when comparing heads, re-read the merge request until `diff_refs.head_sha` matches the pushed head, as step 1 does for null `diff_refs`. The repo cache does not count on the ref moving first: when the fetched ref does not contain the Run's head yet, it fetches the ref again after 0.25, 0.5, 1 and 2 s before it ends the Run `superseded` with the stop reason `head_not_in_merge_request`.
 
 ### Q9. Approval with `sha` and pushes
 

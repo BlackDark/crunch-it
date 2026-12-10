@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { branchRef, type Result } from "@crunch-it/core";
 import {
   changedBlobs,
@@ -59,7 +60,15 @@ export type RepoCacheOptions = {
   runDir: string;
   maxAgeMs: number;
   maxSizeBytes: number;
+  /**
+   * Pauses before fetching the merge request ref again while it does not yet
+   * contain the head the API reported: GitLab can move the API head first.
+   */
+  refWaitsMs?: number[];
+  sleep?: (ms: number) => Promise<void>;
 };
+
+const defaultRefWaitsMs = [250, 500, 1000, 2000];
 
 const runLayout = {
   repo: directoryMode,
@@ -144,6 +153,27 @@ export function createRepoCache(options: RepoCacheOptions) {
     await utimes(clonePath(projectId), now, now).catch(() => {});
   };
 
+  /** Fetches the merge request ref again until it holds the head, or gives up. */
+  async function mergeRequestContains(
+    gitDir: string,
+    run: ValidCheckout,
+    mrRef: string,
+  ): Promise<Result<void, OpenRunError>> {
+    for (const waitMs of [
+      ...(options.refWaitsMs ?? defaultRefWaitsMs),
+      undefined,
+    ]) {
+      if (await isAncestor(gitDir, run.headSha, mrRef))
+        return { ok: true, value: undefined };
+      if (waitMs === undefined) break;
+      await (options.sleep ?? sleep)(waitMs);
+      const fetched = await fetchRefs(gitDir, [`+${mrRef}:${mrRef}`], run.auth);
+      if (!fetched.ok)
+        return { ok: false, error: { kind: "failed", message: fetched.error } };
+    }
+    return { ok: false, error: { kind: "head_not_in_merge_request" } };
+  }
+
   async function fetchCommits(
     gitDir: string,
     run: ValidCheckout,
@@ -159,9 +189,8 @@ export function createRepoCache(options: RepoCacheOptions) {
     );
     if (!fetched.ok)
       return { ok: false, error: { kind: "failed", message: fetched.error } };
-    if (!(await isAncestor(gitDir, run.headSha, mrRef))) {
-      return { ok: false, error: { kind: "head_not_in_merge_request" } };
-    }
+    const contained = await mergeRequestContains(gitDir, run, mrRef);
+    if (!contained.ok) return contained;
     const others = [run.baseSha, run.lastReviewedSha].filter(
       (sha) => sha !== undefined,
     );
