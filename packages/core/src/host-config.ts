@@ -5,6 +5,23 @@ import { configLayerShape } from "./config-layer.ts";
 import { profileSpecSchema } from "./profile-spec.ts";
 import { engineModelSchema, priceSchema } from "./run-protocol.ts";
 
+/** A URL without trailing slashes; a loop, as a regex here can backtrack. */
+export function trimSlashes(url: string) {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
+}
+
+/**
+ * The stable id of a Forge's sign-in provider, from its base URL: it is part
+ * of the callback URL registered in the Forge's OAuth application.
+ */
+export const providerIdOf = (baseUrl: string) =>
+  trimSlashes(baseUrl)
+    .replace(/^https?:\/\//, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+
 export const roles = ["api", "worker", "runner", "builder", "all"] as const;
 export const commands = [
   ...roles,
@@ -39,6 +56,7 @@ export const defaultProfile = {
 };
 
 const credentialName = z.string().min(1);
+const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
 const absolutePath = z.string().refine(isAbsolute, "must be an absolute path");
 const positive = z.coerce.number().positive();
 
@@ -79,9 +97,18 @@ const forgeSchema = z.strictObject({
   credentials: z.record(
     credentialName,
     z.strictObject({
-      tokenEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+      tokenEnv: envName,
     }),
   ),
+  /** The Forge's OAuth application for web sign-in. */
+  oauth: z
+    .strictObject({
+      clientId: z.string().min(1),
+      clientSecretEnv: envName,
+      /** Usernames that see every Project of this Forge in the web app. */
+      admins: z.array(z.string().min(1)).default([]),
+    })
+    .optional(),
   groups: z
     .array(
       z
@@ -187,6 +214,8 @@ export const hostConfigSchema = z
     webhookSecret: masterSecret.optional(),
     webhookSecretVersion: z.coerce.number().int().min(1).default(1),
     webhookPreviousSecret: masterSecret.optional(),
+    authSecret: masterSecret.optional(),
+    webDir: absolutePath.optional(),
     forges: z.array(forgeSchema).default([]),
     repoCacheDir: absolutePath.default(join(tmpdir(), "crunch-it", "repos")),
     repoCacheMaxAgeDays: positive.default(7),
@@ -320,12 +349,27 @@ export const hostConfigSchema = z
       issue(["publicUrl"], "required to register webhooks");
     }
 
+    const servesWeb = config.command === "api" || config.command === "all";
+    if (servesWeb && config.forges.some((forge) => forge.oauth)) {
+      if (config.authSecret === undefined)
+        issue(["authSecret"], "required for web sign-in");
+      if (config.publicUrl === undefined)
+        issue(["publicUrl"], "required for web sign-in");
+    }
+
     const forgeUrls = new Set<string>();
+    const providerIds = new Set<string>();
     config.forges.forEach((forge, index) => {
-      const url = forge.baseUrl.replace(/\/+$/, "");
+      const url = trimSlashes(forge.baseUrl);
       if (forgeUrls.has(url))
         issue(["forges", index, "baseUrl"], `${url} is already a forges entry`);
+      else if (forge.oauth && providerIds.has(providerIdOf(url)))
+        issue(
+          ["forges", index, "baseUrl"],
+          `${url} has the same sign-in provider id as another forges entry`,
+        );
       forgeUrls.add(url);
+      if (forge.oauth) providerIds.add(providerIdOf(url));
     });
 
     config.forges.forEach((forge, index) => {

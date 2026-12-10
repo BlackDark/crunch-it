@@ -425,3 +425,116 @@ export const profileArtifactChunk = pgTable(
   },
   (table) => [primaryKey({ columns: [table.profileSpecId, table.chunkIndex] })],
 );
+
+/*
+ * Web sign-in. Better Auth owns these four tables and their columns; a user
+ * signs in through one Forge, so each user has one account.
+ */
+const authTimestamps = () => ({
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const authUser = pgTable("auth_user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Synthetic and unique per Forge account; Forges may hide the real one. */
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  username: text("username").notNull(),
+  /** When every Project in `web_project_access` was last read from the Forge. */
+  accessCheckedAt: timestamp("access_checked_at", { withTimezone: true }),
+  /** Counts the reads of the user's Projects begun, across replicas. */
+  accessReadsBegun: bigint("access_reads_begun", { mode: "number" })
+    .notNull()
+    .default(0),
+  /** The number of the last read stored; an older read finishing later is dropped. */
+  accessReadStored: bigint("access_read_stored", { mode: "number" })
+    .notNull()
+    .default(0),
+  ...authTimestamps(),
+});
+
+export const authSession = pgTable(
+  "auth_session",
+  {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    ...authTimestamps(),
+  },
+  (table) => [index("auth_session_user").on(table.userId)],
+);
+
+export const authAccount = pgTable(
+  "auth_account",
+  {
+    id: text("id").primaryKey(),
+    /** The user's id on the Forge. */
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+    }),
+    scope: text("scope"),
+    password: text("password"),
+    ...authTimestamps(),
+  },
+  (table) => [
+    unique().on(table.providerId, table.accountId),
+    index("auth_account_user").on(table.userId),
+  ],
+);
+
+export const authVerification = pgTable(
+  "auth_verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...authTimestamps(),
+  },
+  (table) => [index("auth_verification_identifier").on(table.identifier)],
+);
+
+export const authRateLimit = pgTable("auth_rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
+
+/** The Projects a web user may see, with their role, as the Bot User read it. */
+export const webProjectAccess = pgTable(
+  "web_project_access",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    projectId: bigint("project_id", { mode: "number" })
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    accessLevel: integer("access_level").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.projectId] })],
+);

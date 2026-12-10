@@ -1,0 +1,305 @@
+import type postgres from "postgres";
+
+/** Deterministic noise, so every demo and screenshot shows the same data. */
+function random(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+    return state / 4_294_967_296;
+  };
+}
+
+const projects: [path: string, weight: number][] = [
+  ["acme/platform/api-gateway", 1.4],
+  ["acme/platform/auth-service", 0.9],
+  ["acme/platform/billing", 1.1],
+  ["acme/web/storefront", 1.2],
+  ["acme/web/design-system", 0.5],
+  ["acme/mobile/ios-app", 0.8],
+  ["acme/data/pipeline", 0.6],
+  ["tools/infra-modules", 0.3],
+  ["tools/release-bot", 0.4],
+];
+
+const learnings: {
+  path: string;
+  group?: boolean;
+  text: string;
+  state: string;
+  daysAgo: number;
+  author: string;
+  source: string;
+  appliedDaysAgo?: number;
+  /** The Finding a "finding" Learning was proposed from. */
+  finding?: { title: string; severity: string; path: string; line: number };
+}[] = [
+  {
+    path: "acme/platform/billing",
+    text: "Amounts are integer cents end to end; flag any float arithmetic on money, including in tests.",
+    state: "pending",
+    daysAgo: 1,
+    author: "lin",
+    source: "finding",
+    finding: {
+      title: "Refund total sums floats",
+      severity: "high",
+      path: "src/refunds/total.ts",
+      line: 48,
+    },
+  },
+  {
+    path: "acme/web/storefront",
+    text: "Feature flags are read through useFlag(); a direct import of the flags client bypasses the kill switch.",
+    state: "pending",
+    daysAgo: 2,
+    author: "sam",
+    source: "finding",
+    finding: {
+      title: "Flag read bypasses the kill switch",
+      severity: "medium",
+      path: "src/checkout/express.tsx",
+      line: 17,
+    },
+  },
+  {
+    path: "acme/platform/api-gateway",
+    text: "Handlers return Problem Details (RFC 9457) for errors; do not suggest ad-hoc error shapes.",
+    state: "pending",
+    daysAgo: 4,
+    author: "noor",
+    source: "command",
+  },
+  {
+    path: "acme/mobile/ios-app",
+    text: "Accessibility labels are required on every tappable icon; a missing label is a high severity Finding.",
+    state: "pending",
+    daysAgo: 6,
+    author: "kai",
+    source: "finding",
+    finding: {
+      title: "Close button has no accessibility label",
+      severity: "high",
+      path: "Sources/Cart/CartSheet.swift",
+      line: 112,
+    },
+  },
+  {
+    path: "acme/web/design-system",
+    text: "Tokens come from tokens.css only. Hex colours in component styles are always a Finding.",
+    state: "pending",
+    daysAgo: 9,
+    author: "mira",
+    source: "command",
+  },
+  {
+    path: "acme/platform/auth-service",
+    text: "Session tokens are compared with timingSafeEqual; never with === or a library equals.",
+    state: "active",
+    daysAgo: 40,
+    author: "noor",
+    source: "command",
+    appliedDaysAgo: 1,
+  },
+  {
+    path: "acme/platform/api-gateway",
+    text: "Rate limits live in config/limits.yaml; a hard-coded limit in a handler is a mistake.",
+    state: "active",
+    daysAgo: 33,
+    author: "ada",
+    source: "finding",
+    appliedDaysAgo: 2,
+  },
+  {
+    path: "acme/data/pipeline",
+    text: "Every new DAG task sets retries and a timeout explicitly; the defaults are wrong for our workers.",
+    state: "active",
+    daysAgo: 70,
+    author: "jo",
+    source: "cli",
+    appliedDaysAgo: 5,
+  },
+  {
+    path: "acme/web/storefront",
+    text: "Prices render with formatPrice(); never with toFixed().",
+    state: "active",
+    daysAgo: 150,
+    author: "sam",
+    source: "command",
+    appliedDaysAgo: 120,
+  },
+  {
+    path: "tools/infra-modules",
+    text: "Module inputs carry a description and a validation block.",
+    state: "active",
+    daysAgo: 21,
+    author: "ops",
+    source: "cli",
+    appliedDaysAgo: 3,
+  },
+  {
+    path: "acme/platform/billing",
+    text: "Webhooks from the payment provider are idempotent by event id.",
+    state: "disabled",
+    daysAgo: 60,
+    author: "lin",
+    source: "command",
+  },
+  {
+    path: "acme/mobile/ios-app",
+    text: "Prefer Combine over async/await in view models.",
+    state: "disabled",
+    daysAgo: 90,
+    author: "kai",
+    source: "finding",
+  },
+  {
+    path: "acme/web/storefront",
+    text: "Images use the <Picture> component for art direction.",
+    state: "expired",
+    daysAgo: 45,
+    author: "sam",
+    source: "finding",
+  },
+  {
+    path: "acme",
+    group: true,
+    text: "Commit messages and comments are in English; review findings never ask for translations of user-facing copy.",
+    state: "active",
+    daysAgo: 120,
+    author: "ada",
+    source: "cli",
+    appliedDaysAgo: 1,
+  },
+  {
+    path: "acme/platform",
+    group: true,
+    text: "Services log with the structured logger and never log request bodies.",
+    state: "active",
+    daysAgo: 80,
+    author: "noor",
+    source: "cli",
+    appliedDaysAgo: 2,
+  },
+];
+
+/** Projects, 45 days of Runs with model calls and Findings, and Learnings. */
+export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
+  const next = random(42);
+  const [forge] = await sql<{ id: string }[]>`
+    insert into forge_instance (kind, base_url) values ('gitlab', ${baseUrl}) returning id`;
+  const forgeId = Number(forge?.id);
+  const [credential] = await sql<{ id: string }[]>`
+    insert into forge_credential (forge_instance_id, name, secret_ref, bot_user_id, bot_username)
+    values (${forgeId}, 'bot', 'BOT_TOKEN', 1, 'crunch_it_bot') returning id`;
+  const ids = new Map<string, number>();
+  const external = new Map<string, number>();
+  for (const [i, [path]] of projects.entries()) {
+    const [row] = await sql<{ id: string }[]>`
+      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+      values (${forgeId}, ${credential?.id ?? 0}, ${100 + i}, ${path}, false) returning id`;
+    ids.set(path, Number(row?.id));
+    external.set(path, 100 + i);
+  }
+
+  const today = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  let iid = 0;
+  for (let day = 44; day >= 0; day--) {
+    const start = today - day * 86_400_000;
+    const weekday = new Date(start).getUTCDay();
+    const busy = weekday === 0 || weekday === 6 ? 0.25 : 1;
+    for (const [path, weight] of projects) {
+      // Today the platform runs hot, so the demo shows caps near and over.
+      const boost =
+        day === 0
+          ? path.startsWith("acme/platform")
+            ? 3
+            : path === "acme/web/storefront"
+              ? 2.2
+              : 1
+          : 1;
+      const runs = Math.round(
+        next() * 4 * weight * busy * boost + (day === 0 ? weight : 0),
+      );
+      for (let r = 0; r < runs; r++) {
+        const at = new Date(
+          start + Math.floor(next() * (day === 0 ? 0.45 : 0.95) * 86_400_000),
+        );
+        iid++;
+        const [cr] = await sql<{ id: string }[]>`
+          insert into change_request (project_id, iid) values (${ids.get(path) ?? 0}, ${iid}) returning id`;
+        const roll = next();
+        const kind =
+          roll < 0.7
+            ? "review"
+            : roll < 0.8
+              ? "full_review"
+              : roll < 0.95
+                ? "reply"
+                : "cleanup";
+        const [run] = await sql<{ id: string }[]>`
+          insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, created_at, started_at, finished_at)
+          values (${cr?.id ?? 0}, ${path}, ${kind}, 'completed', ${at}, ${at}, ${at}, ${at}, ${at})
+          returning id`;
+        if (kind === "cleanup") continue;
+        const calls = 1 + Math.floor(next() * 3);
+        for (let c = 0; c < calls; c++) {
+          const input = Math.floor(20_000 + next() * 140_000);
+          const output = Math.floor(1_000 + next() * 9_000);
+          const cost =
+            ((input * 2.5 + output * 12) / 1_000_000) *
+            (kind === "full_review" ? 2.2 : 1) *
+            boost;
+          await sql`
+            insert into model_call (run_id, role, model, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost, created_at)
+            values (${run?.id ?? 0}, 'review', 'review-model', ${input}, ${output}, ${Math.floor(input * 0.4)}, 0, ${cost}, ${at})`;
+        }
+        if (kind === "review" || kind === "full_review") {
+          const findings = Math.floor(next() * 4);
+          for (let f = 0; f < findings; f++) {
+            const state =
+              next() < 0.45 ? "fixed" : next() < 0.6 ? "dismissed" : "open";
+            await sql`
+              insert into finding (change_request_id, first_run_id, severity, category, message, path, start_line, end_line, side, state)
+              values (${cr?.id ?? 0}, ${run?.id ?? 0}, 'medium', 'bug', 'demo', 'src/a.ts', 1, 1, 'new', ${state})`;
+          }
+        }
+      }
+    }
+  }
+
+  for (const learning of learnings) {
+    const created = new Date(now.getTime() - learning.daysAgo * 86_400_000);
+    const active = learning.state === "active" || learning.state === "disabled";
+    let findingId: number | null = null;
+    if (learning.finding) {
+      iid++;
+      const { title, severity, path, line } = learning.finding;
+      const [row] = await sql<{ id: string }[]>`
+        with cr as (
+          insert into change_request (project_id, iid) values (${ids.get(learning.path) ?? 0}, ${iid}) returning id
+        ), run as (
+          insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, created_at)
+          select id, ${learning.path}, 'review', 'completed', ${created}, ${created}, ${created} from cr
+          returning id, change_request_id
+        )
+        insert into finding (change_request_id, first_run_id, severity, title, category, message, path, start_line, end_line, side)
+        select change_request_id, id, ${severity}, ${title}, 'bug', ${title}, ${path}, ${line}, ${line}, 'new' from run
+        returning id`;
+      findingId = Number(row?.id);
+    }
+    await sql`
+      insert into learning (forge_instance_id, scope, project_id, group_path, text, state, source, author,
+        confirmed_by, confirmed_at, last_applied_at, created_at, updated_at, source_finding_id)
+      values (${forgeId}, ${learning.group ? "group" : "project"},
+        ${learning.group ? null : (ids.get(learning.path) ?? null)}, ${learning.group ? learning.path : null},
+        ${learning.text}, ${learning.state}, ${learning.source}, ${learning.author},
+        ${active ? "ada" : null}, ${active ? new Date(created.getTime() + 86_400_000) : null},
+        ${learning.appliedDaysAgo === undefined ? null : new Date(now.getTime() - learning.appliedDaysAgo * 86_400_000)},
+        ${created}, ${created}, ${findingId})`;
+  }
+  return external;
+}

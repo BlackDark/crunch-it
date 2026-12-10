@@ -1,0 +1,633 @@
+import { useQuery } from "@tanstack/solid-query";
+import { createFileRoute, Link } from "@tanstack/solid-router";
+import {
+  ArrowLeft,
+  Ban,
+  Check,
+  CircleAlert,
+  Clock,
+  ExternalLink,
+  GitPullRequest,
+  Lock,
+  NotebookPen,
+  Play,
+  Search,
+  Users,
+  X,
+} from "lucide";
+import { createMemo, Errored, For, Loading, Show } from "solid-js";
+import { z } from "zod";
+import { Page, PageHeader } from "../../components/app-shell.tsx";
+import { Icon } from "../../components/icon.tsx";
+import { ProjectPath } from "../../components/project-path.tsx";
+import { EmptyState, ErrorState } from "../../components/states.tsx";
+import { Badge } from "../../components/ui/badge.tsx";
+import { Button } from "../../components/ui/button.tsx";
+import { Card } from "../../components/ui/card.tsx";
+import { Select } from "../../components/ui/select.tsx";
+import { Skeleton } from "../../components/ui/skeleton.tsx";
+import {
+  type Learning,
+  type LearningState,
+  learningsQuery,
+  type Project,
+  projectsQuery,
+} from "../../lib/api.ts";
+import { cn } from "../../lib/cn.ts";
+import { dateTime, relative } from "../../lib/format.ts";
+import { useLearningAction } from "../../lib/learning-actions.ts";
+import { ownerOf, scopeLearnings } from "../../lib/learning-scope.ts";
+import { useRetry } from "../../lib/retry.ts";
+import { m } from "../../paraglide/messages.js";
+
+const filters = ["pending", "active", "disabled", "expired", "all"] as const;
+type Filter = (typeof filters)[number];
+
+export const Route = createFileRoute("/_app/learnings")({
+  validateSearch: z.object({
+    state: z.enum(filters).default("pending").catch("pending"),
+    q: z.string().optional().catch(undefined),
+    project: z.coerce.number().int().optional().catch(undefined),
+    id: z.coerce.number().int().optional().catch(undefined),
+  }),
+  loader: ({ context }) =>
+    void context.queryClient.prefetchQuery(learningsQuery()),
+  component: LearningsPage,
+});
+
+const stateLabel: Record<LearningState, () => string> = {
+  pending: m.state_pending,
+  active: m.state_active,
+  disabled: m.state_disabled,
+  expired: m.state_expired,
+};
+const stateTone = {
+  pending: "accent",
+  active: "good",
+  disabled: "neutral",
+  expired: "neutral",
+} as const;
+const filterLabel: Record<Filter, () => string> = {
+  ...stateLabel,
+  all: m.state_all,
+};
+
+/** Pending Learnings expire this many days after they are proposed. */
+const pendingDays = 30;
+const expiresAt = (created: string) =>
+  new Date(Date.parse(created) + pendingDays * 86_400_000).toISOString();
+
+function LearningsPage() {
+  const retry = useRetry();
+  const learnings = useQuery(() => learningsQuery());
+  const projects = useQuery(() => projectsQuery());
+  const header = (
+    <PageHeader title={m.learnings_title()} subtitle={m.learnings_subtitle()} />
+  );
+  return (
+    <Page class="lg:flex lg:h-dvh lg:flex-col lg:pb-6">
+      <Errored
+        fallback={(error, reset) => (
+          <ErrorState error={error()} retry={() => retry(reset)} />
+        )}
+      >
+        <Loading
+          fallback={
+            <>
+              {header}
+              <div class="grid gap-4 lg:grid-cols-[26rem_1fr]">
+                <Skeleton class="h-[60dvh] rounded-card" />
+                <Skeleton class="h-[60dvh] rounded-card max-lg:hidden" />
+              </div>
+            </>
+          }
+        >
+          <Body all={learnings.data} projects={projects.data} />
+        </Loading>
+      </Errored>
+    </Page>
+  );
+}
+
+function Body(props: { all: Learning[]; projects: Project[] }) {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  /** The Project filter; one the user can no longer see filters nothing. */
+  const project = createMemo(() =>
+    props.projects.find((p) => p.id === search().project),
+  );
+  const scoped = createMemo(() =>
+    scopeLearnings(props.all, props.projects, {
+      project: search().project,
+      q: search().q,
+    }),
+  );
+  const counts = createMemo(() => {
+    const out: Record<Filter, number> = {
+      pending: 0,
+      active: 0,
+      disabled: 0,
+      expired: 0,
+      all: 0,
+    };
+    for (const l of scoped()) {
+      out[l.state]++;
+      out.all++;
+    }
+    return out;
+  });
+  const visible = createMemo(() =>
+    scoped().filter(
+      (l) => search().state === "all" || l.state === search().state,
+    ),
+  );
+  const selected = createMemo(() =>
+    props.all.find((l) => l.id === search().id),
+  );
+
+  const select = (id: number | undefined) =>
+    navigate({ search: (prev) => ({ ...prev, id }) });
+  let list: HTMLUListElement | undefined;
+  const move = (step: number) => {
+    const items = visible();
+    const index = items.findIndex((l) => l.id === search().id);
+    const next = items[Math.min(items.length - 1, Math.max(0, index + step))];
+    if (!next) return;
+    select(next.id);
+    list?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
+  };
+
+  return (
+    <>
+      <div class={{ "max-lg:hidden": selected() !== undefined }}>
+        <PageHeader
+          title={m.learnings_title()}
+          subtitle={m.learnings_subtitle()}
+        />
+      </div>
+      <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
+        {/* List */}
+        <Card
+          class={cn("flex min-h-0 flex-col overflow-hidden", {
+            "max-lg:hidden": selected() !== undefined,
+          })}
+        >
+          <div class="grid gap-3 border-b border-line p-3">
+            <div class="flex gap-2">
+              <label class="relative min-w-0 flex-1">
+                <span class="sr-only">{m.learnings_search()}</span>
+                <Icon
+                  icon={Search}
+                  class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
+                />
+                <input
+                  type="search"
+                  placeholder={m.learnings_search()}
+                  value={search().q ?? ""}
+                  onInput={(e) =>
+                    navigate({
+                      search: (prev) => ({
+                        ...prev,
+                        q: e.currentTarget.value || undefined,
+                      }),
+                      replace: true,
+                    })
+                  }
+                  class="h-9 w-full rounded-lg bg-raised pr-3 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus:ring-2 focus:ring-accent"
+                />
+              </label>
+              <Select
+                label={m.col_project()}
+                value={String(project()?.id ?? "all")}
+                onChange={(value) =>
+                  navigate({
+                    search: (prev) => ({
+                      ...prev,
+                      project: value === "all" ? undefined : Number(value),
+                    }),
+                  })
+                }
+                options={[
+                  { value: "all", label: m.learnings_all_projects() },
+                  ...props.projects.map((p) => ({
+                    value: String(p.id),
+                    label: p.path,
+                    mono: true,
+                  })),
+                ]}
+                class="w-40 shrink-0"
+              />
+            </div>
+            <div
+              role="tablist"
+              aria-label={m.learnings_title()}
+              class="flex flex-wrap gap-1"
+            >
+              <For each={filters}>
+                {(filter) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={search().state === filter ? "true" : "false"}
+                    onClick={() =>
+                      navigate({
+                        search: (prev) => ({ ...prev, state: filter }),
+                      })
+                    }
+                    class={[
+                      "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors",
+                      search().state === filter
+                        ? "bg-accent-soft text-accent-ink"
+                        : "text-ink-2 hover:bg-raised hover:text-ink",
+                    ]}
+                  >
+                    {filterLabel[filter]()}
+                    <span class="tabular text-xs opacity-70">
+                      {counts()[filter]}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+          <ul
+            ref={(el) => (list = el)}
+            aria-label={m.learnings_title()}
+            class="scrollbar-thin min-h-0 flex-1 divide-y divide-line overflow-y-auto"
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "j") {
+                e.preventDefault();
+                move(1);
+              }
+              if (e.key === "ArrowUp" || e.key === "k") {
+                e.preventDefault();
+                move(-1);
+              }
+            }}
+          >
+            <For
+              each={visible()}
+              fallback={
+                <li>
+                  <EmptyState
+                    icon={NotebookPen}
+                    title={
+                      search().state === "pending"
+                        ? m.pending_none()
+                        : m.learnings_none()
+                    }
+                  >
+                    <Show when={search().state !== "all" && counts().all > 0}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        class="mt-4"
+                        onClick={() =>
+                          navigate({
+                            search: (prev) => ({ ...prev, state: "all" }),
+                          })
+                        }
+                      >
+                        {m.learnings_show_all({ count: counts().all })}
+                      </Button>
+                    </Show>
+                  </EmptyState>
+                </li>
+              }
+            >
+              {(learning) => (
+                <li>
+                  <Link
+                    to="/learnings"
+                    search={(prev) => ({ ...prev, id: learning.id })}
+                    data-id={learning.id}
+                    aria-current={
+                      search().id === learning.id ? "true" : undefined
+                    }
+                    class={cn(
+                      "relative block px-4 py-3 outline-none transition-colors hover:bg-raised/60 focus-visible:bg-raised",
+                      search().id === learning.id &&
+                        "bg-accent-soft/60 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent hover:bg-accent-soft/80",
+                    )}
+                  >
+                    <p class="line-clamp-2 text-sm leading-5 text-ink">
+                      {learning.text}
+                    </p>
+                    <div class="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-3">
+                      <Badge tone={stateTone[learning.state]}>
+                        {stateLabel[learning.state]()}
+                      </Badge>
+                      <Show when={learning.scope === "group"}>
+                        <Icon
+                          icon={Users}
+                          class="size-3.5"
+                          label={m.scope_group()}
+                        />
+                      </Show>
+                      <ProjectPath path={ownerOf(learning)} class="min-w-0" />
+                      <span class="ml-auto shrink-0">
+                        {relative(learning.updatedAt) ?? m.relative_just_now()}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              )}
+            </For>
+          </ul>
+          <p class="border-t border-line px-4 py-2 text-[11px] text-ink-3 max-lg:hidden">
+            {m.learnings_keys()}
+          </p>
+        </Card>
+
+        {/* Detail */}
+        <Card
+          class={cn("min-h-0 overflow-y-auto", {
+            "max-lg:hidden": selected() === undefined,
+          })}
+        >
+          <Show
+            when={selected()}
+            fallback={
+              <EmptyState
+                icon={NotebookPen}
+                title={m.learnings_select()}
+                class="h-full"
+              />
+            }
+          >
+            {(learning) => (
+              <Detail learning={learning()} onBack={() => select(undefined)} />
+            )}
+          </Show>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Detail(props: { learning: Learning; onBack: () => void }) {
+  const action = useLearningAction();
+  const learning = () => props.learning;
+  const sourceLabel = () =>
+    ({
+      command: m.source_command(),
+      finding: m.source_finding(),
+      cli: m.source_cli(),
+    })[learning().source];
+  const meta = () => [
+    {
+      label: m.learning_scope(),
+      value: learning().scope === "group" ? m.scope_group() : m.scope_project(),
+      mono: false,
+    },
+    {
+      label: learning().scope === "group" ? m.col_group() : m.col_project(),
+      value: ownerOf(learning()),
+      mono: true,
+    },
+    { label: m.learning_author(), value: `@${learning().author}`, mono: false },
+    ...(learning().origin
+      ? []
+      : [{ label: m.learning_source(), value: sourceLabel(), mono: false }]),
+    {
+      label: m.learning_created(),
+      value: dateTime(learning().createdAt),
+      mono: false,
+    },
+    {
+      label: m.learning_confirmed(),
+      value: learning().confirmedAt
+        ? learning().confirmedBy
+          ? m.learning_confirmed_by({
+              when: dateTime(learning().confirmedAt as string),
+              who: `@${learning().confirmedBy}`,
+            })
+          : dateTime(learning().confirmedAt as string)
+        : "—",
+      mono: false,
+    },
+    {
+      label: m.learning_applied(),
+      value: learning().lastAppliedAt
+        ? dateTime(learning().lastAppliedAt as string)
+        : m.learning_never(),
+      mono: false,
+    },
+  ];
+  const consequence = () => {
+    const where = ownerOf(learning());
+    switch (learning().state) {
+      case "pending":
+        return m.learning_next_pending({
+          project: where,
+          date: dateTime(expiresAt(learning().createdAt)),
+        });
+      case "active":
+        return m.learning_next_active({ project: where });
+      case "disabled":
+        return m.learning_next_disabled();
+      case "expired":
+        return m.learning_next_expired();
+    }
+  };
+  const run = (kind: "accept" | "disable" | "enable") =>
+    action.mutate({ id: learning().id, action: kind });
+
+  return (
+    <article class="flex h-full flex-col">
+      <div class="flex items-center gap-2 border-b border-line px-5 py-3 lg:hidden">
+        <Button
+          variant="ghost"
+          size="sm"
+          class="-ml-2"
+          onClick={() => props.onBack()}
+        >
+          <Icon icon={ArrowLeft} />
+          {m.learnings_back()}
+        </Button>
+      </div>
+      <div class="px-5 py-6 sm:px-8 sm:py-8">
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge tone={stateTone[learning().state]}>
+            {stateLabel[learning().state]()}
+          </Badge>
+          <Badge>
+            {learning().scope === "group" ? m.scope_group() : m.scope_project()}
+          </Badge>
+          <Show when={learning().stale}>
+            <Badge tone="warning">
+              <Icon icon={Clock} class="size-3" />
+              {m.learning_stale()}
+            </Badge>
+          </Show>
+          <span class="text-xs text-ink-3">#{learning().id}</span>
+        </div>
+        <p class="mt-4 max-w-3xl text-lg leading-7 font-medium whitespace-pre-wrap text-ink sm:text-xl sm:leading-8">
+          {learning().text}
+        </p>
+
+        <div class="mt-6 flex flex-wrap items-center gap-2">
+          <Show
+            when={learning().scope === "project" && learning().canEdit}
+            fallback={
+              <p class="flex items-center gap-2 rounded-lg bg-raised px-3 py-2 text-sm text-ink-2 ring-1 ring-line">
+                <Icon icon={Lock} class="text-ink-3" />
+                {learning().scope === "group"
+                  ? m.learning_group_read_only()
+                  : m.learning_read_only({ project: ownerOf(learning()) })}
+              </p>
+            }
+          >
+            <Show when={learning().state === "pending"}>
+              <Button
+                variant="primary"
+                disabled={action.isPending}
+                onClick={() => run("accept")}
+              >
+                <Icon icon={Check} />
+                {m.action_accept()}
+              </Button>
+            </Show>
+            <Show
+              when={
+                learning().state === "pending" || learning().state === "active"
+              }
+            >
+              <Button
+                variant={
+                  learning().state === "pending" ? "secondary" : "danger"
+                }
+                disabled={action.isPending}
+                onClick={() => run("disable")}
+              >
+                <Icon icon={learning().state === "pending" ? X : Ban} />
+                {learning().state === "pending"
+                  ? m.action_reject()
+                  : m.action_disable()}
+              </Button>
+            </Show>
+            <Show
+              when={
+                learning().state === "disabled" ||
+                learning().state === "expired"
+              }
+            >
+              <Button
+                variant="primary"
+                disabled={action.isPending}
+                onClick={() => run("enable")}
+              >
+                <Icon icon={Play} />
+                {m.action_enable()}
+              </Button>
+            </Show>
+            <Show when={action.isPending}>
+              <span class="text-sm text-ink-3">{m.action_working()}</span>
+            </Show>
+          </Show>
+        </div>
+        <Show when={action.isError && action.error}>
+          {(error) => (
+            <p
+              role="alert"
+              class="mt-3 flex items-center gap-2 text-sm text-critical-ink"
+            >
+              <Icon icon={CircleAlert} />
+              {error().message}
+            </p>
+          )}
+        </Show>
+
+        <p class="mt-4 max-w-3xl text-sm leading-6 text-ink-2">
+          {consequence()}
+        </p>
+
+        <Show when={learning().origin}>
+          {(origin) => (
+            <section class="mt-8 max-w-3xl">
+              <h2 class="text-xs font-medium text-ink-3">
+                {m.learning_origin()}
+              </h2>
+              <a
+                href={origin().changeRequestUrl}
+                target="_blank"
+                rel="noreferrer"
+                class="group mt-2 flex items-start gap-3 rounded-xl bg-raised/60 p-4 ring-1 ring-line transition-colors hover:bg-raised hover:ring-line-strong"
+              >
+                <Icon
+                  icon={GitPullRequest}
+                  class="mt-0.5 size-4 shrink-0 text-ink-3"
+                />
+                <div class="min-w-0 flex-1">
+                  <Show
+                    when={origin().finding}
+                    fallback={
+                      <div class="text-sm font-medium text-ink">
+                        {m.learning_origin_cr({
+                          iid: origin().changeRequestIid,
+                        })}
+                      </div>
+                    }
+                  >
+                    {(finding) => (
+                      <>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <Badge
+                            tone={
+                              finding().severity === "high" ||
+                              finding().severity === "critical"
+                                ? "critical"
+                                : "warning"
+                            }
+                          >
+                            {finding().severity}
+                          </Badge>
+                          <span class="text-sm font-medium text-ink">
+                            {finding().title ?? m.source_finding()}
+                          </span>
+                        </div>
+                        <div class="mt-1.5 flex min-w-0 flex-wrap gap-x-3 text-xs text-ink-2">
+                          <span class="truncate font-mono">
+                            {finding().path}:{finding().line}
+                          </span>
+                          <span>
+                            {m.learning_origin_cr({
+                              iid: origin().changeRequestIid,
+                            })}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </Show>
+                </div>
+                <Icon
+                  icon={ExternalLink}
+                  class="size-3.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink"
+                />
+              </a>
+            </section>
+          )}
+        </Show>
+
+        <dl class="mt-8 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6">
+          <For each={meta()}>
+            {(item) => (
+              <div class="min-w-0">
+                <dt class="text-xs font-medium text-ink-3">{item.label}</dt>
+                <dd
+                  class={cn(
+                    "mt-1 truncate text-sm text-ink",
+                    item.mono && "font-mono text-[13px]",
+                  )}
+                  title={item.value}
+                >
+                  {item.value}
+                </dd>
+              </div>
+            )}
+          </For>
+        </dl>
+      </div>
+    </article>
+  );
+}

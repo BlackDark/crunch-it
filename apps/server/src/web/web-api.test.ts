@@ -1,0 +1,674 @@
+import { providerIdOf } from "@crunch-it/core";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import postgres from "postgres";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { createMigratedTestDatabase } from "../test-support/database.ts";
+import { viewerOf, visibleProjects } from "./access.ts";
+import { webApi } from "./api.ts";
+import { webAuth } from "./auth.ts";
+
+const publicUrl = "https://crunch-it.example.com";
+const authSecret = "s".repeat(32);
+
+type FakeGitlab = {
+  baseUrl: string;
+  /** Access level of user 77 per Project external id; absent is 404. */
+  roles: Map<number, number>;
+  /** Project external ids whose member lookup answers 500. */
+  failing: Set<number>;
+  memberCalls: number;
+  tokenRequests: URLSearchParams[];
+};
+
+/** OAuth token and user endpoints, and member lookups for the Bot User. */
+async function fakeGitlab(): Promise<FakeGitlab> {
+  const state = {
+    roles: new Map<number, number>(),
+    failing: new Set<number>(),
+    memberCalls: 0,
+    tokenRequests: [] as URLSearchParams[],
+  };
+  const app = new Hono()
+    .post("/oauth/token", async (c) => {
+      const body = new URLSearchParams(await c.req.text());
+      state.tokenRequests.push(body);
+      if (body.get("code") !== "good")
+        return c.json({ error: "invalid_grant" }, 400);
+      return c.json({
+        access_token: "user-token",
+        token_type: "Bearer",
+        expires_in: 7200,
+        refresh_token: "user-refresh",
+        scope: "read_user",
+      });
+    })
+    .get("/api/v4/user", (c) =>
+      c.req.header("authorization") === "Bearer user-token"
+        ? c.json({
+            id: 77,
+            username: "ada",
+            name: "Ada Lovelace",
+            avatar_url: "https://gitlab.test/ada.png",
+          })
+        : c.json({ message: "401 Unauthorized" }, 401),
+    )
+    .get("/api/v4/projects/:id/members/all/:user", (c) => {
+      state.memberCalls++;
+      if (c.req.header("private-token") !== "bot-token")
+        return c.json({ message: "401" }, 401);
+      if (state.failing.has(Number(c.req.param("id"))))
+        return c.json({ message: "500" }, 500);
+      const level = state.roles.get(Number(c.req.param("id")));
+      if (c.req.param("user") !== "77" || level === undefined)
+        return c.json({ message: "404 Not found" }, 404);
+      return c.json({ id: 77, username: "ada", access_level: level });
+    });
+  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+    const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () =>
+      resolve(s),
+    );
+  });
+  onTestFinished(() => new Promise<void>((done) => server.close(() => done())));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  return Object.assign(state, { baseUrl: `http://127.0.0.1:${port}/` });
+}
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+async function setup(options: { admins?: string[]; now?: Date } = {}) {
+  const gitlab = await fakeGitlab();
+  const databaseUrl = await createMigratedTestDatabase();
+  const sql = postgres(databaseUrl, { max: 3, onnotice: () => {} });
+  const authSql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
+  onTestFinished(async () => {
+    await authSql.end();
+    await sql.end();
+  });
+  const [forge] = await sql<{ id: string }[]>`
+    insert into forge_instance (kind, base_url)
+    values ('gitlab', ${gitlab.baseUrl.replace(/\/$/, "")}) returning id`;
+  const forgeInstanceId = Number(forge?.id);
+  const [credential] = await sql<{ id: string }[]>`
+    insert into forge_credential (forge_instance_id, name, secret_ref)
+    values (${forgeInstanceId}, 'bot', 'BOT_TOKEN') returning id`;
+  const projects: Record<string, number> = {};
+  for (const [externalId, path] of [
+    [8, "acme/app"],
+    [9, "acme/infra"],
+    [10, "other/secret"],
+  ] as const) {
+    const [row] = await sql<{ id: string }[]>`
+      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+      values (${forgeInstanceId}, ${credential?.id ?? 0}, ${externalId}, ${path}, false)
+      returning id`;
+    projects[path] = Number(row?.id);
+  }
+  const host = {
+    publicUrl,
+    authSecret,
+    forges: [
+      {
+        kind: "gitlab" as const,
+        baseUrl: gitlab.baseUrl,
+        credentials: { bot: { tokenEnv: "BOT_TOKEN" } },
+        groups: [],
+        projects: [],
+        oauth: {
+          clientId: "client",
+          clientSecretEnv: "OAUTH_SECRET",
+          admins: options.admins ?? [],
+        },
+      },
+    ],
+    budgets: {
+      maxFiles: 300,
+      maxLines: 20_000,
+      maxBytes: 2_000_000,
+      maxTokens: 1_000_000,
+      maxCostUsd: 5,
+      rawDiffMaxBytes: 1,
+      dailyCostUsd: 50,
+      dailyTokens: 50_000_000,
+      hourlyRuns: 20,
+      hourlyCostUsd: 20,
+    },
+    learningCaps: { maxActive: 50, maxActiveBytes: 8192, maxPending: 20 },
+  };
+  const env = { BOT_TOKEN: "bot-token", OAUTH_SECRET: "secret" };
+  const auth = webAuth({ sql: authSql, host, env });
+  const app = webApi({
+    sql,
+    auth,
+    host,
+    forge: { env },
+    now: options.now ? () => options.now as Date : undefined,
+  });
+  return { app, sql, gitlab, projects, forgeInstanceId, host, env };
+}
+
+const providerId = (s: Setup) => providerIdOf(s.gitlab.baseUrl);
+
+const cookiesOf = (response: Response) =>
+  response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+
+/** Runs the OAuth dance with the fake Forge and returns the session cookie. */
+async function signIn(s: Setup, code = "good") {
+  const start = await s.app.request("/api/auth/sign-in/social", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: publicUrl },
+    body: JSON.stringify({ provider: providerId(s), callbackURL: "/" }),
+  });
+  expect(start.status).toBe(200);
+  const { url } = (await start.json()) as { url: string };
+  const authorize = new URL(url);
+  const callback = await s.app.request(
+    `/api/auth/callback/${providerId(s)}?code=${code}&state=${authorize.searchParams.get("state")}`,
+    { headers: { cookie: cookiesOf(start) } },
+  );
+  return { authorize, callback, cookie: cookiesOf(callback) };
+}
+
+const get = (s: Setup, path: string, cookie: string) =>
+  s.app.request(path, { headers: { cookie } });
+
+const post = (s: Setup, path: string, cookie: string, origin = publicUrl) =>
+  s.app.request(path, { method: "POST", headers: { cookie, origin } });
+
+describe("web sign-in", () => {
+  it("lists one provider per Forge with an OAuth client", async () => {
+    const s = await setup();
+    const response = await s.app.request("/api/providers");
+    expect(await response.json()).toEqual([
+      {
+        id: providerId(s),
+        kind: "gitlab",
+        label: new URL(s.gitlab.baseUrl).host,
+      },
+    ]);
+    expect(providerId(s)).toMatch(/^127-0-0-1-\d+$/);
+  });
+
+  it("signs in through the Forge with PKCE and read_user only", async () => {
+    const s = await setup();
+    const { authorize, callback, cookie } = await signIn(s);
+    expect(`${authorize.origin}${authorize.pathname}`).toBe(
+      `${s.gitlab.baseUrl}oauth/authorize`,
+    );
+    expect(authorize.searchParams.get("scope")).toBe("read_user");
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorize.searchParams.get("redirect_uri")).toBe(
+      `${publicUrl}/api/auth/callback/${providerId(s)}`,
+    );
+    expect(s.gitlab.tokenRequests[0]?.get("code_verifier")).toBeTruthy();
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe("/");
+    const me = await get(s, "/api/me", cookie);
+    expect(await me.json()).toEqual({
+      username: "ada",
+      name: "Ada Lovelace",
+      image: "https://gitlab.test/ada.png",
+      forge: s.gitlab.baseUrl.replace(/\/$/, ""),
+      admin: false,
+    });
+  });
+
+  it("keeps no Forge token after sign-in", async () => {
+    const s = await setup();
+    await signIn(s);
+    const accounts = await s.sql`
+      select access_token, refresh_token, id_token, account_id from auth_account`;
+    expect(accounts).toEqual([
+      {
+        access_token: null,
+        refresh_token: null,
+        id_token: null,
+        account_id: "77",
+      },
+    ]);
+  });
+
+  it("refuses a failed code exchange and requests without a session", async () => {
+    const s = await setup();
+    const { cookie } = await signIn(s, "bad");
+    expect((await get(s, "/api/me", cookie)).status).toBe(401);
+    expect((await get(s, "/api/projects", "")).status).toBe(401);
+  });
+
+  it("keeps the username the Forge gave, which admin matching relies on", async () => {
+    const s = await setup();
+    const { cookie } = await signIn(s);
+    const update = await s.app.request("/api/auth/update-user", {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: publicUrl,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ username: "root" }),
+    });
+    expect(update.status).toBe(404);
+    expect(
+      ((await (await get(s, "/api/me", cookie)).json()) as { username: string })
+        .username,
+    ).toBe("ada");
+  });
+
+  it("signs out", async () => {
+    const s = await setup();
+    const { cookie } = await signIn(s);
+    const out = await s.app.request("/api/auth/sign-out", {
+      method: "POST",
+      headers: { cookie, origin: publicUrl },
+    });
+    expect(out.status).toBe(200);
+    expect((await get(s, "/api/me", cookie)).status).toBe(401);
+  });
+});
+
+describe("web Project visibility", () => {
+  it("shows the Projects where the Bot User reads Reporter or more", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40).set(9, 20).set(10, 10);
+    const { cookie } = await signIn(s);
+    const response = await get(s, "/api/projects", cookie);
+    expect(await response.json()).toEqual([
+      {
+        id: s.projects["acme/app"],
+        path: "acme/app",
+        accessLevel: 40,
+        canEdit: true,
+      },
+      {
+        id: s.projects["acme/infra"],
+        path: "acme/infra",
+        accessLevel: 20,
+        canEdit: false,
+      },
+    ]);
+  });
+
+  it("reads the Forge once per ten minutes and again after sign-in", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    const { cookie } = await signIn(s);
+    await get(s, "/api/projects", cookie);
+    await get(s, "/api/projects", cookie);
+    expect(s.gitlab.memberCalls).toBe(3);
+    await signIn(s);
+    await get(s, "/api/projects", cookie);
+    expect(s.gitlab.memberCalls).toBe(6);
+  });
+
+  it("survives parallel requests that each read the Projects again", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40).set(9, 20);
+    const { cookie } = await signIn(s);
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, () => get(s, "/api/projects", cookie)),
+    );
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    const [count] = await s.sql<{ n: number }[]>`
+      select count(*)::int as n from web_project_access`;
+    expect(count?.n).toBe(2);
+  });
+
+  it("drops a revoked Project although another Project's lookup fails", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30).set(9, 30);
+    const { cookie } = await signIn(s);
+    await get(s, "/api/projects", cookie);
+    s.gitlab.roles.delete(8);
+    s.gitlab.failing.add(9);
+    await s.sql`update auth_user set access_checked_at = now() - interval '1 hour'`;
+    const response = await get(s, "/api/projects", cookie);
+    const paths = ((await response.json()) as { path: string }[]).map(
+      (p) => p.path,
+    );
+    expect(paths).toEqual(["acme/infra"]);
+    const calls = s.gitlab.memberCalls;
+    await get(s, "/api/projects", cookie);
+    expect(s.gitlab.memberCalls).toBeGreaterThan(calls);
+  });
+
+  it.each([
+    ["completes", false],
+    ["leaves a Project unanswered", true],
+  ])(
+    "keeps a newer read that %s when an older one finishes last, whatever the clocks say",
+    async (_, partial) => {
+      const s = await setup();
+      s.gitlab.roles.set(8, 30);
+      await signIn(s);
+      const [user] = await s.sql<{ id: string }[]>`select id from auth_user`;
+      const viewer = await viewerOf(s, user?.id ?? "");
+      if (!viewer) throw new Error("no viewer");
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let blocked = () => {};
+      const asking = new Promise<void>((resolve) => {
+        blocked = resolve;
+      });
+      // The older read runs on a replica whose clock is a minute ahead.
+      const t0 = new Date();
+      const older = visibleProjects(
+        {
+          sql: s.sql,
+          host: s.host,
+          forge: {
+            env: s.env,
+            fetch: async (...args) => {
+              blocked();
+              await gate;
+              return fetch(...args);
+            },
+          },
+        },
+        viewer,
+        new Date(t0.getTime() + 60_000),
+      );
+      await asking;
+      s.gitlab.roles.delete(8);
+      if (partial) s.gitlab.failing.add(9);
+      const newer = await visibleProjects(
+        { sql: s.sql, host: s.host, forge: { env: s.env } },
+        viewer,
+        t0,
+      );
+      expect(newer).toEqual([]);
+      s.gitlab.roles.set(8, 30);
+      s.gitlab.failing.clear();
+      release();
+      expect(await older).toEqual([]);
+    },
+  );
+
+  it("shows an admin every enabled Project without asking the Forge", async () => {
+    const s = await setup({ admins: ["ADA"] });
+    await s.sql`update project set enabled = false where path = 'other/secret'`;
+    const { cookie } = await signIn(s);
+    const response = await get(s, "/api/projects", cookie);
+    const paths = ((await response.json()) as { path: string }[]).map(
+      (p) => p.path,
+    );
+    expect(paths).toEqual(["acme/app", "acme/infra"]);
+    expect(s.gitlab.memberCalls).toBe(0);
+  });
+});
+
+async function seedLearning(
+  s: Setup,
+  values: { project?: string; group?: string; state: string; text?: string },
+) {
+  const [row] = await s.sql<{ id: number }[]>`
+    insert into learning (forge_instance_id, scope, project_id, group_path, text, state, source, author)
+    values (${s.forgeInstanceId}, ${values.group ? "group" : "project"},
+      ${values.project ? (s.projects[values.project] ?? null) : null},
+      ${values.group ?? null}, ${values.text ?? "Use tabs"}, ${values.state}, 'command', 'bob')
+    returning id::int`;
+  return row?.id ?? 0;
+}
+
+describe("web Learnings", () => {
+  it("lists the Learnings of visible Projects and of the groups above them", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const own = await seedLearning(s, {
+      project: "acme/app",
+      state: "pending",
+    });
+    const group = await seedLearning(s, { group: "acme", state: "active" });
+    await seedLearning(s, { project: "other/secret", state: "active" });
+    await seedLearning(s, { group: "other", state: "active" });
+    const { cookie } = await signIn(s);
+    const learnings = (await (
+      await get(s, "/api/learnings", cookie)
+    ).json()) as {
+      id: number;
+      project: { path: string } | null;
+      groupPath: string | null;
+      canEdit: boolean;
+    }[];
+    expect(
+      learnings
+        .map((l) => [l.id, l.project?.path ?? l.groupPath, l.canEdit])
+        .sort(),
+    ).toEqual(
+      [
+        [own, "acme/app", true],
+        [group, "acme", false],
+      ].sort(),
+    );
+  });
+
+  it("links a Learning proposed from a Finding to the Finding and its Change Request", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const [finding] = await s.sql<{ id: number }[]>`
+      with cr as (
+        insert into change_request (project_id, iid) values (${s.projects["acme/app"] ?? 0}, 42) returning id
+      ), run as (
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+        select id, 'acme/app', 'review', 'completed', now(), now() from cr returning id, change_request_id
+      )
+      insert into finding (change_request_id, first_run_id, severity, title, category, message, path, start_line, end_line, side)
+      select change_request_id, id, 'high', 'Float money', 'bug', 'Use integer cents', 'src/pay.ts', 12, 14, 'new' from run
+      returning id::int`;
+    const [learning] = await s.sql<{ id: number }[]>`
+      insert into learning (forge_instance_id, scope, project_id, text, state, source, author, source_finding_id)
+      values (${s.forgeInstanceId}, 'project', ${s.projects["acme/app"] ?? 0}, 'Money in cents', 'pending', 'finding', 'bot', ${finding?.id ?? 0})
+      returning id::int`;
+    const plain = await seedLearning(s, {
+      project: "acme/app",
+      state: "active",
+    });
+    const { cookie } = await signIn(s);
+    const learnings = (await (
+      await get(s, "/api/learnings", cookie)
+    ).json()) as {
+      id: number;
+      origin: unknown;
+    }[];
+    expect(learnings.find((l) => l.id === learning?.id)?.origin).toEqual({
+      changeRequestIid: 42,
+      changeRequestUrl: `${s.gitlab.baseUrl.replace(/\/$/, "")}/acme/app/-/merge_requests/42`,
+      finding: {
+        title: "Float money",
+        severity: "high",
+        path: "src/pay.ts",
+        line: 12,
+      },
+    });
+    expect(learnings.find((l) => l.id === plain)?.origin).toBeNull();
+  });
+
+  it("accepts, disables and enables a Project Learning as a Maintainer", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, { project: "acme/app", state: "pending" });
+    const { cookie } = await signIn(s);
+    const state = async () =>
+      (
+        await s.sql`select state, confirmed_by from learning where id = ${id}`
+      )[0];
+    expect((await post(s, `/api/learnings/${id}/accept`, cookie)).status).toBe(
+      200,
+    );
+    expect(await state()).toEqual({ state: "active", confirmed_by: "ada" });
+    expect((await post(s, `/api/learnings/${id}/disable`, cookie)).status).toBe(
+      200,
+    );
+    expect((await state())?.state).toBe("disabled");
+    expect((await post(s, `/api/learnings/${id}/enable`, cookie)).status).toBe(
+      200,
+    );
+    expect((await state())?.state).toBe("active");
+    const again = await post(s, `/api/learnings/${id}/accept`, cookie);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "This Learning is active." });
+  });
+
+  it("checks the role live, so a demoted Maintainer is refused", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, { project: "acme/app", state: "pending" });
+    const { cookie } = await signIn(s);
+    await get(s, "/api/projects", cookie);
+    s.gitlab.roles.set(8, 30);
+    const response = await post(s, `/api/learnings/${id}/accept`, cookie);
+    expect(response.status).toBe(403);
+  });
+
+  it("hides Learnings of Projects the user cannot see", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, {
+      project: "other/secret",
+      state: "pending",
+    });
+    const { cookie } = await signIn(s);
+    expect((await post(s, `/api/learnings/${id}/accept`, cookie)).status).toBe(
+      404,
+    );
+  });
+
+  it("refuses changes from another origin", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, { project: "acme/app", state: "pending" });
+    const { cookie } = await signIn(s);
+    const response = await post(
+      s,
+      `/api/learnings/${id}/accept`,
+      cookie,
+      "https://evil.example.com",
+    );
+    expect(response.status).toBe(403);
+  });
+});
+
+async function seedRun(
+  s: Setup,
+  path: string,
+  call: { cost: number | null; at: string; tokens?: number },
+) {
+  const [cr] = await s.sql<{ id: string }[]>`
+    insert into change_request (project_id, iid)
+    values (${s.projects[path] ?? 0}, ${Math.floor(Math.random() * 1e9)}) returning id`;
+  const [run] = await s.sql<{ id: string }[]>`
+    insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, created_at)
+    values (${cr?.id ?? 0}, ${path}, 'review', 'completed', now(), now(), ${call.at})
+    returning id`;
+  await s.sql`
+    insert into model_call (run_id, role, model, input_tokens, output_tokens,
+      cached_tokens, cache_write_tokens, cost, created_at)
+    values (${run?.id ?? 0}, 'review', 'm', ${call.tokens ?? 100}, 0, 0, 0, ${call.cost}, ${call.at})`;
+}
+
+describe("web usage and budgets", () => {
+  const now = new Date("2026-12-09T12:00:00Z");
+
+  async function withRuns() {
+    const s = await setup({ now });
+    s.gitlab.roles.set(8, 30).set(9, 30);
+    await seedRun(s, "acme/app", { cost: 2, at: "2026-12-09T08:00:00Z" });
+    await seedRun(s, "acme/app", { cost: 1, at: "2026-12-01T08:00:00Z" });
+    await seedRun(s, "acme/infra", { cost: 0.5, at: "2026-11-20T08:00:00Z" });
+    await seedRun(s, "other/secret", { cost: 9, at: "2026-12-09T08:00:00Z" });
+    await seedLearning(s, { project: "acme/app", state: "pending" });
+    await seedLearning(s, { project: "other/secret", state: "pending" });
+    return s;
+  }
+
+  it("sums usage over visible Projects only, the last day included", async () => {
+    const s = await withRuns();
+    const { cookie } = await signIn(s);
+    const response = await get(
+      s,
+      "/api/usage?since=2026-11-01&until=2026-12-09&by=project",
+      cookie,
+    );
+    const rows = (await response.json()) as { key: string; cost_usd: number }[];
+    expect(rows.map((r) => [r.key, r.cost_usd])).toEqual([
+      ["acme/app", 3],
+      ["acme/infra", 0.5],
+    ]);
+  });
+
+  it("rejects a malformed usage query", async () => {
+    const s = await withRuns();
+    const { cookie } = await signIn(s);
+    const response = await get(
+      s,
+      "/api/usage?since=yesterday&until=2026-12-09",
+      cookie,
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("gives the overview of the visible Projects", async () => {
+    const s = await withRuns();
+    const { cookie } = await signIn(s);
+    const overview = (await (await get(s, "/api/overview", cookie)).json()) as {
+      month: string;
+      costByDay: { day: string; costUsd: number; runs: number }[];
+      monthByProject: { path: string; costUsd: number; runs: number }[];
+      caps: {
+        scope: string;
+        name: string;
+        caps: object;
+        spent: { dayCost: number; monthCost: number };
+      }[];
+      pendingLearnings: number;
+      projects: number;
+    };
+    expect(overview.month).toBe("2026-12");
+    expect(overview.costByDay).toHaveLength(30);
+    expect(overview.costByDay.at(-1)).toEqual({
+      day: "2026-12-09",
+      costUsd: 2,
+      runs: 1,
+    });
+    expect(overview.costByDay[0]?.day).toBe("2026-11-10");
+    expect(
+      overview.costByDay.find((d) => d.day === "2026-11-20")?.costUsd,
+    ).toBe(0.5);
+    expect(
+      overview.monthByProject.map((p) => [p.path, p.costUsd, p.runs]),
+    ).toEqual([["acme/app", 3, 2]]);
+    expect(overview.caps).toEqual([
+      {
+        scope: "project",
+        name: "acme/app",
+        caps: { dailyCostUsd: 50, dailyTokens: 50_000_000 },
+        spent: { dayCost: 2, dayTokens: 0, monthCost: 3, monthTokens: 0 },
+      },
+      {
+        scope: "project",
+        name: "acme/infra",
+        caps: { dailyCostUsd: 50, dailyTokens: 50_000_000 },
+        spent: { dayCost: 0, dayTokens: 0, monthCost: 0, monthTokens: 0 },
+      },
+    ]);
+    expect(overview.pendingLearnings).toBe(1);
+    expect(overview.projects).toBe(2);
+  });
+
+  it("does not count pending Learnings past their expiry", async () => {
+    const s = await withRuns();
+    const { cookie } = await signIn(s);
+    await s.sql`
+      update learning set created_at = now() - interval '31 days'
+      where state = 'pending'`;
+    const overview = (await (await get(s, "/api/overview", cookie)).json()) as {
+      pendingLearnings: number;
+    };
+    expect(overview.pendingLearnings).toBe(0);
+  });
+});

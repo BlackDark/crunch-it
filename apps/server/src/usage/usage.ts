@@ -19,6 +19,8 @@ export type UsageQuery = {
   /** Exclusive. */
   until: Date;
   by?: UsageGrouping;
+  /** Only Runs of these Project rows. */
+  projectIds?: number[];
 };
 
 const findingStates = ["open", "fixed", "dismissed"] as const;
@@ -142,6 +144,7 @@ export async function usageReport(
       where p.forge_instance_id = ${forge.value}
         and r.created_at >= ${query.since} and r.created_at < ${query.until}
         and ${pathFilter(sql, query)}
+        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
     ), calls as (
       select mc.run_id, sum(mc.input_tokens) as input,
              sum(mc.output_tokens) as output, sum(mc.cached_tokens) as cache_read,

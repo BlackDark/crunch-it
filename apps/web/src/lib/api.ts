@@ -1,0 +1,110 @@
+// Types only: erased at build time, so the bundle holds no server code.
+
+import { queryOptions } from "@tanstack/solid-query";
+import { hc, type InferResponseType } from "hono/client";
+import type { WebApi } from "../../../server/src/web/api.ts";
+
+const client = hc<WebApi>("/");
+const api = client.api;
+
+/** The session ended or never began. */
+export class SignedOut extends Error {}
+
+export class ApiError extends Error {}
+
+async function read<T>(request: Promise<Response>): Promise<T> {
+  const response = await request;
+  if (response.status === 401) throw new SignedOut();
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: string;
+    };
+    throw new ApiError(body.error ?? `${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+export type Me = InferResponseType<typeof api.me.$get, 200>;
+export type Overview = InferResponseType<typeof api.overview.$get, 200>;
+export type Project = InferResponseType<typeof api.projects.$get, 200>[number];
+export type UsageRow = InferResponseType<typeof api.usage.$get, 200>[number];
+export type Learning = InferResponseType<
+  typeof api.learnings.$get,
+  200
+>[number];
+export type Provider = InferResponseType<typeof api.providers.$get>[number];
+export type LearningState = Learning["state"];
+export type UsageBy = "project" | "group" | "day";
+export type LearningAction = "accept" | "disable" | "enable";
+
+export const meQuery = () =>
+  queryOptions({
+    queryKey: ["me"],
+    queryFn: () => read<Me>(api.me.$get()),
+    staleTime: 5 * 60_000,
+  });
+
+export const providersQuery = () =>
+  queryOptions({
+    queryKey: ["providers"],
+    queryFn: () => read<Provider[]>(api.providers.$get()),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+export const overviewQuery = () =>
+  queryOptions({
+    queryKey: ["overview"],
+    queryFn: () => read<Overview>(api.overview.$get()),
+  });
+
+export const projectsQuery = () =>
+  queryOptions({
+    queryKey: ["projects"],
+    queryFn: () => read<Project[]>(api.projects.$get()),
+  });
+
+export const usageQuery = (query: {
+  since: string;
+  until: string;
+  by: UsageBy;
+}) =>
+  queryOptions({
+    queryKey: ["usage", query],
+    queryFn: () => read<UsageRow[]>(api.usage.$get({ query })),
+  });
+
+export const learningsQuery = () =>
+  queryOptions({
+    queryKey: ["learnings"],
+    queryFn: () => read<Learning[]>(api.learnings.$get()),
+  });
+
+export const changeLearning = (id: number, action: LearningAction) =>
+  read<{ ok: true }>(
+    api.learnings[":id"][":action"].$post({
+      param: { id: String(id), action },
+    }),
+  );
+
+/** Starts the Forge's OAuth flow; the browser leaves the app. */
+export async function signIn(provider: string) {
+  const { url } = await read<{ url: string }>(
+    fetch("/api/auth/sign-in/social", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider,
+        callbackURL: "/",
+        errorCallbackURL: "/sign-in?failed=1",
+      }),
+    }),
+  );
+  window.location.assign(url);
+}
+
+/** Ends the session; a 401 means it had ended already. */
+export async function signOut() {
+  const response = await fetch("/api/auth/sign-out", { method: "POST" });
+  if (!response.ok && response.status !== 401)
+    throw new ApiError(`${response.status}`);
+}
