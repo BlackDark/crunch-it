@@ -796,7 +796,7 @@ describe("web Learning changes", () => {
 async function seedRun(
   s: Setup,
   path: string,
-  call: { cost: number | null; at: string; tokens?: number },
+  call: { cost: number | null; at: string; tokens?: number; model?: string },
 ) {
   const [cr] = await s.sql<{ id: string }[]>`
     insert into change_request (project_id, iid)
@@ -808,7 +808,8 @@ async function seedRun(
   await s.sql`
     insert into model_call (run_id, role, model, input_tokens, output_tokens,
       cached_tokens, cache_write_tokens, cost, created_at)
-    values (${run?.id ?? 0}, 'review', 'm', ${call.tokens ?? 100}, 0, 0, 0, ${call.cost}, ${call.at})`;
+    values (${run?.id ?? 0}, 'review', ${call.model ?? "m"}, ${call.tokens ?? 100}, 0, 0, 0,
+      ${call.cost}, ${call.at})`;
 }
 
 describe("web usage and budgets", () => {
@@ -883,6 +884,53 @@ describe("web usage and budgets", () => {
     ).toBe(0.5);
   });
 
+  it("sums cost per model and Purpose over visible Projects only", async () => {
+    const s = await withRuns();
+    await seedRun(s, "acme/app", {
+      cost: null,
+      at: "2026-12-08T08:00:00Z",
+      model: "local",
+    });
+    await seedRun(s, "other/secret", {
+      cost: 4,
+      at: "2026-12-08T08:00:00Z",
+      model: "local",
+    });
+    const { cookie } = await signIn(s);
+    const models = async (query: string) =>
+      (await (
+        await get(
+          s,
+          `/api/models?since=2026-11-01&until=2026-12-09&${query}`,
+          cookie,
+        )
+      ).json()) as { model?: string; purpose?: string; cost_usd: number }[];
+
+    expect(
+      (await models("by=model")).map((r) => [r.model, r.cost_usd]),
+    ).toEqual([
+      ["m", 3.5],
+      ["local", 0],
+    ]);
+    expect(
+      (await models("by=model_purpose")).map((r) => [r.model, r.purpose]),
+    ).toEqual([
+      ["m", "review"],
+      ["local", "review"],
+    ]);
+    expect(
+      (await models(`by=purpose&project=${s.projects["acme/infra"]}`)).map(
+        (r) => [r.purpose, r.cost_usd],
+      ),
+    ).toEqual([["review", 0.5]]);
+    const refused = await get(
+      s,
+      "/api/models?since=2026-11-01&until=2026-12-09&by=day",
+      cookie,
+    );
+    expect(refused.status).toBe(400);
+  });
+
   it("rejects a malformed usage query", async () => {
     const s = await withRuns();
     const { cookie } = await signIn(s);
@@ -901,6 +949,7 @@ describe("web usage and budgets", () => {
       month: string;
       costByDay: { day: string; costUsd: number; runs: number }[];
       monthByProject: { path: string; costUsd: number; runs: number }[];
+      monthByModel: { model: string; costUsd: number; share: number | null }[];
       caps: {
         scope: string;
         name: string;
@@ -924,6 +973,9 @@ describe("web usage and budgets", () => {
     expect(
       overview.monthByProject.map((p) => [p.path, p.costUsd, p.runs]),
     ).toEqual([["acme/app", 3, 2]]);
+    expect(overview.monthByModel).toEqual([
+      expect.objectContaining({ model: "m", costUsd: 3, share: 1 }),
+    ]);
     expect(overview.caps).toEqual([
       {
         scope: "project",

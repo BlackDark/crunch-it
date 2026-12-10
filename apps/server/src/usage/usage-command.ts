@@ -1,17 +1,17 @@
 import { parseArgs } from "node:util";
 import { type Result, trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { formatModelUsage, modelGroupings, modelUsage } from "./model-usage.ts";
 import {
   formatUsage,
   type UsageFormat,
-  type UsageGrouping,
   usageFormats,
   usageGroupings,
   usageReport,
 } from "./usage.ts";
 
 const usage =
-  "usage: crunch-it usage [--forge <baseUrl>] [--group <path> | --project <path>] [--since <date>] [--until <date>] [--by project|group|day] [--format table|csv|json]";
+  "usage: crunch-it usage [--forge <baseUrl>] [--group <path> | --project <path>] [--since <date>] [--until <date>] [--by project|group|day|model|purpose] [--format table|csv|json]";
 
 const fail = (error: string) => ({ ok: false as const, error });
 
@@ -79,18 +79,26 @@ export async function runUsageCommand(
   const until = date("until", values.until, now);
   if (!until.ok) return until;
   if (since.value >= until.value) return fail("--since must be before --until");
-  const by = oneOf<UsageGrouping>("by", usageGroupings, values.by);
+  const by = oneOf("by", [...usageGroupings, ...modelGroupings], values.by);
   if (!by.ok) return by;
   const format = oneOf<UsageFormat>("format", usageFormats, values.format);
   if (!format.ok) return format;
-  const rows = await usageReport(deps.sql, {
+  const query = {
     forge: values.forge,
     group: values.group === undefined ? undefined : trimSlashes(values.group),
     project: values.project,
     since: since.value,
     until: until.value,
-    by: by.value,
-  });
+  };
+  if (by.value === "model" || by.value === "purpose") {
+    const rows = await modelUsage(deps.sql, query, by.value);
+    if (!rows.ok) return rows;
+    return {
+      ok: true,
+      value: formatModelUsage(rows.value, by.value, format.value ?? "table"),
+    };
+  }
+  const rows = await usageReport(deps.sql, { ...query, by: by.value });
   if (!rows.ok) return rows;
   return { ok: true, value: formatUsage(rows.value, format.value ?? "table") };
 }

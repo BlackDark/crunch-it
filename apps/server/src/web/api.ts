@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Sql } from "../db/client.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
+import { modelUsage } from "../usage/model-usage.ts";
 import {
   findingPrecision,
   type UsageQuery,
@@ -41,6 +42,9 @@ const usageParams = z.object({
   until: day,
   by: z.enum(usageGroupings).optional(),
   project: z.coerce.number().int().optional(),
+});
+const modelParams = usageParams.omit({ by: true }).extend({
+  by: z.enum(["model", "purpose", "model_purpose"]),
 });
 const learningId = z.object({ id: z.coerce.number().int().positive() });
 
@@ -88,7 +92,7 @@ export function webApi(deps: WebApiDeps) {
   /** The visible Projects (or the one asked for) over whole UTC days. */
   const usageScope = async (
     viewer: Viewer,
-    query: z.infer<typeof usageParams>,
+    query: Omit<z.infer<typeof usageParams>, "by"> & { by?: string },
   ): Promise<UsageQuery> => {
     const projects = await projectsOf(viewer);
     return {
@@ -99,7 +103,7 @@ export function webApi(deps: WebApiDeps) {
       since: new Date(`${query.since}T00:00:00Z`),
       // Inclusive in the API: the whole last day counts.
       until: new Date(new Date(`${query.until}T00:00:00Z`).getTime() + dayMs),
-      by: query.by,
+      by: usageGroupings.find((by) => by === query.by),
     };
   };
 
@@ -153,6 +157,16 @@ export function webApi(deps: WebApiDeps) {
           );
           if (!report.ok) return c.json({ error: report.error }, 400);
           return c.json(report.value);
+        })
+        .get("/models", zValidator("query", modelParams), async (c) => {
+          const query = c.req.valid("query");
+          const rows = await modelUsage(
+            sql,
+            await usageScope(c.get("viewer"), query),
+            query.by,
+          );
+          if (!rows.ok) return c.json({ error: rows.error }, 400);
+          return c.json(rows.value);
         })
         .get("/precision", zValidator("query", usageParams), async (c) => {
           const query = c.req.valid("query");
