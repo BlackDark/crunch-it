@@ -13,8 +13,10 @@ import {
   lines,
   push,
   runReview,
+  scheduleRun,
   settledRun,
   startRunWorker,
+  statusNotes,
   submit,
 } from "../test-support/gitlab/merge-request.ts";
 import {
@@ -300,6 +302,100 @@ describe("commands", () => {
         interval: 500,
       })
       .toBe("completed");
+  });
+});
+
+describe("pause and resume answers", () => {
+  const commandAnswers = async (setup: NotesSetup) =>
+    (await botNotes(setup))
+      .filter((n) => noteMarker(n.body)?.startsWith("crunch-it:command:"))
+      .sort((a, b) => a.id - b.id)
+      .map((n) => n.body.slice(0, n.body.lastIndexOf("\n\n<!--")));
+  const statusBody = async (setup: NotesSetup) =>
+    (await statusNotes(setup))[0]?.body ?? "";
+
+  it("answers each once, also after a failed attempt, and boxes a paused merge request in the Status Comment", async () => {
+    const setup = await setUpNotes();
+    const developer = await human(setup, accessLevel.developer);
+    const bot = setup.bot.username;
+    await startRunWorker(setup, { replies: reviewReplies });
+    expect(await runReview(setup)).toEqual({ state: "completed", error: null });
+    const reviewed = await statusBody(setup);
+    expect(reviewed).not.toContain("Paused");
+
+    const first = setup.startNoteWorker({
+      timing: { ...noteTiming, backoffMs: [600_000] },
+      fetch: async (input, init) =>
+        init?.method === "POST" &&
+        /\/discussions\/[^/]+\/notes$/.test(String(input))
+          ? new Response("bad gateway", { status: 502 })
+          : fetch(input, init),
+    });
+    await setup.comment(developer, mention(setup, "pause"));
+    await expect
+      .poll(
+        async () =>
+          (
+            await setup.sql<{ reply: string | null }[]>`
+              select reply from event where kind = 'note'`
+          )[0]?.reply ?? null,
+        { timeout: 60_000, interval: 250 },
+      )
+      .toMatch(/^Paused:/);
+    await first.stop();
+    await setup.sql`
+      update event set claimed_by = null, claim_expires_at = null, not_before = null
+      where kind = 'note' and processed_at is null`;
+    setup.startNoteWorker({ owner: "n2" });
+    await setup.processed();
+
+    expect(await commandAnswers(setup)).toEqual([
+      `Paused: pushes no longer start a Review here. \`@${bot} review\` still works; \`@${bot} resume\` turns automatic Reviews back on.`,
+    ]);
+    expect(await statusBody(setup)).toMatch(
+      new RegExp(
+        `^> \\[!important\\]\\n> Paused by @${developer.username}\\. Pushes do not start a Review; comment \`@${bot} resume\` to turn it back on\\.\\n\\n`,
+      ),
+    );
+
+    await setup.comment(developer, mention(setup, "pause"));
+    await setup.comment(developer, mention(setup, "resume"));
+    await setup.processed();
+    expect((await commandAnswers(setup)).slice(1)).toEqual([
+      `Already paused: pushes do not start a Review here. \`@${bot} resume\` turns automatic Reviews back on.`,
+      "Resumed: the next push starts a Review.",
+    ]);
+    expect(await statusBody(setup)).toBe(reviewed);
+  });
+  it("boxes a merge request paused while a Run is running, also in that Run's Status Comment", async () => {
+    const setup = await setUpNotes();
+    const developer = await human(setup, accessLevel.developer);
+    await startRunWorker(setup, {
+      replies: [
+        {
+          toolCalls: [submit(finding({ message: "Line 9 looks wrong." }))],
+          delayMs: 8000,
+        },
+        ...reviewReplies.slice(1),
+      ],
+    });
+    setup.startNoteWorker();
+    await scheduleRun(setup, "review", true);
+    await expect
+      .poll(
+        async () =>
+          (await setup.sql<{ state: string }[]>`select state from run`)[0]
+            ?.state,
+        { timeout: 60_000, interval: 200 },
+      )
+      .toBe("running");
+
+    await setup.comment(developer, mention(setup, "pause"));
+    await setup.processed();
+    expect(await settledRun(setup)).toMatchObject({ state: "completed" });
+    expect(await statusBody(setup)).toMatch(
+      new RegExp(`^> \\[!important\\]\\n> Paused by @${developer.username}\\.`),
+    );
   });
 });
 

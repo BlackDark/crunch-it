@@ -12,7 +12,7 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 ## Conversation
 
 - Replies in a review thread get an answer from the agent.
-- `@bot review` and `@bot full review` start a Run, with allowed `key=value` overrides. `pause` and `resume` stop and restart automatic Runs.
+- `@bot review` and `@bot full review` start a Run, with allowed `key=value` overrides. `pause` and `resume` stop and restart automatic Runs; each answers in the thread, and a paused merge request shows a box at the top of the Status Comment.
 
 ## Configuration
 

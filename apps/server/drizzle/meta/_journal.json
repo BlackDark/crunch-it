@@ -141,6 +141,13 @@
       "when": 1796890402684,
       "tag": "0019_learning_source_web",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796920901839,
+      "tag": "0020_paused_by",
+      "breakpoints": true
     }
   ]
 }

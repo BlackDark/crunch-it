@@ -90,6 +90,8 @@ export const changeRequest = pgTable(
     draft: boolean("draft"),
     isFork: boolean("is_fork"),
     paused: boolean("paused").notNull().default(false),
+    /** The username that paused the Change Request, shown in the Status Comment. */
+    pausedBy: text("paused_by"),
     statusCommentId: bigint("status_comment_id", { mode: "number" }),
     lastReviewedSha: text("last_reviewed_sha"),
     lastReviewedTargetBranch: text("last_reviewed_target_branch"),
