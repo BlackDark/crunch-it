@@ -14,7 +14,10 @@ import { z } from "zod";
 import { type RunConfigHost, resolveRunConfig } from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
-import { learningReply } from "../learnings/learning-command.ts";
+import {
+  learningReply,
+  webLearningUrl,
+} from "../learnings/learning-command.ts";
 import {
   type ForgeAccess,
   type ForgeContext,
@@ -34,7 +37,7 @@ import {
 } from "./note-intent.ts";
 
 export type NoteHost = RunConfigHost &
-  Pick<HostConfig, "commandOverrides" | "replyMinRole">;
+  Pick<HostConfig, "commandOverrides" | "replyMinRole" | "publicUrl">;
 
 export type NoteDeps = {
   sql: Sql;
@@ -453,6 +456,7 @@ async function runLearningCommand(
       eventId: claim.eventId,
       botUsername,
       caps: deps.host.learningCaps,
+      learningUrl: webLearningUrl(deps.host, context.baseUrl),
     }),
   );
   if (!reply) return commit(deps, claim, "command");

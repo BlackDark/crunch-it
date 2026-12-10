@@ -212,3 +212,80 @@ export async function liveRole(
   if (!project) return undefined;
   return readRole(deps.forge, viewer, project);
 }
+
+/**
+ * The viewer's role on a group, read now through the Bot User of an enabled
+ * Project below it, so inherited roles count. A group with no such Project,
+ * or one the Bot User cannot see, gives no role: only admins change it.
+ */
+export async function liveGroupRole(
+  deps: AccessDeps,
+  viewer: Viewer,
+  groupPath: string,
+): Promise<number | undefined> {
+  if (viewer.admin) return accessLevels.owner;
+  const [project] = await deps.sql<{ secretRef: string }[]>`
+    select c.secret_ref as "secretRef"
+    from project p join forge_credential c on c.id = p.credential_id
+    where p.forge_instance_id = ${viewer.forgeInstanceId} and p.enabled
+      and starts_with(p.path, ${`${groupPath}/`})
+    order by p.id limit 1`;
+  const token = project && deps.forge.env[project.secretRef];
+  if (token === undefined) return project ? undefined : 0;
+  const member = await gitlabClient(viewer.baseUrl, token, {
+    fetch: deps.forge.fetch,
+  }).groupMember(groupPath, viewer.forgeUserId);
+  if (member.ok) return member.value.access_level;
+  return member.status === 404 || member.status === 403 ? 0 : undefined;
+}
+
+const groupRoleCache = new Map<string, { level: number; at: number }>();
+
+/**
+ * The viewer's roles on groups, for showing what they may change: answers
+ * are kept as long as the Project list. A change reads the role again.
+ */
+export async function groupRoles(
+  deps: AccessDeps,
+  viewer: Viewer,
+  groupPaths: string[],
+  now = new Date(),
+): Promise<Map<string, number | undefined>> {
+  const roles = new Map<string, number | undefined>();
+  const due: string[] = [];
+  for (const path of new Set(groupPaths)) {
+    const cached = groupRoleCache.get(`${viewer.userId}:${path}`);
+    if (cached && now.getTime() - cached.at <= accessTtlMs)
+      roles.set(path, cached.level);
+    else due.push(path);
+  }
+  let next = 0;
+  const lookup = async () => {
+    while (next < due.length) {
+      const path = due[next++] as string;
+      const level = await liveGroupRole(deps, viewer, path);
+      roles.set(path, level);
+      if (level !== undefined)
+        groupRoleCache.set(`${viewer.userId}:${path}`, {
+          level,
+          at: now.getTime(),
+        });
+    }
+  };
+  await Promise.all(Array.from({ length: lookups }, lookup));
+  if (groupRoleCache.size > 10_000) groupRoleCache.clear();
+  return roles;
+}
+
+/** Every group above the Projects' paths, outermost first. */
+export function groupsAbove(projects: Pick<VisibleProject, "path">[]) {
+  const groups = new Set<string>();
+  for (const { path } of projects) {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++)
+      groups.add(parts.slice(0, i).join("/"));
+  }
+  return [...groups].sort(
+    (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
+  );
+}

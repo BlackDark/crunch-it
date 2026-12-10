@@ -17,6 +17,10 @@ type FakeGitlab = {
   roles: Map<number, number>;
   /** Project external ids whose member lookup answers 500. */
   failing: Set<number>;
+  /** Access level of user 77 per group path; absent is 404. */
+  groupRoles: Map<string, number>;
+  /** Group paths the Bot User cannot read: 403. */
+  hiddenGroups: Set<string>;
   memberCalls: number;
   tokenRequests: URLSearchParams[];
 };
@@ -26,6 +30,8 @@ async function fakeGitlab(): Promise<FakeGitlab> {
   const state = {
     roles: new Map<number, number>(),
     failing: new Set<number>(),
+    groupRoles: new Map<string, number>(),
+    hiddenGroups: new Set<string>(),
     memberCalls: 0,
     tokenRequests: [] as URLSearchParams[],
   };
@@ -60,6 +66,17 @@ async function fakeGitlab(): Promise<FakeGitlab> {
       if (state.failing.has(Number(c.req.param("id"))))
         return c.json({ message: "500" }, 500);
       const level = state.roles.get(Number(c.req.param("id")));
+      if (c.req.param("user") !== "77" || level === undefined)
+        return c.json({ message: "404 Not found" }, 404);
+      return c.json({ id: 77, username: "ada", access_level: level });
+    })
+    .get("/api/v4/groups/:group/members/all/:user", (c) => {
+      if (c.req.header("private-token") !== "bot-token")
+        return c.json({ message: "401" }, 401);
+      const group = decodeURIComponent(c.req.param("group"));
+      if (state.hiddenGroups.has(group))
+        return c.json({ message: "403 Forbidden" }, 403);
+      const level = state.groupRoles.get(group);
       if (c.req.param("user") !== "77" || level === undefined)
         return c.json({ message: "404 Not found" }, 404);
       return c.json({ id: 77, username: "ada", access_level: level });
@@ -178,6 +195,19 @@ const get = (s: Setup, path: string, cookie: string) =>
 
 const post = (s: Setup, path: string, cookie: string, origin = publicUrl) =>
   s.app.request(path, { method: "POST", headers: { cookie, origin } });
+
+const send = (
+  s: Setup,
+  method: "POST" | "PUT",
+  path: string,
+  cookie: string,
+  body: object,
+) =>
+  s.app.request(path, {
+    method,
+    headers: { cookie, origin: publicUrl, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 describe("web sign-in", () => {
   it("lists one provider per Forge with an OAuth client", async () => {
@@ -550,6 +580,210 @@ describe("web Learnings", () => {
       "https://evil.example.com",
     );
     expect(response.status).toBe(403);
+  });
+});
+
+describe("web Learning changes", () => {
+  const learning = async (s: Setup, id: number) =>
+    (
+      await s.sql`
+        select scope, project_id::int as "projectId", group_path as "groupPath",
+               text, state, source, author
+        from learning where id = ${id}`
+    )[0];
+
+  it("lists the groups above visible Projects with whether the user maintains them", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    s.gitlab.roles.set(9, 30);
+    s.gitlab.groupRoles.set("acme", 40);
+    const { cookie } = await signIn(s);
+    const groups = await (await get(s, "/api/groups", cookie)).json();
+    expect(groups).toEqual([{ path: "acme", canEdit: true }]);
+    const id = await seedLearning(s, { group: "acme", state: "active" });
+    const listed = (await (await get(s, "/api/learnings", cookie)).json()) as {
+      id: number;
+      canEdit: boolean;
+    }[];
+    expect(listed).toEqual([expect.objectContaining({ id, canEdit: true })]);
+  });
+
+  it("creates active Learnings of a maintained Project and group, and refuses the rest", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    s.gitlab.roles.set(9, 30);
+    s.gitlab.groupRoles.set("acme", 30);
+    const { cookie } = await signIn(s);
+    const project = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "project",
+      projectId: s.projects["acme/app"],
+      text: "  Money in cents ",
+    });
+    expect(project.status).toBe(201);
+    const { id } = (await project.json()) as { id: number };
+    expect(await learning(s, id)).toEqual({
+      scope: "project",
+      projectId: s.projects["acme/app"],
+      groupPath: null,
+      text: "Money in cents",
+      state: "active",
+      source: "web",
+      author: "ada",
+    });
+    const developer = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "project",
+      projectId: s.projects["acme/infra"],
+      text: "Rule",
+    });
+    expect(developer.status).toBe(403);
+    expect(await developer.json()).toEqual({
+      error: "Changing Learnings of acme/infra needs the Maintainer role.",
+    });
+    const group = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "group",
+      groupPath: "acme",
+      text: "Rule",
+    });
+    expect(group.status).toBe(403);
+    s.gitlab.groupRoles.set("acme", 50);
+    const owner = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "group",
+      groupPath: "acme",
+      text: "Rule",
+    });
+    expect(owner.status).toBe(201);
+    const hidden = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "group",
+      groupPath: "other",
+      text: "Rule",
+    });
+    expect(hidden.status).toBe(404);
+    const empty = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "project",
+      projectId: s.projects["acme/app"],
+      text: "   ",
+    });
+    expect(empty.status).toBe(400);
+    expect(await empty.json()).toEqual({ error: "A rule cannot be empty." });
+  });
+
+  it("edits a Learning within the byte cap, but not an expired one", async () => {
+    const s = await setup();
+    s.host.learningCaps.maxActiveBytes = 20;
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, {
+      project: "acme/app",
+      state: "active",
+      text: "Use tabs",
+    });
+    const { cookie } = await signIn(s);
+    const edit = (text: string) =>
+      send(s, "PUT", `/api/learnings/${id}`, cookie, { text });
+    expect((await edit("Use two spaces")).status).toBe(200);
+    expect((await learning(s, id))?.text).toBe("Use two spaces");
+    const tooLong = await edit("Use two spaces, always");
+    expect(tooLong.status).toBe(409);
+    expect(await tooLong.json()).toEqual({
+      error: "The Project reached its cap of 20 bytes of active Learnings.",
+    });
+    await s.sql`update learning set state = 'expired' where id = ${id}`;
+    expect((await edit("Tabs")).status).toBe(409);
+  });
+
+  it("promotes an active Project Learning to a group above it, which needs both roles", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, { project: "acme/app", state: "active" });
+    const pending = await seedLearning(s, {
+      project: "acme/app",
+      state: "pending",
+    });
+    const { cookie } = await signIn(s);
+    const promote = (learningId: number, groupPath: string) =>
+      send(s, "POST", `/api/learnings/${learningId}/promote`, cookie, {
+        groupPath,
+      });
+    expect((await promote(id, "acme")).status).toBe(403);
+    s.gitlab.groupRoles.set("acme", 40);
+    expect((await promote(id, "other")).status).toBe(409);
+    expect((await promote(pending, "acme")).status).toBe(409);
+    expect((await promote(id, "acme")).status).toBe(200);
+    expect(await learning(s, id)).toEqual(
+      expect.objectContaining({
+        scope: "group",
+        projectId: null,
+        groupPath: "acme",
+        state: "active",
+      }),
+    );
+  });
+
+  it("disables and enables a group Learning as a group Maintainer, never accepts one", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    s.gitlab.groupRoles.set("acme", 40);
+    const id = await seedLearning(s, { group: "acme", state: "active" });
+    const { cookie } = await signIn(s);
+    expect((await post(s, `/api/learnings/${id}/disable`, cookie)).status).toBe(
+      200,
+    );
+    expect((await learning(s, id))?.state).toBe("disabled");
+    expect((await post(s, `/api/learnings/${id}/enable`, cookie)).status).toBe(
+      200,
+    );
+    expect((await learning(s, id))?.state).toBe("active");
+    expect((await post(s, `/api/learnings/${id}/accept`, cookie)).status).toBe(
+      409,
+    );
+  });
+
+  it("leaves a group the Bot User cannot read to admins", async () => {
+    const s = await setup({ admins: ["ADA"] });
+    s.gitlab.hiddenGroups.add("acme");
+    const id = await seedLearning(s, { group: "acme", state: "active" });
+    const { cookie } = await signIn(s);
+    expect((await post(s, `/api/learnings/${id}/disable`, cookie)).status).toBe(
+      200,
+    );
+
+    const t = await setup();
+    t.gitlab.roles.set(8, 50);
+    t.gitlab.hiddenGroups.add("acme");
+    const other = await seedLearning(t, { group: "acme", state: "active" });
+    const signedIn = await signIn(t);
+    const refused = await post(
+      t,
+      `/api/learnings/${other}/disable`,
+      signedIn.cookie,
+    );
+    expect(refused.status).toBe(403);
+  });
+
+  it("restores a reset of a maintained Project and lists its reset id", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await seedLearning(s, { project: "acme/app", state: "active" });
+    await s.sql`
+      update learning set state = 'disabled', state_before_reset = 'active',
+        reset_id = 7
+      where id = ${id}`;
+    const secret = await seedLearning(s, {
+      project: "other/secret",
+      state: "active",
+    });
+    await s.sql`
+      update learning set state = 'disabled', state_before_reset = 'active',
+        reset_id = 8
+      where id = ${secret}`;
+    const { cookie } = await signIn(s);
+    const listed = (await (await get(s, "/api/learnings", cookie)).json()) as {
+      resetId: number | null;
+    }[];
+    expect(listed.map((l) => l.resetId)).toEqual([7]);
+    expect((await post(s, "/api/resets/8/restore", cookie)).status).toBe(404);
+    const restored = await post(s, "/api/resets/7/restore", cookie);
+    expect(await restored.json()).toEqual({ restored: 1, overCap: 0 });
+    expect((await learning(s, id))?.state).toBe("active");
   });
 });
 

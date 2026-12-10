@@ -1,0 +1,1 @@
+ALTER TYPE "public"."learning_source" ADD VALUE 'web';

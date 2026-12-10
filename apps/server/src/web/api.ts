@@ -9,7 +9,13 @@ import { editLevel, type Viewer, viewerOf, visibleProjects } from "./access.ts";
 import { signInForges, type WebAuth } from "./auth.ts";
 import {
   changeViewerLearning,
+  createViewerLearning,
+  editViewerLearning,
   learningActions,
+  promoteViewerLearning,
+  restoreViewerReset,
+  ruleText,
+  viewerGroups,
   viewerLearnings,
 } from "./learnings.ts";
 import { dayMs, overviewOf } from "./overview.ts";
@@ -25,6 +31,17 @@ export type WebApiDeps = {
 type Env = { Variables: { viewer: Viewer } };
 
 const day = z.iso.date();
+const learningId = z.object({ id: z.coerce.number().int().positive() });
+
+/** A JSON body; a refusal names the first problem, like every other error. */
+const json = <T extends z.ZodType>(schema: T) =>
+  zValidator("json", schema, (result, c) => {
+    if (!result.success)
+      return c.json(
+        { error: result.error.issues[0]?.message ?? "invalid request" },
+        400,
+      );
+  });
 
 /**
  * The web app's JSON API under `/api`: sign-in through Better Auth, then the
@@ -136,31 +153,121 @@ export function webApi(deps: WebApiDeps) {
         .get("/learnings", async (c) => {
           const viewer = c.get("viewer");
           const projects = await projectsOf(viewer);
-          return c.json(await viewerLearnings(sql, viewer, projects));
+          return c.json(await viewerLearnings(access, viewer, projects));
         })
+        .get("/groups", async (c) => {
+          const viewer = c.get("viewer");
+          const projects = await projectsOf(viewer);
+          return c.json(await viewerGroups(access, viewer, projects));
+        })
+        .post(
+          "/learnings",
+          json(
+            z.discriminatedUnion("scope", [
+              z.object({
+                scope: z.literal("project"),
+                projectId: z.number().int().positive(),
+                text: ruleText,
+              }),
+              z.object({
+                scope: z.literal("group"),
+                groupPath: z.string().min(1),
+                text: ruleText,
+              }),
+            ]),
+          ),
+          async (c) => {
+            const viewer = c.get("viewer");
+            const projects = await projectsOf(viewer);
+            const created = await createViewerLearning(
+              access,
+              viewer,
+              projects,
+              c.req.valid("json"),
+            );
+            if (!created.ok)
+              return c.json({ error: created.error }, created.status);
+            return c.json({ id: created.id }, 201);
+          },
+        )
+        .put(
+          "/learnings/:id",
+          zValidator("param", learningId),
+          json(z.object({ text: ruleText })),
+          async (c) => {
+            const viewer = c.get("viewer");
+            const projects = await projectsOf(viewer);
+            const edited = await editViewerLearning(
+              access,
+              viewer,
+              projects,
+              c.req.valid("param").id,
+              c.req.valid("json").text,
+            );
+            if (!edited.ok)
+              return c.json({ error: edited.error }, edited.status);
+            return c.json({ ok: true });
+          },
+        )
+        .post(
+          "/learnings/:id/promote",
+          zValidator("param", learningId),
+          json(z.object({ groupPath: z.string().min(1) })),
+          async (c) => {
+            const viewer = c.get("viewer");
+            const projects = await projectsOf(viewer);
+            const promoted = await promoteViewerLearning(
+              access,
+              viewer,
+              projects,
+              c.req.valid("param").id,
+              c.req.valid("json").groupPath,
+            );
+            if (!promoted.ok)
+              return c.json({ error: promoted.error }, promoted.status);
+            return c.json({ ok: true });
+          },
+        )
         .post(
           "/learnings/:id/:action",
           zValidator(
             "param",
-            z.object({
-              id: z.coerce.number().int().positive(),
-              action: z.enum(learningActions),
-            }),
+            learningId.extend({ action: z.enum(learningActions) }),
           ),
           async (c) => {
             const viewer = c.get("viewer");
             const { id, action } = c.req.valid("param");
             const projects = await projectsOf(viewer);
-            const result = await changeViewerLearning(
+            const changed = await changeViewerLearning(
               access,
               viewer,
               projects,
               id,
               action,
             );
-            if (!result.ok)
-              return c.json({ error: result.error }, result.status);
+            if (!changed.ok)
+              return c.json({ error: changed.error }, changed.status);
             return c.json({ ok: true });
+          },
+        )
+        .post(
+          "/resets/:id/restore",
+          zValidator("param", learningId),
+          async (c) => {
+            const viewer = c.get("viewer");
+            const projects = await projectsOf(viewer);
+            const restored = await restoreViewerReset(
+              access,
+              viewer,
+              projects,
+              c.req.valid("param").id,
+            );
+            if (!restored.ok)
+              return c.json({ error: restored.error }, restored.status);
+            return c.json({
+              restored: restored.restored,
+              overCap: restored.overCap,
+            });
           },
         ),
     );

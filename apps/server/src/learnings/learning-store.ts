@@ -23,7 +23,7 @@ export type LearningTarget = {
 export type GroupTarget = { forgeInstanceId: number; groupPath: string };
 
 export type LearningState = "pending" | "active" | "disabled" | "expired";
-export type LearningSource = "command" | "finding" | "cli";
+export type LearningSource = "command" | "finding" | "cli" | "web";
 
 export type Learning = {
   id: number;
@@ -56,6 +56,13 @@ export type LearningRefusal =
   | { kind: "unknown" }
   | { kind: "not_pending"; state: LearningState }
   | { kind: "cap"; cap: "active" | "active bytes" | "pending"; limit: number };
+
+/** Refusals of the edits only the web app makes. */
+export type EditRefusal =
+  | LearningRefusal
+  /** The Learning is in a state the change does not apply to. */
+  | { kind: "wrong_state"; state: LearningState }
+  | { kind: "not_above"; groupPath: string };
 
 /** Pending Learnings expire this long after creation, when Learnings are read. */
 export const pendingDays = 30;
@@ -388,6 +395,112 @@ export function setLearningState(
   });
 }
 
+/**
+ * Replaces the text of a Learning that is not expired. An active Project
+ * Learning checks the byte cap with its new text in place of the old.
+ */
+export function editLearning(
+  sql: Sql,
+  id: number,
+  text: string,
+  caps: LearningCaps,
+): Promise<Result<Learning, EditRefusal>> {
+  return atomic(sql, async (tx) => {
+    await expirePending(tx);
+    const row = await lockedLearning(tx, id, async () => {
+      const [found] = await tx<
+        (Reactivated & { state: LearningState; path: string | null })[]
+      >`
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state, p.path
+        from learning l left join project p on p.id = l.project_id
+        where l.id = ${id} for update of l`;
+      return found;
+    });
+    if (!row)
+      return { ok: false as const, error: { kind: "unknown" as const } };
+    if (row.state === "expired")
+      return {
+        ok: false as const,
+        error: { kind: "wrong_state" as const, state: row.state },
+      };
+    if (row.state === "active" && row.projectId !== null) {
+      const target = {
+        forgeInstanceId: Number(row.forgeInstanceId),
+        projectId: Number(row.projectId),
+        projectPath: row.path ?? "",
+      };
+      const [active] = await tx<{ bytes: number }[]>`
+        select coalesce(sum(octet_length(text)), 0)::int as bytes
+        from learning
+        where state = 'active' and id <> ${id} and ${reaching(tx, target)}`;
+      if ((active?.bytes ?? 0) + Buffer.byteLength(text) > caps.maxActiveBytes)
+        return {
+          ok: false as const,
+          error: {
+            kind: "cap" as const,
+            cap: "active bytes" as const,
+            limit: caps.maxActiveBytes,
+          },
+        };
+    }
+    const [updated] = await tx<Learning[]>`
+      update learning set text = ${text}, updated_at = now()
+      where id = ${id}
+      returning ${columns(tx)}`;
+    return { ok: true as const, value: updated as Learning };
+  });
+}
+
+/**
+ * Turns an active Project Learning into a Learning of a group above the
+ * Project, so it reaches every Project below that group.
+ */
+export function promoteLearning(
+  sql: Sql,
+  id: number,
+  groupPath: string,
+): Promise<Result<Learning, EditRefusal>> {
+  return atomic(sql, async (tx) => {
+    const row = await lockedLearning(tx, id, async () => {
+      const [found] = await tx<
+        (Reactivated & { state: LearningState; path: string | null })[]
+      >`
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state, p.path
+        from learning l left join project p on p.id = l.project_id
+        where l.id = ${id} for update of l`;
+      return found;
+    });
+    if (!row || row.projectId === null)
+      return { ok: false as const, error: { kind: "unknown" as const } };
+    if (row.state !== "active")
+      return {
+        ok: false as const,
+        error: { kind: "wrong_state" as const, state: row.state },
+      };
+    if (!(row.path ?? "").startsWith(`${groupPath}/`))
+      return {
+        ok: false as const,
+        error: { kind: "not_above" as const, groupPath },
+      };
+    const [updated] = await tx<Learning[]>`
+      update learning set scope = 'group', project_id = null,
+        group_path = ${groupPath}, updated_at = now()
+      where id = ${id}
+      returning ${columns(tx)}`;
+    return { ok: true as const, value: updated as Learning };
+  });
+}
+
+/** The Project a reset belongs to; a reset only ever covers one. */
+export async function resetProject(sql: Sql, resetId: number) {
+  const [row] = await sql<{ projectId: string }[]>`
+    select project_id as "projectId" from learning
+    where reset_id = ${resetId} and project_id is not null limit 1`;
+  return row ? Number(row.projectId) : undefined;
+}
+
 const order = (db: Db) => db`
   order by (scope = 'project'), length(group_path), state = 'pending',
     coalesce(confirmed_at, created_at), id`;
@@ -467,6 +580,8 @@ export type OwnedLearning = ListedLearning & {
   source: LearningSource;
   confirmedBy: string | null;
   updatedAt: Date;
+  /** The reset that disabled it, while it can be restored. */
+  resetId: number | null;
   /** Where it was proposed: the Change Request and, for one from a Finding, the Finding. */
   origin: {
     projectPath: string;
@@ -497,7 +612,7 @@ export async function learningsOf(
     with owned as (
       select ${columns(sql)}, ${stale(sql)}, project_id::int as "projectId",
              source, confirmed_by as "confirmedBy", updated_at as "updatedAt",
-             source_finding_id, source_event_id
+             reset_id::int as "resetId", source_finding_id, source_event_id
       from learning
       where project_id = any(${ids})
          or (scope = 'group' and forge_instance_id = ${forgeInstanceId}
@@ -507,7 +622,7 @@ export async function learningsOf(
     select owned.id, owned.scope, owned."groupPath", owned.text, owned.state,
            owned.author, owned."createdAt", owned."confirmedAt",
            owned."lastAppliedAt", owned.stale, owned."projectId", owned.source,
-           owned."confirmedBy", owned."updatedAt",
+           owned."confirmedBy", owned."updatedAt", owned."resetId",
            case when cr.id is null then null else json_build_object(
              'projectPath', p.path,
              'changeRequestIid', cr.iid,

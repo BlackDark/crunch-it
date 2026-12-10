@@ -169,7 +169,11 @@ export async function publishLearnings(
   context: ForgeContext,
   run: { id: number; changeRequestId: number },
   planned: PlannedLearnings,
-  options: { caps: LearningCaps; verify: () => Promise<boolean> },
+  options: {
+    caps: LearningCaps;
+    verify: () => Promise<boolean>;
+    learningUrl?: (id: number) => string;
+  },
 ): Promise<GitlabResult<string[]>> {
   await markApplied(sql, planned.applied);
   const notices =
@@ -214,7 +218,11 @@ export async function publishLearnings(
     if (proposed.value.state !== "pending") continue;
     replies.push({
       discussionId,
-      text: stated(proposed.value, context.botUsername ?? "crunch-it"),
+      text: stated(
+        proposed.value,
+        context.botUsername ?? "crunch-it",
+        options.learningUrl,
+      ),
       marker: learningMarker(proposed.value.id),
     });
   }

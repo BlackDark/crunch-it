@@ -318,6 +318,12 @@ export function gitlabClient(
         "GET",
         `projects/${projectId}/members/all/${userId}`,
       ),
+    /** Includes members inherited from parent groups; 404 when not a member. */
+    groupMember: (groupPath: string, userId: number) =>
+      single<{ id: number; access_level: number }>(
+        "GET",
+        `groups/${id(groupPath)}/members/all/${userId}`,
+      ),
     discussion: (projectId: number, iid: number, discussionId: string) =>
       single<GitlabDiscussion>(
         "GET",

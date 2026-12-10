@@ -324,6 +324,7 @@ export const learningSource = pgEnum("learning_source", [
   "command",
   "finding",
   "cli",
+  "web",
 ]);
 
 export const learningResetId = pgSequence("learning_reset_id");

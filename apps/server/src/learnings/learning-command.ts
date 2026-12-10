@@ -1,4 +1,9 @@
-import type { LearningCaps } from "@crunch-it/core";
+import {
+  findForge,
+  type HostConfig,
+  type LearningCaps,
+  trimSlashes,
+} from "@crunch-it/core";
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import type { LearningCommand } from "../notes/note-intent.ts";
@@ -25,6 +30,8 @@ export type LearningInput = {
   eventId: number;
   botUsername: string;
   caps: LearningCaps;
+  /** The web app's page of a Learning, when the Forge signs in there. */
+  learningUrl?: (id: number) => string;
 };
 
 export type LearningReply = { refused: boolean; text: string };
@@ -51,17 +58,38 @@ function refusalText(error: LearningRefusal, id?: number) {
   }
 }
 
-/** A Learning's new state; a pending one with the command that confirms it. */
-export function stated(learning: Learning, botUsername: string) {
+/**
+ * A Learning's new state; a pending one with the command that confirms it,
+ * and its page in the web app when there is one.
+ */
+export function stated(
+  learning: Learning,
+  botUsername: string,
+  learningUrl?: (id: number) => string,
+) {
   if (learning.state === "active")
     return `Learning #${learning.id} is active:\n\n${quote(learning.text)}`;
+  const command = `\`@${botUsername} learn accept ${learning.id}\``;
   return [
     `Proposed Learning #${learning.id}:`,
     "",
     quote(learning.text),
     "",
-    `A Maintainer confirms it with \`@${botUsername} learn accept ${learning.id}\``,
+    learningUrl
+      ? `A Maintainer confirms it with ${command} or [in the web app](${learningUrl(learning.id)}).`
+      : `A Maintainer confirms it with ${command}`,
   ].join("\n");
+}
+
+/** The web app's page of a Learning, when the Forge has web sign-in. */
+export function webLearningUrl(
+  host: Pick<HostConfig, "publicUrl" | "forges">,
+  baseUrl: string,
+) {
+  if (host.publicUrl === undefined || !findForge(host.forges, baseUrl)?.oauth)
+    return undefined;
+  const app = trimSlashes(host.publicUrl);
+  return (id: number) => `${app}/learnings?state=all&id=${id}`;
 }
 
 function listed(learnings: ListedLearning[]) {
@@ -109,7 +137,7 @@ export async function learningReply(
         input.caps,
       );
       return added.ok
-        ? answer(stated(added.value, input.botUsername))
+        ? answer(stated(added.value, input.botUsername, input.learningUrl))
         : refusal(refusalText(added.error));
     }
     case "accept": {
@@ -121,7 +149,7 @@ export async function learningReply(
         input.caps,
       );
       return accepted.ok
-        ? answer(stated(accepted.value, input.botUsername))
+        ? answer(stated(accepted.value, input.botUsername, input.learningUrl))
         : refusal(refusalText(accepted.error, command.id));
     }
     case "forget": {

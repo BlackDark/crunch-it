@@ -1,5 +1,6 @@
 import {
   type Finding,
+  type HostConfig,
   type LearningCaps,
   type Resolution as Resolved,
   type ReviewerGuide,
@@ -11,6 +12,7 @@ import {
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
+import { webLearningUrl } from "../learnings/learning-command.ts";
 import { markApplied } from "../learnings/learning-store.ts";
 import type { ClaimedRun, Lease, RunOutcome } from "../scheduling/worker.ts";
 import type { FingerprintedFinding } from "./fingerprint.ts";
@@ -290,7 +292,10 @@ async function approve(
 export type PublishRunDeps = {
   sql: Sql;
   diffRefsRetryMs?: number;
-  host: { learningCaps: LearningCaps; learningsAllowed: boolean };
+  host: { learningCaps: LearningCaps; learningsAllowed: boolean } & Pick<
+    HostConfig,
+    "publicUrl" | "forges"
+  >;
 };
 
 async function publishReviewPlan(
@@ -365,7 +370,11 @@ async function publishReviewPlan(
         context,
         run,
         plan.learnings ?? { applied: [], proposals: [] },
-        { caps: deps.host.learningCaps, verify: () => lease.verify() },
+        {
+          caps: deps.host.learningCaps,
+          verify: () => lease.verify(),
+          learningUrl: webLearningUrl(deps.host, context.baseUrl),
+        },
       )
     : { ok: true as const, value: [] };
   if (!learned.ok) return failure(learned);
