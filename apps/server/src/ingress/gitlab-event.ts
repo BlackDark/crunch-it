@@ -5,7 +5,7 @@ const change = <T extends z.ZodType>(value: T) =>
 
 const mergeRequestPayload = z.object({
   object_kind: z.literal("merge_request"),
-  user: z.object({ id: z.number() }),
+  user: z.object({ id: z.number(), username: z.string().nullish() }),
   project: z.object({ id: z.number() }),
   object_attributes: z.object({
     iid: z.number(),
@@ -31,6 +31,7 @@ const mergeRequestPayload = z.object({
 
 const notePayload = z.object({
   object_kind: z.literal("note"),
+  user: z.object({ id: z.number(), username: z.string().nullish() }).nullish(),
   project: z.object({ id: z.number() }),
   object_attributes: z.object({
     action: z.string().optional(),
@@ -39,7 +40,11 @@ const notePayload = z.object({
     system: z.boolean().nullish(),
   }),
   merge_request: z
-    .object({ iid: z.number(), title: z.string().nullish() })
+    .object({
+      iid: z.number(),
+      title: z.string().nullish(),
+      author_id: z.number().nullish(),
+    })
     .nullish(),
 });
 
@@ -51,6 +56,8 @@ const gitlabPayload = z.discriminatedUnion("object_kind", [
 export type ChangeRequestFields = {
   title: string | null;
   authorId: number | null;
+  /** Set only when the author sent the webhook: `user` is whoever acted. */
+  authorUsername: string | null;
   sourceBranch: string | null;
   targetBranch: string | null;
   headSha: string | null;
@@ -72,7 +79,12 @@ export type IngressDecision =
         | { outcome: "ignored" }
         | null;
     }
-  | { kind: "note"; iid: number; title: string | null };
+  | {
+      kind: "note";
+      iid: number;
+      title: string | null;
+      authorUsername: string | null;
+    };
 
 export type ParsedPayload = {
   projectExternalId: number;
@@ -81,6 +93,12 @@ export type ParsedPayload = {
 
 type MergeRequestPayload = z.infer<typeof mergeRequestPayload>;
 type NotePayload = z.infer<typeof notePayload>;
+
+/** The sender's username when the sender opened the Change Request. */
+const authorUsername = (
+  user: { id: number; username?: string | null } | null | undefined,
+  authorId: number | null | undefined,
+) => (user && user.id === authorId ? (user.username ?? null) : null);
 
 function mergeRequestStore(
   payload: MergeRequestPayload,
@@ -121,6 +139,7 @@ function decideMergeRequest(
     fields: {
       title: attributes.title ?? null,
       authorId: attributes.author_id ?? null,
+      authorUsername: authorUsername(payload.user, attributes.author_id),
       sourceBranch: attributes.source_branch ?? null,
       targetBranch: attributes.target_branch ?? null,
       headSha: attributes.last_commit?.id ?? null,
@@ -148,7 +167,12 @@ function decideNote(
     attributes.system !== true &&
     attributes.author_id !== botUserId;
   return stored && mergeRequest
-    ? { kind: "note", iid: mergeRequest.iid, title: mergeRequest.title ?? null }
+    ? {
+        kind: "note",
+        iid: mergeRequest.iid,
+        title: mergeRequest.title ?? null,
+        authorUsername: authorUsername(payload.user, mergeRequest.author_id),
+      }
     : { kind: "drop" };
 }
 

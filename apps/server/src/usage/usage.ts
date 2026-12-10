@@ -26,6 +26,8 @@ export type UsageQuery = {
   by?: UsageGrouping;
   /** Only Runs of these Project rows. */
   projectIds?: number[];
+  /** Only Change Requests this user opened; `null` for those with no known author. */
+  author?: string | null;
 };
 
 const findingStates = ["open", "fixed", "dismissed"] as const;
@@ -77,6 +79,13 @@ export function pathFilter(sql: Sql, query: UsageQuery) {
   if (query.group !== undefined)
     return sql`starts_with(r.project_path, ${`${query.group}/`})`;
   return sql`true`;
+}
+
+/** The author part of a selection, over `cr` (change_request). */
+export function authorFilter(sql: Sql, query: Pick<UsageQuery, "author">) {
+  if (query.author === undefined) return sql`true`;
+  if (query.author === null) return sql`cr.author_username is null`;
+  return sql`lower(cr.author_username) = lower(${query.author})`;
 }
 
 /** The Forge a selection is on; an error when it spans several. */
@@ -159,6 +168,7 @@ export async function usageReport(
         and r.created_at >= ${query.since} and r.created_at < ${query.until}
         and ${pathFilter(sql, query)}
         and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+        and ${authorFilter(sql, query)}
     ), calls as (
       select mc.run_id, sum(mc.input_tokens) as input,
              sum(mc.output_tokens) as output, sum(mc.cached_tokens) as cache_read,
@@ -244,6 +254,7 @@ export async function findingPrecision(
       and f.state in ${sql(findingStates)}
       and ${pathFilter(sql, query)}
       and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+      and ${authorFilter(sql, query)}
     group by f.category
     order by count(*) desc, f.category`;
   return {

@@ -1,6 +1,7 @@
 import { trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import { modelCallGroups } from "../usage/model-usage.ts";
+import { authorFilter } from "../usage/usage.ts";
 import { editLevel, type VisibleProject } from "./access.ts";
 
 export const changeRequestSorts = [
@@ -9,6 +10,7 @@ export const changeRequestSorts = [
   "runs",
   "findings",
   "last",
+  "author",
 ] as const;
 export type ChangeRequestSort = (typeof changeRequestSorts)[number];
 /** `unknown` is a Change Request only comments were received for. */
@@ -47,6 +49,13 @@ export type ChangeRequestQuery = {
   state?: (typeof changeRequestStates)[number];
   /** Matched against the title, case ignored. */
   search?: string;
+  /** Only Change Requests this user opened; `null` for an unknown author. */
+  author?: string | null;
+  /**
+   * Projects whose authors the viewer may see; none when `showAuthors` is
+   * off. Other rows carry no author and sort as if they had none.
+   */
+  authorProjects: number[];
   sort: ChangeRequestSort;
   desc: boolean;
   page: number;
@@ -55,16 +64,23 @@ export type ChangeRequestQuery = {
 const forgeUrl = (baseUrl: string, path: string, iid: number) =>
   `${trimSlashes(baseUrl)}/${path}/-/merge_requests/${iid}`;
 
-const orderBy = (sql: Sql, sort: ChangeRequestSort, desc: boolean) => {
+const shownAuthor = (sql: Sql, authorProjects: number[]) =>
+  sql`case when p.id = any(${authorProjects}) then cr.author_username end`;
+
+const orderBy = (sql: Sql, query: ChangeRequestQuery) => {
   const column = {
     cost: sql`ranged.cost`,
     total: sql`totals.total`,
     runs: sql`ranged.runs`,
     findings: sql`coalesce(found.findings, 0)`,
     last: sql`totals.last_run`,
-  }[sort];
+    // Hidden authors sort with the unknown ones, so the order reveals none.
+    author: sql`lower(${shownAuthor(sql, query.authorProjects)})`,
+  }[query.sort];
   // The id breaks ties, so a page never repeats or skips a row.
-  return desc ? sql`${column} desc, cr.id desc` : sql`${column} asc, cr.id asc`;
+  return query.desc
+    ? sql`${column} desc nulls last, cr.id desc`
+    : sql`${column} asc nulls last, cr.id asc`;
 };
 
 /**
@@ -100,6 +116,8 @@ export async function changeRequestList(
       totalCost: number;
       totalIsLowerBound: boolean;
       lastRunAt: Date;
+      author: string | null;
+      authorShown: boolean;
       count: number;
     }[]
   >`
@@ -137,6 +155,8 @@ export async function changeRequestList(
       coalesce(found.findings, 0)::int as findings, ranged.cost,
       ranged.unpriced as "costIsLowerBound", totals.total as "totalCost",
       totals.unpriced as "totalIsLowerBound", totals.last_run as "lastRunAt",
+      ${shownAuthor(sql, query.authorProjects)} as author,
+      p.id = any(${query.authorProjects}) as "authorShown",
       count(*) over ()::int as count
     from ranged
     join totals on totals.id = ranged.id
@@ -151,16 +171,21 @@ export async function changeRequestList(
           : sql`cr.state = ${query.state}`
     }
       and ${pattern === undefined ? sql`true` : sql`cr.title ilike ${pattern}`}
-    order by ${orderBy(sql, query.sort, query.desc)}
+      and ${authorFilter(sql, query)}
+    order by ${orderBy(sql, query)}
     limit ${pageSize} offset ${(query.page - 1) * pageSize}`;
   return {
     total: rows[0]?.count ?? 0,
     pageSize,
-    rows: rows.map(({ count: _, id, projectId, ...row }) => ({
-      ...row,
-      id: Number(id),
-      projectId: Number(projectId),
-    })),
+    rows: rows.map(
+      ({ count: _, id, projectId, author, authorShown, ...row }) => ({
+        ...row,
+        id: Number(id),
+        projectId: Number(projectId),
+        // Absent where the viewer may not see it; `null` when unknown.
+        ...(authorShown ? { author } : {}),
+      }),
+    ),
   };
 }
 
@@ -371,5 +396,28 @@ export async function projectDetail(
       id: Number(runId),
       changeRequestId: Number(changeRequestId),
     })),
+  };
+}
+
+/**
+ * The authors of Change Requests with a Run in `[since, until)` in the given
+ * Projects, for the author filter, and whether any has no known author.
+ */
+export async function authorList(
+  sql: Sql,
+  projectIds: number[],
+  since: Date,
+  until: Date,
+) {
+  const rows = await sql<{ author: string | null }[]>`
+    select distinct cr.author_username as author
+    from run r join change_request cr on cr.id = r.change_request_id
+    where cr.project_id = any(${projectIds})
+      and r.created_at >= ${since} and r.created_at < ${until}`;
+  return {
+    authors: rows
+      .flatMap((row) => (row.author === null ? [] : [row.author]))
+      .sort((a, b) => a.localeCompare(b)),
+    unknown: rows.some((row) => row.author === null),
   };
 }

@@ -13,7 +13,12 @@ import { Skeleton } from "./ui/skeleton.tsx";
 
 export type ModelGrouping = "model" | "purpose";
 
-type Window = { since: string; until: string; project?: number };
+type Window = {
+  since: string;
+  until: string;
+  project?: number;
+  author?: string;
+};
 
 export const purposeLabel = (purpose: string) =>
   ({
@@ -51,6 +56,7 @@ export function ModelCostTable(props: Window & { by: ModelGrouping }) {
       since: props.since,
       until: props.until,
       project: props.project,
+      author: props.author,
       by: props.by,
     }),
   );
@@ -59,6 +65,7 @@ export function ModelCostTable(props: Window & { by: ModelGrouping }) {
       since: props.since,
       until: props.until,
       project: props.project,
+      author: props.author,
       by: "model_purpose",
     }),
   );
@@ -282,6 +289,7 @@ export function ModelBreakdown(props: Window & { scope: string }) {
         since={props.since}
         until={props.until}
         project={props.project}
+        author={props.author}
         by="model"
       />
     </Card>

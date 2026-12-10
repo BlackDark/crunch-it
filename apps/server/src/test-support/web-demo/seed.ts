@@ -202,6 +202,16 @@ const learnings: {
   },
 ];
 
+/** Who opens the seeded Change Requests; bots open many, as they do. */
+const demoAuthors = [
+  "ada",
+  "grace",
+  "linus",
+  "renovate-bot",
+  "renovate-bot",
+  "dependabot",
+];
+
 const demoTitles = [
   "Fix rounding in refund totals",
   "Add retry to the payment webhook",
@@ -279,9 +289,10 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
           demoTitles[Math.floor(next() * demoTitles.length)] ?? "Update";
         const state = day < 3 ? "opened" : next() < 0.75 ? "merged" : "closed";
         const [cr] = await sql<{ id: string }[]>`
-          insert into change_request (project_id, iid, title, state)
+          insert into change_request (project_id, iid, title, state, author_username)
           values (${ids.get(path) ?? 0}, ${iid}, ${shell ? null : title},
-            ${shell ? null : state})
+            ${shell ? null : state},
+            ${shell ? null : (demoAuthors[Math.floor(next() * demoAuthors.length)] ?? null)})
           returning id`;
         const roll = next();
         const kind =

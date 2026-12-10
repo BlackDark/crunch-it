@@ -94,7 +94,9 @@ async function fakeGitlab(): Promise<FakeGitlab> {
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-async function setup(options: { admins?: string[]; now?: Date } = {}) {
+async function setup(
+  options: { admins?: string[]; now?: Date; showAuthors?: boolean } = {},
+) {
   const gitlab = await fakeGitlab();
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 3, onnotice: () => {} });
@@ -175,6 +177,7 @@ async function setup(options: { admins?: string[]; now?: Date } = {}) {
         thinking: "off" as const,
       },
     },
+    showAuthors: options.showAuthors ?? false,
   };
   const env = { BOT_TOKEN: "bot-token", OAUTH_SECRET: "secret" };
   const auth = webAuth({ sql: authSql, host, env });
@@ -267,6 +270,7 @@ describe("web sign-in", () => {
       image: "https://gitlab.test/ada.png",
       forge: trimSlashes(s.gitlab.baseUrl),
       admin: false,
+      showAuthors: false,
     });
   });
 
@@ -1152,5 +1156,127 @@ describe("web usage and budgets", () => {
       pendingLearnings: number;
     };
     expect(overview.pendingLearnings).toBe(0);
+  });
+});
+
+describe("web Change Request authors", () => {
+  const now = new Date("2026-12-09T12:00:00Z");
+  const range = "since=2026-11-01&until=2026-12-09";
+  type Row = { projectPath: string; cost: number; author?: string | null };
+
+  /** acme/app: renovate-bot ($2), ada ($1); acme/infra: unknown ($0.5); other/secret: renovate-bot ($9). */
+  async function withAuthors(options: Parameters<typeof setup>[0] = {}) {
+    const s = await setup({ now, showAuthors: true, ...options });
+    await seedRun(s, "acme/app", { cost: 2, at: "2026-12-09T08:00:00Z" });
+    await seedRun(s, "acme/app", { cost: 1, at: "2026-12-01T08:00:00Z" });
+    await seedRun(s, "acme/infra", { cost: 0.5, at: "2026-11-20T08:00:00Z" });
+    await seedRun(s, "other/secret", { cost: 9, at: "2026-12-09T08:00:00Z" });
+    await s.sql`
+      update change_request cr set author_username = case
+        when exists (select 1 from run r join model_call mc on mc.run_id = r.id
+                     where r.change_request_id = cr.id and mc.cost = 1) then 'ada'
+        when cr.project_id = ${s.projects["acme/infra"] ?? 0} then null
+        else 'renovate-bot' end`;
+    const { cookie } = await signIn(s);
+    const json = async <T>(path: string) => {
+      const response = await get(s, path, cookie);
+      expect(response.status).toBe(200);
+      return (await response.json()) as T;
+    };
+    const list = (query = "") =>
+      json<{ total: number; rows: Row[] }>(
+        `/api/change-requests?${range}${query}`,
+      );
+    const spend = async (query: string) =>
+      (await json<{ cost_usd: number }[]>(`/api/usage?${range}${query}`))[0]
+        ?.cost_usd;
+    return { ...s, cookie, json, list, spend };
+  }
+
+  it("shows and accepts no author with the setting off", async () => {
+    const s = await withAuthors({ showAuthors: false });
+    s.gitlab.roles.set(8, 40).set(9, 40);
+
+    expect(await s.json("/api/me")).toMatchObject({ showAuthors: false });
+    expect((await s.list()).rows.every((row) => !("author" in row))).toBe(true);
+    for (const path of [
+      "change-requests?",
+      "usage?",
+      "models?by=model&",
+      "precision?",
+    ]) {
+      const query = `/api/${path}${range}`;
+      expect((await get(s, query, s.cookie)).status).toBe(200);
+      expect((await get(s, `${query}&author=ada`, s.cookie)).status).toBe(400);
+    }
+    expect((await get(s, `/api/authors?${range}`, s.cookie)).status).toBe(404);
+  });
+
+  it("shows a Maintainer the authors and filters every number by one", async () => {
+    const s = await withAuthors();
+    s.gitlab.roles.set(8, 40).set(9, 40);
+
+    expect(await s.json("/api/me")).toMatchObject({ showAuthors: true });
+    expect(await s.json(`/api/authors?${range}`)).toEqual({
+      authors: ["ada", "renovate-bot"],
+      unknown: true,
+    });
+    expect(
+      (await s.list("&sort=author&dir=asc")).rows.map((r) => r.author),
+    ).toEqual(["ada", "renovate-bot", null]);
+    const bot = await s.list("&author=Renovate-Bot");
+    expect(bot.rows.map((r) => [r.projectPath, r.cost, r.author])).toEqual([
+      ["acme/app", 2, "renovate-bot"],
+    ]);
+    expect(await s.spend("&author=renovate-bot")).toBe(2);
+    expect(await s.spend("&author=(unknown)")).toBe(0.5);
+    expect(
+      await s.json(`/api/models?${range}&by=model&author=ada`),
+    ).toMatchObject([{ model: "m", cost_usd: 1 }]);
+    expect(await s.json(`/api/precision?${range}&author=ada`)).toEqual([]);
+  });
+
+  it("gives a Reporter no author, and a filter covers none of their Projects", async () => {
+    const s = await withAuthors();
+    s.gitlab.roles.set(8, 20).set(9, 20);
+
+    expect((await s.list()).rows.every((row) => !("author" in row))).toBe(true);
+    expect(await s.json(`/api/authors?${range}`)).toEqual({
+      authors: [],
+      unknown: false,
+    });
+    expect((await s.list("&author=renovate-bot")).total).toBe(0);
+    expect(await s.spend("&author=renovate-bot")).toBe(0);
+  });
+
+  it("limits a mixed viewer to the Projects they maintain, and hidden authors never steer the order", async () => {
+    const s = await withAuthors();
+    s.gitlab.roles.set(8, 20).set(9, 40);
+
+    const rows = (await s.list()).rows;
+    expect(rows.map((r) => [r.projectPath, r.author])).toEqual([
+      ["acme/app", undefined],
+      ["acme/app", undefined],
+      ["acme/infra", null],
+    ]);
+    expect(await s.spend("&author=(unknown)")).toBe(0.5);
+    expect(await s.spend("&author=renovate-bot")).toBe(0);
+    const order = async () =>
+      (await s.list("&sort=author&dir=asc")).rows.map((r) => r.cost);
+    const before = await order();
+    await s.sql`
+      update change_request set author_username = case author_username
+        when 'ada' then 'zed' when 'renovate-bot' then 'aaron' end
+      where project_id = ${s.projects["acme/app"] ?? 0}`;
+    expect(await order()).toEqual(before);
+  });
+
+  it("shows an admin the authors of every Project", async () => {
+    const s = await withAuthors({ admins: ["ada"] });
+
+    expect(await s.spend("&author=renovate-bot")).toBe(11);
+    expect(
+      (await s.list("&author=renovate-bot")).rows.map((r) => r.projectPath),
+    ).toEqual(["other/secret", "acme/app"]);
   });
 });

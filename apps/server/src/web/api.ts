@@ -16,9 +16,16 @@ import {
   usageGroupings,
   usageReport,
 } from "../usage/usage.ts";
-import { editLevel, type Viewer, viewerOf, visibleProjects } from "./access.ts";
+import {
+  editLevel,
+  type Viewer,
+  type VisibleProject,
+  viewerOf,
+  visibleProjects,
+} from "./access.ts";
 import { signInForges, type WebAuth } from "./auth.ts";
 import {
+  authorList,
   changeRequestDetail,
   changeRequestList,
   changeRequestSorts,
@@ -42,7 +49,10 @@ import { dayMs, overviewOf } from "./overview.ts";
 export type WebApiDeps = {
   sql: Sql;
   auth: WebAuth;
-  host: Pick<HostConfig, "forges" | "budgets" | "learningCaps" | "publicUrl"> &
+  host: Pick<
+    HostConfig,
+    "forges" | "budgets" | "learningCaps" | "publicUrl" | "showAuthors"
+  > &
     SettingsHost;
   forge: ForgeAccess;
   now?: () => Date;
@@ -50,12 +60,16 @@ export type WebApiDeps = {
 
 type Env = { Variables: { viewer: Viewer } };
 
+/** The author filter's value for Change Requests with no known author. */
+export const unknownAuthor = "(unknown)";
+
 const day = z.iso.date();
-const usageParams = z.object({
-  since: day,
-  until: day,
+const author = z.string().min(1).max(255).optional();
+const range = z.object({ since: day, until: day });
+const usageParams = range.extend({
   by: z.enum(usageGroupings).optional(),
   project: z.coerce.number().int().optional(),
+  author,
 });
 const modelParams = usageParams.omit({ by: true }).extend({
   by: z.enum(["model", "purpose", "model_purpose"]),
@@ -66,6 +80,7 @@ const changeRequestParams = z.object({
   project: z.coerce.number().int().optional(),
   state: z.enum(changeRequestStates).optional(),
   q: z.string().max(200).optional(),
+  author,
   sort: z.enum(changeRequestSorts).default("cost"),
   dir: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().positive().default(1),
@@ -114,23 +129,62 @@ export function webApi(deps: WebApiDeps) {
 
   const projectsOf = (viewer: Viewer) => visibleProjects(access, viewer, now());
 
+  /** Projects whose Change Request authors the viewer may see (issue #87). */
+  const authorProjects = (projects: VisibleProject[]) =>
+    host.showAuthors
+      ? projects.filter((p) => p.accessLevel >= editLevel).map((p) => p.id)
+      : [];
+
+  /**
+   * The Projects a request covers: with an author filter, only those whose
+   * authors the viewer sees. Without `showAuthors` a filter is refused.
+   */
+  const scopeOf = async (
+    viewer: Viewer,
+    query: { project?: number; author?: string },
+  ) => {
+    if (query.author !== undefined && !host.showAuthors) return undefined;
+    const projects = await projectsOf(viewer);
+    const shown = authorProjects(projects);
+    return {
+      projects: projects.filter(
+        (p) =>
+          (query.project === undefined || p.id === query.project) &&
+          (query.author === undefined || shown.includes(p.id)),
+      ),
+      authorProjects: shown,
+      author:
+        query.author === undefined
+          ? undefined
+          : query.author === unknownAuthor
+            ? null
+            : query.author,
+    };
+  };
+
+  const days = (query: { since: string; until: string }) => ({
+    since: new Date(`${query.since}T00:00:00Z`),
+    // Inclusive in the API: the whole last day counts.
+    until: new Date(new Date(`${query.until}T00:00:00Z`).getTime() + dayMs),
+  });
+
   /** The visible Projects (or the one asked for) over whole UTC days. */
   const usageScope = async (
     viewer: Viewer,
     query: Omit<z.infer<typeof usageParams>, "by"> & { by?: string },
-  ): Promise<UsageQuery> => {
-    const projects = await projectsOf(viewer);
+  ): Promise<UsageQuery | undefined> => {
+    const scope = await scopeOf(viewer, query);
+    if (!scope) return undefined;
     return {
       forge: viewer.baseUrl,
-      projectIds: projects
-        .filter((p) => query.project === undefined || p.id === query.project)
-        .map((p) => p.id),
-      since: new Date(`${query.since}T00:00:00Z`),
-      // Inclusive in the API: the whole last day counts.
-      until: new Date(new Date(`${query.until}T00:00:00Z`).getTime() + dayMs),
+      projectIds: scope.projects.map((p) => p.id),
+      author: scope.author,
+      ...days(query),
       by: usageGroupings.find((by) => by === query.by),
     };
   };
+
+  const authorsOff = { error: "authors are not shown on this instance" };
 
   const routes = app
     .get("/providers", (c) =>
@@ -153,6 +207,7 @@ export function webApi(deps: WebApiDeps) {
             image: viewer.image,
             forge: viewer.baseUrl,
             admin: viewer.admin,
+            showAuthors: host.showAuthors,
           });
         })
         .get("/projects", async (c) => {
@@ -176,20 +231,17 @@ export function webApi(deps: WebApiDeps) {
         })
         .get("/usage", zValidator("query", usageParams), async (c) => {
           const query = c.req.valid("query");
-          const report = await usageReport(
-            sql,
-            await usageScope(c.get("viewer"), query),
-          );
+          const scope = await usageScope(c.get("viewer"), query);
+          if (!scope) return c.json(authorsOff, 400);
+          const report = await usageReport(sql, scope);
           if (!report.ok) return c.json({ error: report.error }, 400);
           return c.json(report.value);
         })
         .get("/models", zValidator("query", modelParams), async (c) => {
           const query = c.req.valid("query");
-          const rows = await modelUsage(
-            sql,
-            await usageScope(c.get("viewer"), query),
-            query.by,
-          );
+          const scope = await usageScope(c.get("viewer"), query);
+          if (!scope) return c.json(authorsOff, 400);
+          const rows = await modelUsage(sql, scope, query.by);
           if (!rows.ok) return c.json({ error: rows.error }, 400);
           return c.json(rows.value);
         })
@@ -198,16 +250,16 @@ export function webApi(deps: WebApiDeps) {
           zValidator("query", changeRequestParams),
           async (c) => {
             const query = c.req.valid("query");
-            const projects = await projectsOf(c.get("viewer"));
+            const scope = await scopeOf(c.get("viewer"), query);
+            if (!scope) return c.json(authorsOff, 400);
             return c.json(
-              await changeRequestList(sql, projects, {
-                since: new Date(`${query.since}T00:00:00Z`),
-                until: new Date(
-                  new Date(`${query.until}T00:00:00Z`).getTime() + dayMs,
-                ),
+              await changeRequestList(sql, scope.projects, {
+                ...days(query),
                 project: query.project,
                 state: query.state,
                 search: query.q,
+                author: scope.author,
+                authorProjects: scope.authorProjects,
                 sort: query.sort,
                 desc: query.dir === "desc",
                 page: query.page,
@@ -215,6 +267,15 @@ export function webApi(deps: WebApiDeps) {
             );
           },
         )
+        .get("/authors", zValidator("query", range), async (c) => {
+          if (!host.showAuthors) return c.json(authorsOff, 404);
+          const query = c.req.valid("query");
+          const { since, until } = days(query);
+          const projects = await projectsOf(c.get("viewer"));
+          return c.json(
+            await authorList(sql, authorProjects(projects), since, until),
+          );
+        })
         .get("/change-requests/:id", zValidator("param", rowId), async (c) => {
           const projects = await projectsOf(c.get("viewer"));
           const detail = await changeRequestDetail(
@@ -290,10 +351,9 @@ export function webApi(deps: WebApiDeps) {
         )
         .get("/precision", zValidator("query", usageParams), async (c) => {
           const query = c.req.valid("query");
-          const precision = await findingPrecision(
-            sql,
-            await usageScope(c.get("viewer"), query),
-          );
+          const scope = await usageScope(c.get("viewer"), query);
+          if (!scope) return c.json(authorsOff, 400);
+          const precision = await findingPrecision(sql, scope);
           if (!precision.ok) return c.json({ error: precision.error }, 400);
           return c.json(precision.value);
         })

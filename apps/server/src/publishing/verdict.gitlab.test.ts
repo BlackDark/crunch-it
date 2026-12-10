@@ -88,6 +88,18 @@ describe("requesting changes", () => {
       }),
     ).toEqual({ state: "completed", error: null });
     expect(await botState(setup)).toBe("requested_changes");
+    // The Run reads the author from the live merge request (issue #87).
+    const { author } = await gitlab().api<{ author: { username: string } }>(
+      "GET",
+      `projects/${setup.project.id}/merge_requests/${setup.iid}`,
+    );
+    expect(
+      (
+        await setup.sql<{ author: string | null }[]>`
+          select author_username as author from change_request
+          where id = ${setup.changeRequestId}`
+      )[0]?.author,
+    ).toBe(author.username);
 
     await pushed(setup, "next");
     await review(

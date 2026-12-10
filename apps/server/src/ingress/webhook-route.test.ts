@@ -284,6 +284,42 @@ describe("POST /webhooks/:project", () => {
     });
   });
 
+  describe("the Change Request author", () => {
+    const author = async (sql: postgres.Sql) =>
+      (
+        await sql<
+          { author: string | null }[]
+        >`select author_username as author from change_request`
+      )[0]?.author;
+
+    it("comes from a delivery the author sent", async () => {
+      const { sql, deliver } = await ingress();
+
+      await deliver(await fixture("merge-request-open"));
+
+      expect(await author(sql)).toBe("alice");
+    });
+
+    it("comes from the author's comment when it is the first delivery", async () => {
+      const { sql, deliver } = await ingress();
+
+      await deliver(await fixture("note-merge-request-individual"));
+
+      expect(await author(sql)).toBe("alice");
+    });
+
+    it("never comes from somebody else's comment", async () => {
+      const { sql, deliver } = await ingress();
+
+      await deliver(await fixture("note-merge-request-diff"));
+      expect(await author(sql)).toBeNull();
+      await deliver(await fixture("merge-request-open"));
+      await deliver(await fixture("note-merge-request-diff"));
+
+      expect(await author(sql)).toBe("alice");
+    });
+  });
+
   it("a note inserts a shell change request and never overwrites one", async () => {
     const { sql, deliver } = await ingress();
     const changeRequests = () => sql`

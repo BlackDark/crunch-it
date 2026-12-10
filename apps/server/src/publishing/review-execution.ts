@@ -297,6 +297,11 @@ async function configureRun(
     context.iid,
   );
   if (!mergeRequest.ok) return mergeRequest;
+  // Webhooks name the author only when the author sent them (issue #87).
+  await deps.sql`
+    update change_request set author_username = ${mergeRequest.value.author.username}
+    where id = ${run.changeRequestId}
+      and author_username is distinct from ${mergeRequest.value.author.username}`;
   const resolved = await resolveRunConfig(
     { host: deps.host, access: deps.forge, signal },
     context,

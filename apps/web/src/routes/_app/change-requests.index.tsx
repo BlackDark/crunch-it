@@ -4,6 +4,11 @@ import { Search } from "lucide";
 import { createSignal, Errored, Loading, Show } from "solid-js";
 import { z } from "zod";
 import { Page, PageHeader } from "../../components/app-shell.tsx";
+import {
+  AuthorNotice,
+  AuthorSelect,
+  useShowAuthors,
+} from "../../components/author-filter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
@@ -18,7 +23,7 @@ import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
 const states = ["opened", "merged", "closed", "locked", "unknown"] as const;
-const sorts = ["cost", "total", "runs", "findings", "last"] as const;
+const sorts = ["cost", "total", "runs", "findings", "last", "author"] as const;
 
 export const Route = createFileRoute("/_app/change-requests/")({
   validateSearch: z.object({
@@ -26,6 +31,7 @@ export const Route = createFileRoute("/_app/change-requests/")({
     project: z.number().int().optional().catch(undefined),
     state: z.enum(states).optional().catch(undefined),
     q: z.string().optional().catch(undefined),
+    author: z.string().min(1).optional().catch(undefined),
     sort: z.enum(sorts).default("cost").catch("cost"),
     dir: z.enum(["asc", "desc"]).default("desc").catch("desc"),
     page: z.number().int().positive().default(1).catch(1),
@@ -39,12 +45,16 @@ function ChangeRequestsPage() {
   const navigate = Route.useNavigate();
   const projects = useQuery(() => projectsQuery());
   const project = () => projects.data?.find((p) => p.id === search().project);
+  const showAuthors = useShowAuthors();
+  const author = () => (showAuthors() ? search().author : undefined);
   const query = () => ({
     ...window(search().range),
     project: project()?.id,
+    author: author(),
     state: search().state,
     q: search().q,
-    sort: search().sort,
+    // An old link sorted by author falls back to cost without `showAuthors`.
+    sort: search().sort === "author" && !showAuthors() ? "cost" : search().sort,
     dir: search().dir,
     page: search().page,
   });
@@ -133,8 +143,14 @@ function ChangeRequestsPage() {
             ]}
             class="w-48"
           />
+          <AuthorSelect
+            {...window(search().range)}
+            value={author()}
+            onChange={(value) => filter({ author: value })}
+          />
         </div>
       </div>
+      <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
           <ErrorState error={error()} retry={() => retry(reset)} />
@@ -162,10 +178,11 @@ function ChangeRequestsPage() {
                   onPage={(page) =>
                     navigate({ search: (prev) => ({ ...prev, page }) })
                   }
-                  sort={search().sort}
+                  sort={query().sort}
                   dir={search().dir}
                   onSort={(sort, dir) => filter({ sort, dir })}
                   showProject={project() === undefined}
+                  showAuthor={showAuthors()}
                 />
               </Show>
             </div>
