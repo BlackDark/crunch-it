@@ -223,7 +223,7 @@ Consequence: the effort label needs no setup and no Maintainer role.
 
 ### Q25. A user's role in a group, through the Bot User
 
-Observed for #43 on the same image (`apps/server/src/forge/group-member.gitlab.test.ts`). A private outer group with a subgroup and a Project in it; a user is Maintainer of the outer group. A Developer group access token on the outer group: `GET /groups/<subgroup path>/members/all/:user_id` 200 with `access_level: 40` (inherited), a non-member 404. A Developer project access token on the Project: 403 for the same call, as in Q19.
+Observed for #43 on the same image (`apps/server/src/forge/group-member.gitlab.test.ts`). A private outer group with a subgroup and a Project in it; a user is Maintainer of the outer group. A Developer group access token on the outer group: `GET /groups/<subgroup path>/members/all/:user_id` 200 with `access_level: 40` (inherited), a non-member 404. A Developer project access token on the Project: 403 for the same call, as in Q19; GitLab CE 19.6.3 sometimes answers 404 instead, hiding the group. Either answer means the Project token cannot read the group's members.
 
 Consequence: the web app reads group roles with the Bot User of an enabled Project below the group. A group token answers them; a project token cannot, so with project tokens only `admins` change group Learnings.
 
