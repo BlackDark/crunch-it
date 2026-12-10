@@ -2,8 +2,10 @@
 
 import { queryOptions } from "@tanstack/solid-query";
 import { hc, type InferResponseType } from "hono/client";
+import type { RunStopReason } from "../../../server/src/scheduling/stop-reasons.ts";
 import type { WebApi } from "../../../server/src/web/api.ts";
 import type { LearningAction } from "../../../server/src/web/learnings.ts";
+import type { FinishedState } from "../../../server/src/web/runs.ts";
 
 const client = hc<WebApi>("/");
 const api = client.api;
@@ -42,6 +44,11 @@ export type RunDetail = InferResponseType<
   (typeof api.runs)[":id"]["$get"],
   200
 >;
+export type ActiveRuns = InferResponseType<typeof api.queue.$get, 200>;
+export type RunningRun = ActiveRuns["running"][number];
+export type WaitingRun = ActiveRuns["waiting"][number];
+export type FinishedPage = InferResponseType<typeof api.runs.$get, 200>;
+export type FinishedRun = FinishedPage["rows"][number];
 export type ProjectDetail = InferResponseType<
   (typeof api.projects)[":id"]["$get"],
   200
@@ -80,7 +87,7 @@ export type Provider = InferResponseType<typeof api.providers.$get>[number];
 export type Group = InferResponseType<typeof api.groups.$get, 200>[number];
 export type LearningState = Learning["state"];
 export type UsageBy = "project" | "group" | "day";
-export type { LearningAction };
+export type { FinishedState, LearningAction, RunStopReason };
 
 export const meQuery = () =>
   queryOptions({
@@ -176,6 +183,40 @@ export const changeRequestQuery = (id: number) =>
     queryFn: () =>
       read<ChangeRequestDetail>(
         api["change-requests"][":id"].$get({ param: { id: String(id) } }),
+      ),
+  });
+
+/** Refreshed every 5 seconds; Query pauses the interval while the tab is hidden. */
+export const queueQuery = () =>
+  queryOptions({
+    queryKey: ["queue"],
+    queryFn: () => read<ActiveRuns>(api.queue.$get()),
+    refetchInterval: 5_000,
+  });
+
+export const finishedQuery = (
+  query: UsageWindow & {
+    state?: FinishedState;
+    stopReason?: RunStopReason;
+    attention: boolean;
+    page: number;
+  },
+) =>
+  queryOptions({
+    queryKey: ["runs", query],
+    queryFn: () =>
+      read<FinishedPage>(
+        api.runs.$get({
+          query: {
+            ...windowParams(query),
+            ...(query.state === undefined ? {} : { state: query.state }),
+            ...(query.stopReason === undefined
+              ? {}
+              : { stopReason: query.stopReason }),
+            ...(query.attention ? { attention: "true" } : {}),
+            page: String(query.page),
+          },
+        }),
       ),
   });
 

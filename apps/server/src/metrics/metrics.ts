@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Sql } from "../db/client.ts";
+import { dueRuns } from "../scheduling/queue.ts";
 
 export type MetricsOptions = {
   /** Off on large instances: labels then stop at the top-level group. */
@@ -127,15 +128,14 @@ async function runGauges(sql: Sql, out: Exposition, now: Date) {
     "gauge",
     "Seconds since the oldest due Run became due; 0 with none.",
   );
-  const [queue] = await sql<{ due: number; oldest: Date | null }[]>`
-    select count(*)::int as due, min(not_before) as oldest from run
-    where state in ('queued', 'retry_wait') and not_before <= ${now}`;
-  out.add("crunch_it_queue_due_runs", {}, queue?.due ?? 0);
-  const oldest = queue?.oldest;
+  const queue = await dueRuns(sql, now);
+  out.add("crunch_it_queue_due_runs", {}, queue.due);
   out.add(
     "crunch_it_queue_oldest_due_age_seconds",
     {},
-    oldest ? Math.max(0, (now.getTime() - oldest.getTime()) / 1000) : 0,
+    queue.oldest
+      ? Math.max(0, (now.getTime() - queue.oldest.getTime()) / 1000)
+      : 0,
   );
 }
 

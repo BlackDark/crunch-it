@@ -1204,6 +1204,7 @@ describe("web Change Request authors", () => {
       "usage?",
       "models?by=model&",
       "precision?",
+      "runs?",
     ]) {
       const query = `/api/${path}${range}`;
       expect((await get(s, query, s.cookie)).status).toBe(200);
@@ -1234,6 +1235,9 @@ describe("web Change Request authors", () => {
       await s.json(`/api/models?${range}&by=model&author=ada`),
     ).toMatchObject([{ model: "m", cost_usd: 1 }]);
     expect(await s.json(`/api/precision?${range}&author=ada`)).toEqual([]);
+    expect(
+      await s.json<{ total: number }>(`/api/runs?${range}&author=ada`),
+    ).toMatchObject({ total: 1 });
   });
 
   it("gives a Reporter no author, and a filter covers none of their Projects", async () => {
@@ -1247,6 +1251,9 @@ describe("web Change Request authors", () => {
     });
     expect((await s.list("&author=renovate-bot")).total).toBe(0);
     expect(await s.spend("&author=renovate-bot")).toBe(0);
+    expect(
+      await s.json<{ total: number }>(`/api/runs?${range}&author=renovate-bot`),
+    ).toMatchObject({ total: 0 });
   });
 
   it("limits a mixed viewer to the Projects they maintain, and hidden authors never steer the order", async () => {
@@ -1278,5 +1285,144 @@ describe("web Change Request authors", () => {
     expect(
       (await s.list("&author=renovate-bot")).rows.map((r) => r.projectPath),
     ).toEqual(["other/secret", "acme/app"]);
+  });
+});
+
+describe("web Runs page", () => {
+  /** A Change Request titled after its Project with one Run, leased when `owner` is given. */
+  async function activeRun(
+    s: Setup,
+    projectId: number,
+    state: "running" | "queued",
+    owner?: string,
+  ) {
+    const [cr] = await s.sql<{ id: string }[]>`
+      insert into change_request (project_id, iid, title, lease_owner, lease_expires_at)
+      values (${projectId}, ${Math.floor(Math.random() * 1e9)}, ${`Secret plan ${projectId}`},
+        ${owner ?? null}, ${owner ? s.sql`now() + interval '1 minute'` : null})
+      returning id`;
+    await s.sql`
+      insert into run (change_request_id, project_path, kind, state, not_before,
+        max_wait_at, started_at)
+      values (${cr?.id ?? 0}, 'p', 'review', ${state}, now() - interval '1 minute',
+        now(), ${state === "running" ? s.sql`now()` : null})`;
+  }
+
+  /** Runs in every place the queue spans: visible, hidden, disabled, another Forge. */
+  async function withQueue(admins: string[] = []) {
+    const s = await setup({ admins });
+    s.gitlab.roles.set(8, 20).set(9, 40);
+    const [elsewhere] = await s.sql<{ id: string }[]>`
+      insert into forge_instance (kind, base_url)
+      values ('gitlab', 'https://elsewhere.test') returning id`;
+    const [credential] = await s.sql<{ id: string }[]>`
+      select id from forge_credential limit 1`;
+    const [foreign] = await s.sql<{ id: string }[]>`
+      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+      values (${elsewhere?.id ?? 0}, ${credential?.id ?? 0}, 8, 'elsewhere/project', false)
+      returning id`;
+    const [disabled] = await s.sql<{ id: string }[]>`
+      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook, enabled)
+      values (${s.forgeInstanceId}, ${credential?.id ?? 0}, 11, 'acme/retired', false, false)
+      returning id`;
+    await activeRun(s, s.projects["acme/app"] ?? 0, "running", "host-a:1:x");
+    await activeRun(s, s.projects["acme/infra"] ?? 0, "running", "host-b:2:y");
+    await activeRun(s, s.projects["other/secret"] ?? 0, "queued");
+    await activeRun(s, Number(foreign?.id), "queued");
+    await activeRun(s, Number(disabled?.id), "queued");
+    await activeRun(s, s.projects["acme/app"] ?? 0, "queued");
+    return { s, hidden: [Number(foreign?.id), Number(disabled?.id)] };
+  }
+
+  type Queue = {
+    running: { project: { path: string }; worker: string | null }[];
+    runningElsewhere: number;
+    waiting: { project: { path: string }; position: number | null }[];
+    waitingElsewhere: number;
+  };
+
+  it("shows hidden Projects only as a count, and the worker to Maintainers only", async () => {
+    const { s, hidden } = await withQueue();
+    const { cookie } = await signIn(s);
+    const response = await get(s, "/api/queue", cookie);
+    const text = await response.text();
+    const queue = JSON.parse(text) as Queue;
+
+    expect(queue.running.map((r) => [r.project.path, r.worker])).toEqual([
+      ["acme/app", null],
+      ["acme/infra", "host-b"],
+    ]);
+    expect(queue.waiting.map((w) => [w.project.path, w.position])).toEqual([
+      ["acme/app", 4],
+    ]);
+    expect(queue.waitingElsewhere).toBe(3);
+    for (const id of [s.projects["other/secret"], ...hidden])
+      expect(text).not.toContain(`Secret plan ${id}`);
+    for (const path of ["other/secret", "elsewhere/project", "acme/retired"])
+      expect(text).not.toContain(path);
+    expect(text).not.toContain("host-a");
+  });
+
+  it("shows an admin every enabled Project on their Forge, and the rest as a count", async () => {
+    const { s, hidden } = await withQueue(["ada"]);
+    const { cookie } = await signIn(s);
+    const text = await (await get(s, "/api/queue", cookie)).text();
+    const queue = JSON.parse(text) as Queue;
+
+    expect(queue.running.map((r) => r.worker)).toEqual(["host-a", "host-b"]);
+    expect(queue.waiting.map((w) => w.project.path).sort()).toEqual([
+      "acme/app",
+      "other/secret",
+    ]);
+    expect(queue.waitingElsewhere).toBe(2);
+    for (const id of hidden) expect(text).not.toContain(`Secret plan ${id}`);
+    expect(text).not.toContain("elsewhere/project");
+    expect(text).not.toContain("acme/retired");
+  });
+
+  it("puts the queue and the Runs that need attention on Overview", async () => {
+    const { s } = await withQueue();
+    await s.sql`
+      update run set state = 'failed', not_before = now() - interval '2 minutes'
+      where state = 'queued' and change_request_id in (
+        select id from change_request where project_id = ${s.projects["acme/app"] ?? 0})`;
+    const { cookie } = await signIn(s);
+    const overview = (await (await get(s, "/api/overview", cookie)).json()) as {
+      queue: { running: number; waiting: number };
+      attention: { total: number; runs: { project: { path: string } }[] };
+    };
+    expect(overview.queue).toMatchObject({ running: 2, waiting: 3 });
+    expect(overview.attention.total).toBe(1);
+    expect(overview.attention.runs[0]?.project.path).toBe("acme/app");
+  });
+
+  it("filters finished Runs from the URL's parameters", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 20);
+    await seedRun(s, "acme/app", { cost: 1, at: "2026-12-02T08:00:00Z" });
+    await seedRun(s, "other/secret", { cost: 1, at: "2026-12-02T08:00:00Z" });
+    await s.sql`update run set state = 'failed' where project_path = 'acme/app'`;
+    const { cookie } = await signIn(s);
+    const list = async (query: string) =>
+      (await (
+        await get(
+          s,
+          `/api/runs?since=2026-12-01&until=2026-12-09${query}`,
+          cookie,
+        )
+      ).json()) as { total: number };
+
+    expect((await list("")).total).toBe(1);
+    expect((await list("&attention=true")).total).toBe(1);
+    expect((await list("&state=completed")).total).toBe(0);
+    expect(
+      (
+        await get(
+          s,
+          "/api/runs?since=2026-12-01&until=2026-12-09&state=queued",
+          cookie,
+        )
+      ).status,
+    ).toBe(400);
   });
 });

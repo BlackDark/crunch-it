@@ -7,6 +7,7 @@ import {
   GitPullRequest,
   type IconNode,
   LayoutDashboard,
+  ListOrdered,
   LogOut,
   Moon,
   NotebookPen,
@@ -22,7 +23,7 @@ import { BrandMark } from "./brand-mark.tsx";
 import { Icon } from "./icon.tsx";
 
 type NavItem = {
-  to: "/" | "/usage" | "/change-requests" | "/learnings";
+  to: "/" | "/usage" | "/change-requests" | "/runs" | "/learnings";
   label: () => string;
   icon: IconNode;
   badge?: () => number | undefined;
@@ -199,6 +200,7 @@ export function AppShell(props: ParentProps) {
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },
     { to: "/usage", label: m.nav_usage, icon: ChartColumn },
     { to: "/change-requests", label: m.nav_changes, icon: GitPullRequest },
+    { to: "/runs", label: m.nav_runs, icon: ListOrdered },
     {
       to: "/learnings",
       label: m.nav_learnings,
@@ -277,7 +279,7 @@ export function AppShell(props: ParentProps) {
       {/* Phone bottom tabs */}
       <nav
         aria-label={m.nav_main()}
-        class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <For each={nav}>
           {(item) => (

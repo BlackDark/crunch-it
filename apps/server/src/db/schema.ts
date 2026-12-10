@@ -218,6 +218,10 @@ export const run = pgTable(
       .on(table.changeRequestId)
       .where(sql`state in ('running', 'publishing')`),
     index("run_due").on(table.state, table.notBefore),
+    // The Runs page looks up other Runs of a Change Request on every refresh.
+    index("run_change_request").on(table.changeRequestId),
+    // Usage, Change Requests and the Runs page select Runs by creation time.
+    index("run_created_at").on(table.createdAt),
   ],
 );
 

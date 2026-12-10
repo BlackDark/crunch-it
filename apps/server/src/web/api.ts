@@ -9,6 +9,7 @@ import {
 import type { Sql } from "../db/client.ts";
 import { spendStatus } from "../publishing/budgets.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
+import { runStopReasons } from "../scheduling/stop-reasons.ts";
 import { modelUsage } from "../usage/model-usage.ts";
 import {
   findingPrecision,
@@ -45,6 +46,12 @@ import {
   viewerLearnings,
 } from "./learnings.ts";
 import { dayMs, overviewOf } from "./overview.ts";
+import {
+  activeRuns,
+  finishedRuns,
+  finishedStates,
+  queueSummary,
+} from "./runs.ts";
 
 export type WebApiDeps = {
   sql: Sql;
@@ -83,6 +90,16 @@ const changeRequestParams = z.object({
   author,
   sort: z.enum(changeRequestSorts).default("cost"),
   dir: z.enum(["asc", "desc"]).default("desc"),
+  page: z.coerce.number().int().positive().default(1),
+});
+const finishedParams = z.object({
+  since: day,
+  until: day,
+  project: z.coerce.number().int().optional(),
+  state: z.enum(finishedStates).optional(),
+  stopReason: z.enum(runStopReasons).optional(),
+  attention: z.stringbool().default(false),
+  author,
   page: z.coerce.number().int().positive().default(1),
 });
 const rowId = z.object({ id: z.coerce.number().int().positive() });
@@ -285,6 +302,26 @@ export function webApi(deps: WebApiDeps) {
           );
           if (!detail) return c.json({ error: "not found" }, 404);
           return c.json(detail);
+        })
+        .get("/queue", async (c) => {
+          const projects = await projectsOf(c.get("viewer"));
+          const [active, summary] = await Promise.all([
+            activeRuns(sql, projects),
+            queueSummary(sql, now()),
+          ]);
+          return c.json({ ...active, summary });
+        })
+        .get("/runs", zValidator("query", finishedParams), async (c) => {
+          const query = c.req.valid("query");
+          const scope = await scopeOf(c.get("viewer"), query);
+          if (!scope) return c.json(authorsOff, 400);
+          return c.json(
+            await finishedRuns(sql, scope.projects, {
+              ...query,
+              ...days(query),
+              author: scope.author,
+            }),
+          );
         })
         .get("/runs/:id", zValidator("param", rowId), async (c) => {
           const projects = await projectsOf(c.get("viewer"));

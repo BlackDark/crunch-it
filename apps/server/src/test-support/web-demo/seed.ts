@@ -398,5 +398,208 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   }
   // Resets made in the demo get ids after the seeded ones.
   await sql`select setval('learning_reset_id', 100)`;
+  await seedQueue(sql, ids, iid);
   return external;
+}
+
+/**
+ * Runs on workers and in the queue, one per waiting reason, with Runs of the
+ * hidden Project in between, and Runs that need attention. Times are relative
+ * to the database's clock, as the queue reads them.
+ */
+async function seedQueue(
+  sql: postgres.Sql,
+  ids: Map<string, number>,
+  lastIid: number,
+) {
+  let iid = lastIid;
+  const seconds = (value: number) =>
+    sql`now() + ${value}::int * interval '1 second'`;
+  const changeRequest = async (
+    path: string,
+    title: string,
+    lease?: { owner: string; in: number },
+  ) => {
+    iid++;
+    const [row] = await sql<{ id: string }[]>`
+      insert into change_request (project_id, iid, title, state, lease_owner,
+        lease_expires_at, lease_heartbeat_at)
+      values (${ids.get(path) ?? 0}, ${iid}, ${title}, 'opened', ${lease?.owner ?? null},
+        ${lease ? seconds(lease.in) : null}, ${lease ? seconds(lease.in - 60) : null})
+      returning id`;
+    return Number(row?.id);
+  };
+  const run = async (
+    changeRequestId: number,
+    path: string,
+    fields: {
+      state: string;
+      due: number;
+      kind?: string;
+      startedAgo?: number;
+      error?: string;
+      stopReason?: string;
+      cost?: number;
+    },
+  ) => {
+    const finished = ![
+      "queued",
+      "retry_wait",
+      "running",
+      "publishing",
+    ].includes(fields.state);
+    const [row] = await sql<{ id: string }[]>`
+      insert into run (change_request_id, project_path, kind, state, error, stop_reason,
+        attempt, not_before, max_wait_at, created_at, started_at, finished_at)
+      values (${changeRequestId}, ${path}, ${fields.kind ?? "review"}, ${fields.state},
+        ${fields.error ?? null}, ${fields.stopReason ?? null},
+        ${fields.state === "retry_wait" ? 2 : 1}, ${seconds(fields.due)},
+        ${seconds(fields.due + 600)}, ${seconds(Math.min(fields.due, 0) - 30)},
+        ${fields.startedAgo === undefined ? null : seconds(-fields.startedAgo)},
+        ${finished ? seconds(fields.due + 90) : null})
+      returning id`;
+    if (fields.cost !== undefined)
+      await sql`
+        insert into model_call (run_id, role, model, input_tokens, output_tokens,
+          cached_tokens, cache_write_tokens, cost)
+        values (${row?.id ?? 0}, 'review', 'claude-sonnet-5-5', 80000, 4000, 30000, 0,
+          ${fields.cost})`;
+  };
+  const worker = (n: number) =>
+    `crunch-worker-${n}.internal:${40 + n}:6f1c2a${n}e-demo`;
+  const hidden = "tools/release-bot";
+
+  const billing = await changeRequest(
+    "acme/platform/billing",
+    "Fix rounding in refund totals",
+    { owner: worker(1), in: 45 },
+  );
+  await run(billing, "acme/platform/billing", {
+    state: "running",
+    due: -200,
+    startedAgo: 190,
+    cost: 0.42,
+  });
+  await run(billing, "acme/platform/billing", {
+    state: "queued",
+    kind: "reply",
+    due: -20,
+  });
+  const storefront = await changeRequest(
+    "acme/web/storefront",
+    "Move checkout to the new router",
+    { owner: worker(2), in: 50 },
+  );
+  await run(storefront, "acme/web/storefront", {
+    state: "publishing",
+    due: -400,
+    startedAgo: 380,
+    cost: 1.18,
+  });
+  await run(
+    await changeRequest(hidden, "Release 4.2", { owner: worker(3), in: 30 }),
+    hidden,
+    { state: "running", due: -90, startedAgo: 80 },
+  );
+  await run(
+    await changeRequest(
+      "acme/platform/api-gateway",
+      "Paginate the orders export",
+      {
+        owner: worker(4),
+        in: -25,
+      },
+    ),
+    "acme/platform/api-gateway",
+    { state: "running", due: -700, startedAgo: 600, cost: 0.2 },
+  );
+  await run(await changeRequest(hidden, "Bump the changelog tool"), hidden, {
+    state: "queued",
+    due: -140,
+  });
+  await run(await changeRequest(hidden, "Sign release tags"), hidden, {
+    state: "queued",
+    due: -130,
+  });
+  await run(
+    await changeRequest(
+      "acme/platform/auth-service",
+      "Rename tenant to workspace",
+    ),
+    "acme/platform/auth-service",
+    { state: "queued", due: -110 },
+  );
+  await run(
+    await changeRequest(
+      "acme/mobile/ios-app",
+      "Cache feature flags per request",
+    ),
+    "acme/mobile/ios-app",
+    {
+      state: "retry_wait",
+      due: -60,
+      error:
+        "review model claude-sonnet-5-5 at api.anthropic.com answered 529: overloaded",
+    },
+  );
+  await run(await changeRequest(hidden, "Drop Node 20"), hidden, {
+    state: "queued",
+    due: -45,
+  });
+  await run(
+    await changeRequest("acme/data/pipeline", "Speed up the nightly pipeline"),
+    "acme/data/pipeline",
+    {
+      state: "retry_wait",
+      due: 50,
+      error: "git fetch from gitlab.internal timed out after 120 s",
+    },
+  );
+  await run(
+    await changeRequest(
+      "acme/web/design-system",
+      "Add dark mode to the design system",
+    ),
+    "acme/web/design-system",
+    { state: "queued", due: 35 },
+  );
+  await run(
+    await changeRequest(
+      "acme/platform/api-gateway",
+      "Log slow queries above 500 ms",
+    ),
+    "acme/platform/api-gateway",
+    { state: "publishing", due: 25, startedAgo: 300, cost: 0.31 },
+  );
+
+  for (const [path, title, state, stopReason, hoursAgo] of [
+    [
+      "acme/platform/api-gateway",
+      "Validate SKU input on import",
+      "skipped",
+      "daily_cap",
+      2,
+    ],
+    [
+      "acme/web/storefront",
+      "Drop the legacy session table",
+      "budget_exceeded",
+      "budget_exceeded",
+      20,
+    ],
+    [
+      "acme/platform/billing",
+      "Add retry to the payment webhook",
+      "skipped",
+      "hourly_cap",
+      30,
+    ],
+  ] as const)
+    await run(await changeRequest(path, title), path, {
+      state,
+      stopReason,
+      due: -hoursAgo * 3600,
+      startedAgo: state === "budget_exceeded" ? hoursAgo * 3600 : undefined,
+      cost: state === "budget_exceeded" ? 5.02 : undefined,
+    });
 }
