@@ -176,6 +176,14 @@ const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
     ...shape,
   });
 
+export const modelErrorSchema = z.strictObject({
+  role: z.enum(modelRoles),
+  model: z.string(),
+  host: z.string(),
+  status: z.number().int().optional(),
+});
+export type ModelError = z.infer<typeof modelErrorSchema>;
+
 export const engineEventSchema = z.discriminatedUnion("type", [
   event("usage", { usage: usageSchema }),
   event("finding", { finding: findingSchema }),
@@ -193,6 +201,8 @@ export const engineEventSchema = z.discriminatedUnion("type", [
   event("end", {
     stopReason: z.enum(stopReasons),
     message: z.string(),
+    /** Set when a model request failed: the hop that answered, and its HTTP status if any. */
+    modelError: modelErrorSchema.optional(),
   }),
 ]);
 export type EngineEvent = z.infer<typeof engineEventSchema>;

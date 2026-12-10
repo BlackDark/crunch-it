@@ -2,6 +2,7 @@ import type {
   EngineModel,
   EngineStart,
   HostConfig,
+  ModelError,
   Price,
   Result,
   StopReason,
@@ -104,6 +105,43 @@ function modelsFor(run: ClaimedRun, models: RoleModels) {
   };
 }
 
+/** Answers that the same request gets again on every attempt (`docs/config.md`, Budgets and failures). */
+const permanentStatuses = new Set([400, 401, 403, 404]);
+
+/**
+ * A Run ended by a failed model request: the error names the hop. A request
+ * the endpoint rejects is not retried; only a fallback model on another
+ * endpoint or key gets one attempt.
+ */
+function rejectedOutcome(
+  configured: RoleModels,
+  used: { review: EngineModel; summary: EngineModel },
+  role: "fallback" | undefined,
+  modelError: ModelError,
+  message: string,
+): RunOutcome {
+  const { status } = modelError;
+  const hop = `${role ?? modelError.role} model ${modelError.model} at ${modelError.host}`;
+  const error =
+    status === undefined
+      ? `${hop} failed: ${message}`
+      : `${hop} answered ${message}`;
+  if (status === undefined || !permanentStatuses.has(status))
+    return { state: "failed", error };
+  const rejecting = used[modelError.role];
+  const { fallback } = configured;
+  const fallbackElsewhere =
+    role === undefined &&
+    fallback !== undefined &&
+    (fallback.baseUrl !== rejecting.baseUrl ||
+      fallback.apiKeyEnv !== rejecting.apiKeyEnv);
+  return {
+    state: "failed",
+    error,
+    retry: fallbackElsewhere ? "fallback" : "never",
+  };
+}
+
 function usageRecorder(
   deps: EngineExecutionDeps,
   run: ClaimedRun,
@@ -196,7 +234,9 @@ export function engineExecution(
         control,
       );
       if (finished) return finished;
-      const { stopReason, message } = result.value;
+      const { stopReason, message, modelError } = result.value;
+      if (stopReason === "error" && modelError)
+        return rejectedOutcome(deps.models, models, role, modelError, message);
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,
