@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { seedRuns } from "../test-support/run-seed.ts";
-import { type LearningInput, learningReply } from "./learning-command.ts";
+import {
+  type LearningInput,
+  learningReply,
+  stated,
+  webLearningUrl,
+} from "./learning-command.ts";
 import { addLearning, type LearningTarget } from "./learning-store.ts";
 
 const caps = { maxActive: 2, maxActiveBytes: 8192, maxPending: 20 };
@@ -194,5 +199,51 @@ describe("learning commands", () => {
         `- #${own} (pending): Two lines.`,
       ].join("\n"),
     );
+  });
+});
+
+describe("web app links in Learning replies", () => {
+  const forge = (oauth: boolean) => ({
+    kind: "gitlab" as const,
+    baseUrl: "https://gitlab.example.com/",
+    credentials: {},
+    groups: [],
+    projects: [],
+    ...(oauth
+      ? { oauth: { clientId: "c", clientSecretEnv: "S", admins: [] } }
+      : {}),
+  });
+
+  it("links a pending Learning to its page when the Forge signs in to the web app", () => {
+    const url = webLearningUrl(
+      { publicUrl: "https://crunch.example.com/", forges: [forge(true)] },
+      "https://gitlab.example.com",
+    );
+    const pending = {
+      id: 12,
+      scope: "project" as const,
+      groupPath: null,
+      text: "Money in cents",
+      state: "pending" as const,
+      author: "maria",
+      createdAt: new Date(),
+      confirmedAt: null,
+      lastAppliedAt: null,
+    };
+    expect(stated(pending, "crunchbot", url).split("\n").at(-1)).toBe(
+      "A Maintainer confirms it with `@crunchbot learn accept 12` or [in the web app](https://crunch.example.com/learnings?state=all&id=12).",
+    );
+  });
+
+  it("has no link without web sign-in or a public URL", () => {
+    expect(
+      webLearningUrl(
+        { publicUrl: "https://crunch.example.com", forges: [forge(false)] },
+        "https://gitlab.example.com",
+      ),
+    ).toBeUndefined();
+    expect(
+      webLearningUrl({ forges: [forge(true)] }, "https://gitlab.example.com"),
+    ).toBeUndefined();
   });
 });

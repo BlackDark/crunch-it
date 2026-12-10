@@ -23,7 +23,7 @@ export type LearningTarget = {
 export type GroupTarget = { forgeInstanceId: number; groupPath: string };
 
 export type LearningState = "pending" | "active" | "disabled" | "expired";
-export type LearningSource = "command" | "finding" | "cli";
+export type LearningSource = "command" | "finding" | "cli" | "web";
 
 export type Learning = {
   id: number;
@@ -56,6 +56,13 @@ export type LearningRefusal =
   | { kind: "unknown" }
   | { kind: "not_pending"; state: LearningState }
   | { kind: "cap"; cap: "active" | "active bytes" | "pending"; limit: number };
+
+/** Refusals of the edits only the web app makes. */
+export type EditRefusal =
+  | LearningRefusal
+  /** The Learning is in a state the change does not apply to. */
+  | { kind: "wrong_state"; state: LearningState }
+  | { kind: "not_above"; groupPath: string };
 
 /** Pending Learnings expire this long after creation, when Learnings are read. */
 export const pendingDays = 30;
@@ -275,11 +282,13 @@ export function resetLearnings(db: Db, target: LearningTarget) {
 export async function restoreReset(
   sql: Sql,
   resetId: number,
+  projectId: number,
   caps: LearningCaps,
 ): Promise<{ restored: number; overCap: number }> {
   const rows = await sql<{ id: number }[]>`
     select id::int from learning
-    where reset_id = ${resetId} and state = 'disabled'
+    where reset_id = ${resetId} and project_id = ${projectId}
+      and state = 'disabled'
       and state_before_reset is not null
     order by coalesce(confirmed_at, created_at), id`;
   let restored = 0;
@@ -290,7 +299,9 @@ export async function restoreReset(
         const [found] = await tx<(Reactivated & { before: LearningState })[]>`
           select forge_instance_id as "forgeInstanceId", project_id as "projectId",
                  text, state_before_reset as before
-          from learning where id = ${id} and reset_id = ${resetId} for update`;
+          from learning
+          where id = ${id} and reset_id = ${resetId} and project_id = ${projectId}
+          for update`;
         return found;
       });
       if (!row) return "gone";
@@ -325,6 +336,19 @@ type Reactivated = {
  * Takes the lock of the Learning's owner, then reads the row, so a state
  * read before a cap decision cannot be changed by a concurrent command.
  */
+/**
+ * The owner a web change was authorized for. A change refuses a Learning that
+ * moved to another owner since, as an unknown id.
+ */
+export type LearningOwner = { projectId: number } | { groupPath: string };
+
+const ownedBy = (db: Db, owner: LearningOwner | undefined) =>
+  owner === undefined
+    ? db`true`
+    : "projectId" in owner
+      ? db`l.project_id = ${owner.projectId}`
+      : db`l.group_path = ${owner.groupPath}`;
+
 async function lockedLearning<T extends Reactivated>(
   tx: postgres.TransactionSql,
   id: number,
@@ -364,13 +388,14 @@ export function setLearningState(
   id: number,
   state: "active" | "disabled",
   caps: LearningCaps,
+  owner?: LearningOwner,
 ): Promise<Result<void, LearningRefusal>> {
   return atomic(sql, async (tx) => {
     const row = await lockedLearning(tx, id, async () => {
       const [found] = await tx<(Reactivated & { state: LearningState })[]>`
-        select forge_instance_id as "forgeInstanceId", project_id as "projectId",
-               text, state
-        from learning where id = ${id} for update`;
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state
+        from learning l where l.id = ${id} and ${ownedBy(tx, owner)} for update`;
       return found;
     });
     if (!row)
@@ -386,6 +411,116 @@ export function setLearningState(
       where id = ${id}`;
     return { ok: true as const, value: undefined };
   });
+}
+
+/**
+ * Replaces the text of a Learning that is not expired. An active Project
+ * Learning checks the byte cap with its new text in place of the old.
+ */
+export function editLearning(
+  sql: Sql,
+  id: number,
+  text: string,
+  caps: LearningCaps,
+  owner?: LearningOwner,
+): Promise<Result<Learning, EditRefusal>> {
+  return atomic(sql, async (tx) => {
+    // The Project lock comes before any expiry write, as in acceptLearning.
+    const row = await lockedLearning(tx, id, async () => {
+      await expirePending(tx);
+      const [found] = await tx<
+        (Reactivated & { state: LearningState; path: string | null })[]
+      >`
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state, p.path
+        from learning l left join project p on p.id = l.project_id
+        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
+      return found;
+    });
+    if (!row)
+      return { ok: false as const, error: { kind: "unknown" as const } };
+    if (row.state === "expired")
+      return {
+        ok: false as const,
+        error: { kind: "wrong_state" as const, state: row.state },
+      };
+    if (row.state === "active" && row.projectId !== null) {
+      const target = {
+        forgeInstanceId: Number(row.forgeInstanceId),
+        projectId: Number(row.projectId),
+        projectPath: row.path ?? "",
+      };
+      const [active] = await tx<{ bytes: number }[]>`
+        select coalesce(sum(octet_length(text)), 0)::int as bytes
+        from learning
+        where state = 'active' and id <> ${id} and ${reaching(tx, target)}`;
+      if ((active?.bytes ?? 0) + Buffer.byteLength(text) > caps.maxActiveBytes)
+        return {
+          ok: false as const,
+          error: {
+            kind: "cap" as const,
+            cap: "active bytes" as const,
+            limit: caps.maxActiveBytes,
+          },
+        };
+    }
+    const [updated] = await tx<Learning[]>`
+      update learning set text = ${text}, updated_at = now()
+      where id = ${id}
+      returning ${columns(tx)}`;
+    return { ok: true as const, value: updated as Learning };
+  });
+}
+
+/**
+ * Turns an active Project Learning into a Learning of a group above the
+ * Project, so it reaches every Project below that group.
+ */
+export function promoteLearning(
+  sql: Sql,
+  id: number,
+  groupPath: string,
+  owner?: LearningOwner,
+): Promise<Result<Learning, EditRefusal>> {
+  return atomic(sql, async (tx) => {
+    const row = await lockedLearning(tx, id, async () => {
+      const [found] = await tx<
+        (Reactivated & { state: LearningState; path: string | null })[]
+      >`
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state, p.path
+        from learning l left join project p on p.id = l.project_id
+        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
+      return found;
+    });
+    if (!row || row.projectId === null)
+      return { ok: false as const, error: { kind: "unknown" as const } };
+    if (row.state !== "active")
+      return {
+        ok: false as const,
+        error: { kind: "wrong_state" as const, state: row.state },
+      };
+    if (!(row.path ?? "").startsWith(`${groupPath}/`))
+      return {
+        ok: false as const,
+        error: { kind: "not_above" as const, groupPath },
+      };
+    const [updated] = await tx<Learning[]>`
+      update learning set scope = 'group', project_id = null,
+        group_path = ${groupPath}, reset_id = null, state_before_reset = null,
+        updated_at = now()
+      where id = ${id}
+      returning ${columns(tx)}`;
+    return { ok: true as const, value: updated as Learning };
+  });
+}
+
+/** The Project a reset belongs to; a reset only ever covers one. */
+export async function resetProject(sql: Sql, resetId: number) {
+  const [row] = await sql<{ projectId: string }[]>`
+    select project_id as "projectId" from learning
+    where reset_id = ${resetId} and project_id is not null limit 1`;
+  return row ? Number(row.projectId) : undefined;
 }
 
 const order = (db: Db) => db`
@@ -467,6 +602,8 @@ export type OwnedLearning = ListedLearning & {
   source: LearningSource;
   confirmedBy: string | null;
   updatedAt: Date;
+  /** The reset that disabled it, while it can be restored. */
+  resetId: number | null;
   /** Where it was proposed: the Change Request and, for one from a Finding, the Finding. */
   origin: {
     projectPath: string;
@@ -497,7 +634,7 @@ export async function learningsOf(
     with owned as (
       select ${columns(sql)}, ${stale(sql)}, project_id::int as "projectId",
              source, confirmed_by as "confirmedBy", updated_at as "updatedAt",
-             source_finding_id, source_event_id
+             reset_id::int as "resetId", source_finding_id, source_event_id
       from learning
       where project_id = any(${ids})
          or (scope = 'group' and forge_instance_id = ${forgeInstanceId}
@@ -507,7 +644,7 @@ export async function learningsOf(
     select owned.id, owned.scope, owned."groupPath", owned.text, owned.state,
            owned.author, owned."createdAt", owned."confirmedAt",
            owned."lastAppliedAt", owned.stale, owned."projectId", owned.source,
-           owned."confirmedBy", owned."updatedAt",
+           owned."confirmedBy", owned."updatedAt", owned."resetId",
            case when cr.id is null then null else json_build_object(
              'projectPath', p.path,
              'changeRequestIid', cr.iid,

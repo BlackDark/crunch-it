@@ -34,6 +34,7 @@ export type Learning = InferResponseType<
   200
 >[number];
 export type Provider = InferResponseType<typeof api.providers.$get>[number];
+export type Group = InferResponseType<typeof api.groups.$get, 200>[number];
 export type LearningState = Learning["state"];
 export type UsageBy = "project" | "group" | "day";
 export type { LearningAction };
@@ -79,6 +80,37 @@ export const learningsQuery = () =>
     queryKey: ["learnings"],
     queryFn: () => read<Learning[]>(api.learnings.$get()),
   });
+
+export const groupsQuery = () =>
+  queryOptions({
+    queryKey: ["groups"],
+    queryFn: () => read<Group[]>(api.groups.$get()),
+  });
+
+export type NewLearning =
+  | { scope: "project"; projectId: number; text: string }
+  | { scope: "group"; groupPath: string; text: string };
+
+export const createLearning = (learning: NewLearning) =>
+  read<{ id: number }>(api.learnings.$post({ json: learning }));
+
+export const editLearning = (id: number, text: string) =>
+  read<{ ok: true }>(
+    api.learnings[":id"].$put({ param: { id: String(id) }, json: { text } }),
+  );
+
+export const promoteLearning = (id: number, groupPath: string) =>
+  read<{ ok: true }>(
+    api.learnings[":id"].promote.$post({
+      param: { id: String(id) },
+      json: { groupPath },
+    }),
+  );
+
+export const restoreReset = (resetId: number) =>
+  read<{ restored: number; overCap: number }>(
+    api.resets[":id"].restore.$post({ param: { id: String(resetId) } }),
+  );
 
 export const changeLearning = (id: number, action: LearningAction) =>
   read<{ ok: true }>(

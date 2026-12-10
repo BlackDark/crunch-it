@@ -1,0 +1,48 @@
+import { cn } from "../lib/cn.ts";
+import { m } from "../paraglide/messages.js";
+
+/** As long as a rule may be; the server checks the same. */
+export const maxRuleLength = 500;
+
+/** The text of a Learning, with how much room is left. */
+export function RuleField(props: {
+  value: string;
+  onInput: (value: string) => void;
+  onSubmit?: () => void;
+  autofocus?: boolean;
+  class?: string;
+}) {
+  const left = () => maxRuleLength - props.value.trim().length;
+  return (
+    <label class={cn("block", props.class)}>
+      <span class="sr-only">{m.learning_rule()}</span>
+      <textarea
+        value={props.value}
+        rows={4}
+        maxlength={maxRuleLength + 50}
+        autofocus={props.autofocus}
+        placeholder={m.learning_rule_placeholder()}
+        onInput={(e) => props.onInput(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            props.onSubmit?.();
+          }
+        }}
+        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus:ring-2 focus:ring-accent"
+      />
+      <span
+        class={cn(
+          "mt-1.5 block text-right text-xs tabular",
+          left() < 0 ? "text-critical-ink" : "text-ink-3",
+        )}
+      >
+        {m.learning_rule_left({ count: left() })}
+      </span>
+    </label>
+  );
+}
+
+/** Whether a rule can be sent as it stands. */
+export const ruleReady = (value: string) =>
+  value.trim().length > 0 && value.trim().length <= maxRuleLength;

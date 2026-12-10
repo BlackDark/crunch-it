@@ -1,5 +1,6 @@
 import { Select as KSelect } from "@kobalte/core/select";
 import { Check, ChevronsUpDown } from "lucide";
+import { Show } from "solid-js";
 import { cn } from "../../lib/cn.ts";
 import { Icon } from "../icon.tsx";
 
@@ -12,7 +13,14 @@ export function Select(props: {
   options: Option[];
   onChange: (value: string) => void;
   class?: string;
+  /** Keep the list in place, for a select inside a dialog, which hides the rest of the page. */
+  inline?: boolean;
 }) {
+  const content = () => (
+    <KSelect.Content class="z-50 max-h-80 min-w-56 overflow-hidden rounded-xl bg-surface p-1 shadow-xl ring-1 ring-line-strong">
+      <KSelect.Listbox class="scrollbar-thin max-h-72 overflow-y-auto outline-none" />
+    </KSelect.Content>
+  );
   const selected = () =>
     props.options.find((option) => option.value === props.value) ??
     props.options[0];
@@ -62,11 +70,9 @@ export function Select(props: {
           class="ml-auto size-3.5 shrink-0 text-ink-3"
         />
       </KSelect.Trigger>
-      <KSelect.Portal>
-        <KSelect.Content class="z-50 max-h-80 min-w-56 overflow-hidden rounded-xl bg-surface p-1 shadow-xl ring-1 ring-line-strong">
-          <KSelect.Listbox class="scrollbar-thin max-h-72 overflow-y-auto outline-none" />
-        </KSelect.Content>
-      </KSelect.Portal>
+      <Show when={!props.inline} fallback={content()}>
+        <KSelect.Portal>{content()}</KSelect.Portal>
+      </Show>
     </KSelect>
   );
 }
