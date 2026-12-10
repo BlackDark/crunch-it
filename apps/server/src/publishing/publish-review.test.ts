@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { gitlabClient } from "../forge/gitlab.ts";
-import type { MergeRequestTarget } from "./publish-review.ts";
-import { findingBody, resolveFixed } from "./publish-review.ts";
+import type { MergeRequestTarget, ReviewPlan } from "./publish-review.ts";
+import { findingBody, publishReview, resolveFixed } from "./publish-review.ts";
 
 const botUserId = 20;
 
@@ -133,5 +133,110 @@ describe("findingBody", () => {
     );
 
     expect(body.split("\n")[0]).toBe("🟠 **bug** · high · bug");
+  });
+});
+
+/**
+ * A GitLab whose merge request reports the heads in `heads`, one per read
+ * (the last repeats), with no threads yet; it records every call.
+ */
+function movingGitlab(heads: string[]) {
+  const calls: string[] = [];
+  let reads = 0;
+  let nextDraft = 100;
+  const json = (data: unknown, status = 200) =>
+    new Response(status === 204 ? null : JSON.stringify(data), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  const send: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    const path = url.pathname.replace(/^.*merge_requests\/\d+/, "");
+    calls.push(`${method} ${path || "/"}`);
+    if (method === "GET" && path === "") {
+      const sha = heads[Math.min(reads++, heads.length - 1)];
+      return json({
+        iid: 7,
+        sha,
+        diff_refs: {
+          base_sha: "b".repeat(40),
+          start_sha: "b".repeat(40),
+          head_sha: sha,
+        },
+      });
+    }
+    if (method === "POST" && path === "/draft_notes")
+      return json({ id: nextDraft++, author_id: botUserId });
+    if (method === "DELETE") return json(undefined, 204);
+    if (method === "POST") return json(undefined, 204);
+    return json([]);
+  };
+  const target = {
+    forge: gitlabClient("https://gitlab.example.com", "t", { fetch: send }),
+    projectId: 8,
+    iid: 7,
+    botUserId,
+    positionlessDrafts: true,
+  };
+  return { calls, target };
+}
+
+const pinned = "a".repeat(40);
+const pushed = "c".repeat(40);
+const plan: ReviewPlan = {
+  headSha: pinned,
+  findings: [{ id: "1", finding }],
+  diffs: [],
+  reviewerState: "reviewed",
+};
+const hooks = {
+  verify: async () => true,
+  bulkPublished: async () => {},
+  diffRefsRetryMs: 0,
+};
+
+describe("publishReview on a head that moved", () => {
+  it("drafts nothing when the head moved before the first read, and names that check", async () => {
+    const gitlab = movingGitlab([pushed]);
+
+    const published = await publishReview(gitlab.target, plan, hooks);
+
+    expect(published).toEqual({
+      ok: true,
+      value: { state: "superseded", stopReason: "head_moved_before_drafts" },
+    });
+    expect(gitlab.calls).toEqual(["GET /discussions", "GET /"]);
+  });
+
+  it("deletes its drafts and never publishes when the head moved before bulk_publish", async () => {
+    const gitlab = movingGitlab([pinned, pushed]);
+
+    const published = await publishReview(gitlab.target, plan, hooks);
+
+    expect(published).toEqual({
+      ok: true,
+      value: {
+        state: "superseded",
+        stopReason: "head_moved_before_bulk_publish",
+      },
+    });
+    expect(gitlab.calls).toEqual([
+      "GET /discussions",
+      "GET /",
+      "GET /draft_notes",
+      "POST /draft_notes",
+      "GET /",
+      "DELETE /draft_notes/100",
+    ]);
+  });
+
+  it("publishes when every read agrees with the Run's head", async () => {
+    const gitlab = movingGitlab([pinned]);
+
+    const published = await publishReview(gitlab.target, plan, hooks);
+
+    expect(published.ok && published.value.state).toBe("published");
+    expect(gitlab.calls).toContain("POST /draft_notes/bulk_publish");
   });
 });

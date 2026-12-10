@@ -284,7 +284,8 @@ describe("formatUsage", () => {
     });
 
     const [header, ...lines] = formatUsage(rows, "csv").trimEnd().split("\n");
-    expect(header?.split(",")).toEqual([
+    // Columns added later go last, so a released header stays a prefix.
+    const released = [
       "key",
       "runs_review",
       "runs_full_review",
@@ -328,10 +329,16 @@ describe("formatUsage", () => {
       "findings_dismissed",
       "commands",
       "replies",
+    ];
+    expect(header?.split(",")).toEqual([
+      ...released,
+      "stop_head_not_in_merge_request",
+      "stop_head_moved_before_drafts",
+      "stop_head_moved_before_bulk_publish",
     ]);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^platform\/backend,1,1,1,0,/);
-    expect(lines[0]).toMatch(/,0\.5,true,1,1,1,1,1$/);
+    expect(lines[0]).toMatch(/,0\.5,true,1,1,1,1,1,0,0,0$/);
     expect(JSON.parse(formatUsage(rows, "json"))).toEqual(rows);
   });
 

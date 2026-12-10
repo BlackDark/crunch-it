@@ -219,10 +219,10 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       const { error } = prepared;
       if (error.kind === "failed") return { ok: false, error: error.error };
       if (error.kind === "skipped") entry.view.notices.push(error.notice);
-      entry.stopped =
-        error.kind === "skipped"
-          ? { state: "skipped", stopReason: error.stopReason }
-          : { state: "superseded" };
+      entry.stopped = {
+        state: error.kind === "skipped" ? "skipped" : "superseded",
+        stopReason: error.stopReason,
+      };
       return { ok: false, error: error.kind };
     }
     entry.view.notices.push(...prepared.value.notices);
