@@ -98,7 +98,7 @@ function afterRejected(run: SettlingRun, retry: "never" | "fallback") {
   return {
     ...stay(run, "retry_wait"),
     attempt: run.maxAttempts,
-    delayMs: retryDelay(run.attempt),
+    delayMs: 0,
   };
 }
 

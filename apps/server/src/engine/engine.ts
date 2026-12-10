@@ -24,6 +24,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { createConfinedTools } from "./confined-tools.ts";
+import { providerStatus } from "./provider-error.ts";
 import {
   askedGuideRows,
   findingTools,
@@ -321,22 +322,23 @@ const providerName = (spec: RoleModel) =>
 
 /**
  * The hop that failed a model request: role, model and endpoint host, and
- * the HTTP status when the provider error starts with one (`400: {...}`,
- * `400 {...}`).
+ * the HTTP status when the provider error carries one. `baseUrl` is where
+ * pi sent it, also for a provider it knows by name.
  */
 function modelError(
   start: EngineStartParsed,
   role: ModelRole,
   error: string,
+  baseUrl: string | undefined,
 ): ModelError {
   const spec = start.models[role];
-  const status = /^(\d{3})\b/.exec(error)?.[1];
+  const status = providerStatus(error);
+  const url = spec.baseUrl ?? baseUrl;
   return {
     role,
     model: spec.model,
-    // A provider pi knows by name may have no base URL; its name is the hop then.
-    host: spec.baseUrl ? new URL(spec.baseUrl).host : providerName(spec),
-    ...(status === undefined ? {} : { status: Number(status) }),
+    host: url ? new URL(url).host : providerName(spec),
+    ...(status === undefined ? {} : { status }),
   };
 }
 
@@ -391,7 +393,12 @@ export async function executeRun(input: unknown, emit: Emit) {
         error,
         modelError:
           last.stopReason === "error"
-            ? modelError(start, phase.role, error)
+            ? modelError(
+                start,
+                phase.role,
+                error,
+                built.model(phase.role).baseUrl,
+              )
             : undefined,
       };
     }

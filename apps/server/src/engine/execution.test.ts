@@ -124,12 +124,18 @@ function work(sql: postgres.Sql, execute: RunExecution) {
   onTestFinished(() => worker.stop());
 }
 
-type RunRow = { id: string; state: string; attempt: number; error: string };
+type RunRow = {
+  id: string;
+  state: string;
+  attempt: number;
+  error: string;
+  stopReason: string | null;
+};
 
 const runRow = async (sql: postgres.Sql, changeRequestId: number) =>
   (
     await sql<RunRow[]>`
-      select id, state, attempt, error from run
+      select id, state, attempt, error, stop_reason as "stopReason" from run
       where change_request_id = ${changeRequestId}`
   )[0];
 
@@ -310,7 +316,7 @@ describe("model calls and their cost", () => {
 
     await expect
       .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
-      .toMatchObject({ state: "failed", attempt: 1 });
+      .toMatchObject({ state: "failed", attempt: 1, stopReason: "error" });
     const { error } = (await runRow(sql, changeRequestId)) as RunRow;
     expect(error).toMatch(
       /^review model scenario-review at 127\.0\.0\.1:\d+ answered 400: .*scenario failure/,
@@ -336,10 +342,7 @@ describe("model calls and their cost", () => {
     const changeRequestId = await scheduleReview(sql);
     work(sql, execution.value);
 
-    await expect
-      .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
-      .toMatchObject({ state: "retry_wait", attempt: 3 });
-    await sql`update run set not_before = now() where change_request_id = ${changeRequestId}`;
+    // No backoff before the fallback attempt: it is claimed straight away.
     await expect
       .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
       .toMatchObject({ state: "completed", attempt: 3 });

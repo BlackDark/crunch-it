@@ -113,9 +113,22 @@ const permanentStatuses = new Set([400, 401, 403, 404]);
  * the endpoint rejects is not retried; only a fallback model on another
  * endpoint or key gets one attempt.
  */
+/**
+ * Where a model's requests go: its base URL, or the name of a provider pi
+ * knows without one, and the key it sends, so two names for one key match.
+ */
+export const endpointOf = (
+  model: EngineModel,
+  env: Record<string, string | undefined>,
+) => ({
+  url: model.baseUrl ?? ("provider" in model ? model.provider : undefined),
+  key: env[model.apiKeyEnv] ?? model.apiKeyEnv,
+});
+
 function rejectedOutcome(
   configured: RoleModels,
   used: { review: EngineModel; summary: EngineModel },
+  env: Record<string, string | undefined>,
   role: "fallback" | undefined,
   modelError: ModelError,
   message: string,
@@ -127,16 +140,17 @@ function rejectedOutcome(
       ? `${hop} failed: ${message}`
       : `${hop} answered ${message}`;
   if (status === undefined || !permanentStatuses.has(status))
-    return { state: "failed", error };
-  const rejecting = used[modelError.role];
+    return { state: "failed", stopReason: "error", error };
   const { fallback } = configured;
+  const rejecting = endpointOf(used[modelError.role], env);
+  const other = fallback && endpointOf(fallback, env);
   const fallbackElsewhere =
     role === undefined &&
-    fallback !== undefined &&
-    (fallback.baseUrl !== rejecting.baseUrl ||
-      fallback.apiKeyEnv !== rejecting.apiKeyEnv);
+    other !== undefined &&
+    (other.url !== rejecting.url || other.key !== rejecting.key);
   return {
     state: "failed",
+    stopReason: "error",
     error,
     retry: fallbackElsewhere ? "fallback" : "never",
   };
@@ -236,7 +250,14 @@ export function engineExecution(
       if (finished) return finished;
       const { stopReason, message, modelError } = result.value;
       if (stopReason === "error" && modelError)
-        return rejectedOutcome(deps.models, models, role, modelError, message);
+        return rejectedOutcome(
+          deps.models,
+          models,
+          deps.env,
+          role,
+          modelError,
+          message,
+        );
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,
