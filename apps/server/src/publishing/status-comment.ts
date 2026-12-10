@@ -10,7 +10,9 @@ import type { MergeRequestTarget } from "./publish-review.ts";
 import type { ReviewRunPlan } from "./publish-run.ts";
 import { type RunCost, runTotals } from "./run-cost.ts";
 import {
+  isPausedAlert,
   type OpenFinding,
+  pausedAlert,
   type ReviewSummary,
   type RunFailure,
   type RunLine,
@@ -224,6 +226,21 @@ export type StatusUpdate = {
 };
 
 /**
+ * Runs `write` while holding a lock on this Change Request's Status Comment,
+ * so a Run's update and `syncPausedBox` never interleave their read and write.
+ */
+async function withStatusLock<T>(
+  sql: Sql,
+  changeRequestId: number,
+  write: () => Promise<T>,
+): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext(${`status-comment:${changeRequestId}`}))`;
+    return write();
+  }) as Promise<T>;
+}
+
+/**
  * Renders and writes the Status Comment, remembering its id on the Change
  * Request (and in `context`) when it was created or found anew.
  */
@@ -233,24 +250,40 @@ export async function updateStatusComment(
   update: StatusUpdate,
 ): Promise<Result<void>> {
   const { changeRequestId, create, current, ...view } = update;
+  return withStatusLock(sql, changeRequestId, () =>
+    renderAndWrite(sql, context, changeRequestId, create, current, view),
+  );
+}
+
+async function renderAndWrite(
+  sql: Sql,
+  context: ForgeContext,
+  changeRequestId: number,
+  create: StatusUpdate["create"],
+  current: StatusUpdate["current"],
+  view: Omit<StatusUpdate, "changeRequestId" | "create" | "current">,
+): Promise<Result<void>> {
   const runs = await runLines(sql, changeRequestId, {
     ...current,
     totals: view.cost?.run,
   });
+  const review = await publishedReview(
+    sql,
+    context,
+    changeRequestId,
+    current.state === "completed" ? current.id : undefined,
+  );
+  const paused = await pausedState(sql, changeRequestId);
   const written = await writeStatusComment(context, {
     knownId: context.statusCommentId,
     create,
     body: renderStatus({
       ...view,
       ...runs,
-      ...(await publishedReview(
-        sql,
-        context,
-        changeRequestId,
-        current.state === "completed" ? current.id : undefined,
-      )),
+      ...review,
       commitUrl: (sha) => commitUrl(context, sha),
       botUsername: context.botUsername ?? undefined,
+      ...(paused ? { paused } : {}),
     }),
   });
   if (!written.ok) return written;
@@ -263,5 +296,54 @@ export async function updateStatusComment(
       update change_request set status_comment_id = ${written.value}
       where id = ${changeRequestId}`;
   }
+  return { ok: true, value: undefined };
+}
+
+async function pausedState(sql: Sql, changeRequestId: number) {
+  const [row] = await sql<{ paused: boolean; pausedBy: string | null }[]>`
+    select paused, paused_by as "pausedBy" from change_request
+    where id = ${changeRequestId}`;
+  return row?.paused ? { by: row.pausedBy } : undefined;
+}
+
+/**
+ * Adds or removes the paused box at the top of an existing Status Comment
+ * after `pause` or `resume`, leaving the rest as the last Run wrote it. A
+ * Change Request without one gets none: only a Run start creates it. It
+ * holds the Status Comment lock, so a Run writing at the same time either
+ * renders the new state or is edited after.
+ */
+export function syncPausedBox(
+  sql: Sql,
+  context: ForgeContext,
+  changeRequestId: number,
+): Promise<Result<void>> {
+  return withStatusLock(sql, changeRequestId, () =>
+    editPausedBox(sql, context, changeRequestId),
+  );
+}
+
+async function editPausedBox(
+  sql: Sql,
+  context: ForgeContext,
+  changeRequestId: number,
+): Promise<Result<void>> {
+  const paused = await pausedState(sql, changeRequestId);
+  const found = await findStatusComment(context, context.statusCommentId);
+  if (!found.ok) return found;
+  if (found.value === undefined) return { ok: true, value: undefined };
+  const { forge, projectId, iid } = context;
+  const note = await forge.note(projectId, iid, found.value);
+  if (!note.ok)
+    return note.status === 404 ? { ok: true, value: undefined } : note;
+  const segments = note.value.body
+    .split("\n\n")
+    .filter((segment) => !isPausedAlert(segment));
+  if (paused)
+    segments.unshift(pausedAlert(paused.by, context.botUsername ?? undefined));
+  const body = segments.join("\n\n");
+  if (body === note.value.body) return { ok: true, value: undefined };
+  const edited = await forge.editNote(projectId, iid, found.value, body);
+  if (!edited.ok && edited.status !== 404) return edited;
   return { ok: true, value: undefined };
 }

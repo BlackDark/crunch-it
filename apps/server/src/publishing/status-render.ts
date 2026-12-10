@@ -63,6 +63,8 @@ export type StatusView = {
   commitUrl: (sha: string) => string;
   /** For the retry hint after a permanent failure. */
   botUsername?: string;
+  /** Set while the Change Request is paused: who paused it, when known. */
+  paused?: { by: string | null };
 };
 
 const errorLimit = 500;
@@ -324,9 +326,31 @@ function withoutHeading(text: string) {
   return text.replace(walkthroughHeading, "").trim();
 }
 
+const pausedLead = "Paused";
+
+/**
+ * The box at the top of the Status Comment while the Change Request is
+ * paused; `syncPausedBox` finds it by its first line.
+ */
+export function pausedAlert(by: string | null, botUsername?: string) {
+  const who = by ? ` by @${by}` : "";
+  const resume = botUsername
+    ? `; comment \`@${botUsername} resume\` to turn it back on`
+    : "";
+  return alert(
+    "IMPORTANT",
+    `${pausedLead}${who}. Pushes do not start a Review${resume}.`,
+  );
+}
+
+/** Whether a rendered segment is the paused box. */
+export const isPausedAlert = (segment: string) =>
+  segment.startsWith(`> [!important]\n> ${pausedLead}`);
+
 /** The Status Comment: alerts, verdict, open Findings, Reviewer Guide, walkthrough, Run history and a footer. */
 export function renderStatus(view: StatusView) {
   const segments: string[] = [];
+  if (view.paused) segments.push(pausedAlert(view.paused.by, view.botUsername));
   if (view.simulated)
     segments.push(
       alert(

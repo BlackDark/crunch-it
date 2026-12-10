@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Totals } from "./run-cost.ts";
-import { formatUsd, renderStatus, type StatusView } from "./status-render.ts";
+import {
+  formatUsd,
+  isPausedAlert,
+  pausedAlert,
+  renderStatus,
+  type StatusView,
+} from "./status-render.ts";
 
 const commitUrl = (sha: string) =>
   `https://gitlab.example.com/acme/app/-/commit/${sha}`;
@@ -89,6 +95,23 @@ const view = (overrides: Partial<StatusView> = {}): StatusView => ({
 const body = (v: StatusView) => renderStatus(v);
 
 describe("renderStatus", () => {
+  it("leads with the paused box while the Change Request is paused", () => {
+    const rendered = renderStatus(
+      view({ paused: { by: "dana" }, botUsername: "crunch" }),
+    );
+
+    const [box, verdict] = rendered.split("\n\n");
+    expect(box).toBe(
+      "> [!important]\n> Paused by @dana. Pushes do not start a Review; comment `@crunch resume` to turn it back on.",
+    );
+    expect(isPausedAlert(box ?? "")).toBe(true);
+    expect(verdict).toMatch(/^🛑/);
+    expect(isPausedAlert(pausedAlert(null))).toBe(true);
+    expect(pausedAlert(null)).toBe(
+      "> [!important]\n> Paused. Pushes do not start a Review.",
+    );
+  });
+
   it("leads with the verdict line, no heading and no box, and puts the commit in the footer", () => {
     const rendered = body(view());
     expect(rendered.split("\n")[0]).toBe(

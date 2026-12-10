@@ -24,6 +24,7 @@ import {
   forgeContext,
 } from "../publishing/forge-context.ts";
 import { learningTarget } from "../publishing/run-learnings.ts";
+import { syncPausedBox } from "../publishing/status-comment.ts";
 import type { RunScheduler } from "../scheduling/scheduler.ts";
 import {
   finishNoteEvent,
@@ -274,17 +275,73 @@ async function refuse(
   return failed ?? commit(deps, claim, "refused");
 }
 
+/**
+ * Applies `pause` or `resume` and says what changed; a pause cancels queued
+ * and `retry_wait` automatic Runs. Repeating either changes nothing.
+ */
 async function setPaused(
   tx: postgres.TransactionSql,
   changeRequestId: number,
-  paused: boolean,
+  pause: boolean,
+  by: string | null,
+  bot: string,
 ) {
-  await tx`update change_request set paused = ${paused} where id = ${changeRequestId}`;
-  if (!paused) return;
+  const [row] = await tx<{ paused: boolean }[]>`
+    select paused from change_request where id = ${changeRequestId} for update`;
+  const review = `\`@${bot} review\``;
+  const resume = `\`@${bot} resume\``;
+  if (row?.paused === pause)
+    return pause
+      ? `Already paused: pushes do not start a Review here. ${resume} turns automatic Reviews back on.`
+      : "Not paused: pushes already start a Review.";
+  await tx`
+    update change_request set paused = ${pause}, paused_by = ${pause ? by : null}
+    where id = ${changeRequestId}`;
+  if (!pause) return "Resumed: the next push starts a Review.";
   await tx`
     update run set state = 'cancelled', stop_reason = 'paused', finished_at = now()
     where change_request_id = ${changeRequestId} and kind_class = 'review'
       and state in ('queued', 'retry_wait') and not explicit`;
+  return `Paused: pushes no longer start a Review here. ${review} still works; ${resume} turns automatic Reviews back on.`;
+}
+
+/**
+ * Answers `pause` and `resume` in the note's Thread, like the Learning
+ * commands: the change and its answer commit together, so a retried note
+ * posts the stored answer once and changes nothing twice. The paused box in
+ * the Status Comment is synced before the answer, so a failed answer still
+ * leaves it right.
+ */
+async function runPauseCommand(
+  deps: NoteDeps,
+  context: ForgeContext,
+  claim: NoteClaim,
+  payload: NotePayload,
+  pause: boolean,
+): Promise<Processed> {
+  const note = payload.object_attributes;
+  const reply = await storedAnswer(deps, claim, async (tx) => ({
+    refused: false,
+    text: await setPaused(
+      tx,
+      claim.changeRequestId,
+      pause,
+      payload.user?.username ?? null,
+      context.botUsername ?? "bot",
+    ),
+  }));
+  if (!reply) return commit(deps, claim, "command");
+  // The box first: the state has changed, so it shows even if the answer fails.
+  const synced = await syncPausedBox(deps.sql, context, claim.changeRequestId);
+  if (!synced.ok) return { kind: "retry", error: synced.error };
+  const failed = await replyOnce(
+    context,
+    note,
+    commandMarker(claim.eventId),
+    reply.text,
+  );
+  if (failed) return failed;
+  return commit(deps, claim, "command");
 }
 
 async function runCommand(
@@ -305,9 +362,7 @@ async function runCommand(
         note,
         `\`${command}\` takes no overrides.`,
       );
-    return commit(deps, claim, "command", (tx) =>
-      setPaused(tx, claim.changeRequestId, command === "pause"),
-    );
+    return runPauseCommand(deps, context, claim, payload, command === "pause");
   }
   const layer = commandOverrideLayer(deps.host.commandOverrides, overrides);
   if (!layer.ok)
