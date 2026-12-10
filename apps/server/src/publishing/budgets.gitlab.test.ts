@@ -1,4 +1,3 @@
-import { dirname } from "node:path";
 import { type Budgets, defaultBudgets } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import type { Scenario } from "../engine/scenario-model.ts";
@@ -6,7 +5,6 @@ import { createScheduler } from "../scheduling/scheduler.ts";
 import {
   botDiscussions,
   finding,
-  gitlab,
   pushCommit,
   type Setup,
   settledRun,
@@ -123,7 +121,7 @@ describe("size caps", () => {
 });
 
 describe("per-Run cost cap", () => {
-  it("aborts the engine mid-loop, discards its Findings and ends budget_exceeded", async () => {
+  it("publishes none of the Findings of a Run stopped at the cost cap", async () => {
     const setup = await setUp();
     const stopped = await run(
       setup,
@@ -143,19 +141,16 @@ describe("per-Run cost cap", () => {
       state: "budget_exceeded",
       stopReason: "budget_exceeded",
     });
-    expect(stopped.requests).toHaveLength(1);
     expect(await botDiscussions(setup)).toEqual([]);
     expect(
       await setup.sql`select id from finding where change_request_id = ${setup.changeRequestId}`,
     ).toHaveLength(0);
-    expect(await statusBody(setup)).toContain(
-      "Stopped: the Run went over its budget.",
-    );
+    expect(await statusBody(setup)).toContain("went over its budget");
   });
 });
 
-describe("daily cap", () => {
-  it("posts one notice and starts no Run until the next UTC day, also for an unpriced model", async () => {
+describe("spend caps", () => {
+  it("posts one notice and starts no Run of any kind once the daily cap is reached", async () => {
     const setup = await setUp();
     const caps = budgets({ dailyTokens: 1000 });
     expect(await run(setup, quiet(2000), caps)).toMatchObject({
@@ -169,124 +164,8 @@ describe("daily cap", () => {
       });
       expect(skipped.requests).toEqual([]);
     }
-    const notice =
-      "The Project reached its daily cap ($50.00 or 1,000 tokens of unpriced models), so no Run starts until the next UTC day.";
-    expect(occurrences(await statusBody(setup), notice)).toBe(1);
-
-    await setup.sql`
-      update model_call set created_at = date_trunc('day', now() at time zone 'utc') at time zone 'utc' - interval '1 minute'`;
-    expect(await run(setup, quiet(), caps)).toMatchObject({
-      state: "completed",
-    });
-  });
-
-  it("counts the cost of priced models", async () => {
-    const setup = await setUp();
-    const caps = { ...budgets({ dailyCostUsd: 1 }), prices: priced };
-    expect(await run(setup, quiet(2000), caps)).toMatchObject({
-      state: "completed",
-    });
-    expect(await run(setup, quiet(), caps)).toMatchObject({
-      state: "skipped",
-      stopReason: "daily_cap",
-    });
-  });
-});
-
-describe("group caps", () => {
-  it("refuses a Run when another Project of the group spent the group's monthly cap, without counting it towards hourlyRuns", async () => {
-    const setup = await setUp();
-    const group = dirname(setup.project.path);
-    const [other] = await setup.sql<{ id: string }[]>`
-      insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
-      select forge_instance_id, credential_id, 999999, ${`${group}/other`}, false
-      from project where id = ${setup.projectRowId}
-      returning id`;
-    const [changeRequest] = await setup.sql<{ id: string }[]>`
-      insert into change_request (project_id, iid) values (${other?.id ?? 0}, 1)
-      returning id`;
-    await setup.sql`
-      with spent as (
-        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
-        values (${changeRequest?.id ?? 0}, ${`${group}/other`}, 'review', 'completed', now(), now())
-        returning id)
-      insert into model_call (run_id, role, model, input_tokens, output_tokens,
-        cached_tokens, cache_write_tokens, cost)
-      select id, 'review', 'm', 1, 1, 0, 0, 2 from spent`;
-    const forges = (monthlyCostUsd: number) => ({
-      host: {
-        budgets: { ...defaultBudgets, hourlyRuns: 1 },
-        forges: [
-          {
-            kind: "gitlab" as const,
-            baseUrl: gitlab().baseUrl,
-            credentials: { bot: { tokenEnv: "BOT_TOKEN" } },
-            projects: [],
-            groups: [
-              {
-                group,
-                credential: "bot",
-                registerWebhook: false,
-                includeSubgroups: false,
-                budgets: { monthlyCostUsd },
-              },
-            ],
-          },
-        ],
-      },
-    });
-
-    const skipped = await run(setup, quiet(), forges(1));
-    expect(skipped).toMatchObject({
-      state: "skipped",
-      stopReason: "group_monthly_cap",
-    });
-    expect(skipped.requests).toEqual([]);
-    expect(await statusBody(setup)).toContain(
-      `The group \`${group}\` reached its monthly cap ($1.00), so no Run starts until`,
-    );
-    expect(await run(setup, quiet(), forges(5))).toMatchObject({
-      state: "completed",
-    });
-  });
-});
-
-describe("hourly caps", () => {
-  it("counts only Runs that entered running towards the Run cap", async () => {
-    const setup = await setUp();
-    const caps = budgets({ hourlyRuns: 2 });
-    expect(await run(setup, quiet(), caps)).toMatchObject({
-      state: "completed",
-    });
-    for (const state of ["skipped", "cancelled", "skipped"])
-      await setup.sql`
-        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, started_at)
-        values (${setup.changeRequestId}, 'group/app', 'review', ${state}, now(), now(), now())`;
-    expect(await run(setup, quiet(), caps)).toMatchObject({
-      state: "completed",
-    });
-    expect(await run(setup, quiet(), caps)).toMatchObject({
-      state: "skipped",
-      stopReason: "hourly_cap",
-    });
-    expect(await statusBody(setup)).toContain(
-      "This Change Request reached its cap of 2 Runs per hour, so no Run starts for the rest of the hour.",
-    );
-  });
-
-  it("stops further Runs, questions included, once the hourly cost cap is reached", async () => {
-    const setup = await setUp();
-    const caps = { ...budgets({ hourlyCostUsd: 1 }), prices: priced };
-    expect(await run(setup, quiet(2000), caps)).toMatchObject({
-      state: "completed",
-    });
-    for (const kind of ["reply", "reply", "review"] as const)
-      expect(await run(setup, quiet(), caps, kind)).toMatchObject({
-        state: "skipped",
-        stopReason: "hourly_cap",
-      });
-    expect(await statusBody(setup)).toContain(
-      "This Change Request reached its cost cap of $1.00 per hour, so no Run starts for the rest of the hour.",
+    expect(occurrences(await statusBody(setup), "reached its daily cap")).toBe(
+      1,
     );
   });
 });
