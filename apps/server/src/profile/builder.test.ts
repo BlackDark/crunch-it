@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
   extensionPackage,
@@ -19,11 +19,6 @@ import {
 } from "./builder.ts";
 import { insertSpec } from "./spec-store.ts";
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
-
 const tools = extensionPackage("crunch-tools", "1.0.0", "fixture_tool");
 const marker = join(mkdtempSync(join(tmpdir(), "marker-")), "script-ran");
 const scripted = extensionPackage("crunch-scripted", "1.0.0", "scripted_tool", {
@@ -35,9 +30,9 @@ const scripted = extensionPackage("crunch-scripted", "1.0.0", "scripted_tool", {
 async function setup(overrides: Partial<BuilderDeps> = {}) {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const registry = await startNpmRegistry([tools, scripted]);
-  cleanups.push(registry.close);
+  onTestFinished(registry.close);
   const deps: BuilderDeps = {
     sql,
     owner: "builder-1",

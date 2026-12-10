@@ -1,17 +1,13 @@
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
-  deferCleanup,
   harness,
-  runCleanups,
   schedulerTiming,
   sleep,
   workerTiming,
 } from "../test-support/scheduling.ts";
 import { startTcpProxy } from "../test-support/tcp-proxy.ts";
 import { type RunExecution, rowLiveState, startWorker } from "./worker.ts";
-
-afterEach(runCleanups);
 
 describe("scheduling and claiming Runs", () => {
   it("three pushes inside the window produce one Run on the newest head", async () => {
@@ -275,7 +271,7 @@ describe("worker loops", () => {
         return { state: "completed" };
       },
     });
-    deferCleanup(() => started.stop());
+    onTestFinished(() => started.stop());
     await sleep(200);
     await schedule({ kind: "review", window: "command", explicit: true }, id);
     await expect.poll(() => executions.length, { timeout: 2000 }).toBe(1);
@@ -290,14 +286,14 @@ describe("worker loops", () => {
       host: url.hostname,
       port: Number(url.port),
     });
-    deferCleanup(() => proxy.close());
+    onTestFinished(() => proxy.close());
     url.port = String(proxy.port);
     const proxied = postgres(url.toString(), {
       max: 2,
       onnotice: () => {},
       connect_timeout: 1,
     });
-    deferCleanup(() => proxied.end({ timeout: 0 }));
+    onTestFinished(() => proxied.end({ timeout: 0 }));
 
     let abortedAt = 0;
     let verifiedAfterAbort: boolean | undefined;

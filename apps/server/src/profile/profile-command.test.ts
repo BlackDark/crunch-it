@@ -1,20 +1,15 @@
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { runCli } from "../test-support/cli.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { markReady, specRows } from "../test-support/profile.ts";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
 
 async function setup() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const profile = (...args: string[]) =>
     runCli(["profile", ...args], {
       DATABASE_URL: databaseUrl,

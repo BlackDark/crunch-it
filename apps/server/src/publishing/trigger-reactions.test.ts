@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { gitlabClient } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
@@ -8,11 +8,6 @@ import {
   clearTriggersWorking,
   markTriggersWorking,
 } from "./trigger-reactions.ts";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
 
 const botUserId = 20;
 const humanId = 18;
@@ -63,7 +58,7 @@ function fakeGitlab() {
 async function setup() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const { projectId } = await seedProject(sql, { botUserId });
   const [cr] = await sql<{ id: string }[]>`
     insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')
@@ -152,7 +147,7 @@ describe("trigger reactions", () => {
       connect_timeout: 1,
       onnotice: () => {},
     });
-    cleanups.push(() => unreachable.end());
+    onTestFinished(() => unreachable.end());
     await expect(
       clearTriggersAfter(unreachable, forge, run, new AbortController().signal),
     ).resolves.toBeUndefined();

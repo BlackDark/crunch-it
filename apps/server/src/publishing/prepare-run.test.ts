@@ -1,20 +1,15 @@
 import { runSnapshotSchema } from "@crunch-it/core";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import { openFindings } from "./prepare-run.ts";
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-});
 
 describe("openFindings", () => {
   it("gives a Finding stored without a title or category a snapshot the engine accepts", async () => {
     const databaseUrl = await createMigratedTestDatabase();
     const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-    cleanups.push(() => sql.end());
+    onTestFinished(() => sql.end());
     const { projectId } = await seedProject(sql, { botUserId: 20 });
     const [cr] = await sql<{ id: string }[]>`
       insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')

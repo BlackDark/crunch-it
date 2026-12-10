@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
 import postgres from "postgres";
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { webhookApp } from "../ingress/webhook-route.ts";
 import {
   createScheduler,
@@ -23,16 +23,6 @@ import { seedProject } from "./project.ts";
 export const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-const cleanups: (() => Promise<void>)[] = [];
-
-export function deferCleanup(cleanup: () => Promise<void>) {
-  cleanups.push(cleanup);
-}
-
-export async function runCleanups() {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-}
-
 export const schedulerTiming: SchedulerTiming = {
   windowMs: { push: 300, reply: 100, command: 0 },
   maxWaitMs: 1500,
@@ -49,7 +39,7 @@ type Execution = ClaimedRun & { owner: string; start: number; end: number };
 export async function harness() {
   const databaseUrl = await createMigratedTestDatabase();
   const sql = postgres(databaseUrl, { max: 4, onnotice: () => {} });
-  cleanups.push(() => sql.end());
+  onTestFinished(() => sql.end());
   const { forgeInstanceId, projectId } = await seedProject(sql, {});
   const scheduler = createScheduler(schedulerTiming);
   const executions: Execution[] = [];
@@ -154,7 +144,7 @@ export async function harness() {
       execute: recorded(execute),
       cleanup: recorded(deps.cleanup ?? completeRun),
     });
-    cleanups.push(() => started.stop());
+    onTestFinished(() => started.stop());
     return started;
   }
 
