@@ -9,6 +9,7 @@ import { DetailError } from "../../components/detail.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelBreakdown } from "../../components/model-costs.tsx";
+import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat } from "../../components/stat.tsx";
 import { EmptyState } from "../../components/states.tsx";
@@ -214,6 +215,9 @@ function ProjectBody(props: { id: number }) {
         project={props.id}
         scope={project.data.path}
       />
+      <Show when={project.data.canEdit}>
+        <ProjectSettingsCard id={props.id} />
+      </Show>
     </div>
   );
 }

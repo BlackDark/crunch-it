@@ -4,10 +4,12 @@
   "properties": {
     "language": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Language of Findings, replies and the Status Comment."
     },
     "instructions": {
-      "type": "string"
+      "type": "string",
+      "description": "Extra guidance for the reviewer; every layer's text is appended."
     },
     "review": {
       "type": "object",
@@ -20,7 +22,8 @@
             "medium",
             "low",
             "nit"
-          ]
+          ],
+          "description": "Lowest severity a Review publishes."
         },
         "requestChangesAt": {
           "type": "string",
@@ -30,24 +33,28 @@
             "medium",
             "low",
             "nit"
-          ]
+          ],
+          "description": "Lowest severity of an open Finding that requests changes."
         },
         "maxFindings": {
           "type": "integer",
           "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
+          "maximum": 9007199254740991,
+          "description": "Most Findings one Review publishes, highest severity first."
         },
         "suggestionMaxLines": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 9007199254740991
+          "maximum": 9007199254740991,
+          "description": "Longest committable suggestion, in lines; 0 turns suggestions off."
         },
         "ignoreGlobs": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Files left out of Reviews; adds to the lists of lower layers."
         },
         "pathInstructions": {
           "type": "array",
@@ -68,7 +75,8 @@
               "instructions"
             ],
             "additionalProperties": false
-          }
+          },
+          "description": "Guidance for files matching a glob; appended per layer."
         }
       },
       "additionalProperties": false
@@ -81,14 +89,16 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Usernames whose merge requests get no automatic Review."
         },
         "ignoreLabels": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "description": "Labels that stop automatic Reviews."
         }
       },
       "additionalProperties": false
@@ -97,7 +107,8 @@
       "type": "object",
       "properties": {
         "ref": {
-          "type": "string"
+          "type": "string",
+          "description": "Where AGENTS.md and skills come from: target, head or a branch name."
         }
       },
       "additionalProperties": false
@@ -106,7 +117,8 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Lets the reviewer use web tools, if the host allows them."
         }
       },
       "additionalProperties": false
@@ -115,7 +127,8 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Approves when no Finding is open, if the host allows it."
         }
       },
       "additionalProperties": false
@@ -127,16 +140,20 @@
           "type": "object",
           "properties": {
             "effort": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Reviewer Guide: the estimated review effort."
             },
             "risk": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Reviewer Guide: the main risks of the change."
             },
             "focusFiles": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Reviewer Guide: the files to read first."
             },
             "tests": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Reviewer Guide: whether the change is tested."
             }
           },
           "additionalProperties": false
@@ -148,7 +165,8 @@
       "type": "object",
       "properties": {
         "effort": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Sets an effort label on the merge request."
         }
       },
       "additionalProperties": false
@@ -157,7 +175,8 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Uses and proposes Learnings; any layer can turn it off for the layers above."
         }
       },
       "additionalProperties": false

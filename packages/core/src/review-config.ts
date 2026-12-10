@@ -56,7 +56,8 @@ export const defaultIgnoreGlobs = [
   "*.map",
 ];
 
-const builtIn: ReviewConfig = {
+/** The built-in defaults, the lowest layer. */
+export const builtInConfig: ReviewConfig = {
   language: "English",
   instructions: "",
   review: {
@@ -146,7 +147,7 @@ function guideRowsOver(config: ReviewConfig, layer: ConfigLayer) {
 
 /** Applies the layers lowest first over the built-in defaults. */
 export function resolveReviewConfig(layers: ConfigLayer[]) {
-  const config = layers.reduce(apply, builtIn);
+  const config = layers.reduce(apply, builtInConfig);
   const hash = createHash("sha256")
     .update(JSON.stringify(config))
     .digest("hex");

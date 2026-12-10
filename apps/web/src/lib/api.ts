@@ -46,6 +46,12 @@ export type ProjectDetail = InferResponseType<
   (typeof api.projects)[":id"]["$get"],
   200
 >;
+export type ProjectSettings = InferResponseType<
+  (typeof api.projects)[":id"]["settings"]["$get"],
+  200
+>;
+export type EffectiveSetting = ProjectSettings["settings"][number];
+export type LayerSource = NonNullable<EffectiveSetting["source"]>;
 export type ChangeRequestSort = "cost" | "total" | "runs" | "findings" | "last";
 export type ChangeRequestState =
   | "opened"
@@ -169,6 +175,15 @@ export const projectQuery = (id: number) =>
     queryFn: () =>
       read<ProjectDetail>(
         api.projects[":id"].$get({ param: { id: String(id) } }),
+      ),
+  });
+
+export const projectSettingsQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["project", id, "settings"],
+    queryFn: () =>
+      read<ProjectSettings>(
+        api.projects[":id"].settings.$get({ param: { id: String(id) } }),
       ),
   });
 

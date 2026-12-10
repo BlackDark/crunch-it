@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { gitlabCapabilities } from "../forge/capabilities.ts";
 import { type GitlabMergeRequest, gitlabClient } from "../forge/gitlab.ts";
 import type { ForgeContext } from "../publishing/forge-context.ts";
+import { settingsOf } from "./project-settings.ts";
 import { type RunConfigHost, resolveRunConfig } from "./run-config.ts";
 
 const baseUrl = "https://gitlab.test";
@@ -111,10 +112,7 @@ const mergeRequest = {
   target_project_id: 1,
 } as GitlabMergeRequest;
 
-async function resolve(
-  forge: FakeForge,
-  groups: GroupEntry[] = [entry("platform", { discoveryCredential: "reader" })],
-) {
+function harness(forge: FakeForge, groups: GroupEntry[]) {
   const gitlab = fakeGitlab(forge);
   const context: ForgeContext = {
     forge: gitlabClient(baseUrl, env.BOT_TOKEN, { fetch: gitlab.fetch }),
@@ -130,16 +128,32 @@ async function resolve(
     defaultBranch: "main",
     statusCommentId: null,
   };
-  const resolved = await resolveRunConfig(
-    {
-      host: host(groups),
-      access: { env, fetch: gitlab.fetch },
-      signal: new AbortController().signal,
+  const deps = {
+    host: {
+      ...host(groups),
+      commandOverrides: ["review.minSeverity" as const],
+      models: undefined,
     },
-    context,
-    mergeRequest,
-  );
-  return { resolved, reads: gitlab.reads };
+    access: { env, fetch: gitlab.fetch },
+    signal: new AbortController().signal,
+  };
+  return { context, deps, reads: gitlab.reads };
+}
+
+const platformEntry = [entry("platform", { discoveryCredential: "reader" })];
+
+async function resolve(forge: FakeForge, groups: GroupEntry[] = platformEntry) {
+  const { context, deps, reads } = harness(forge, groups);
+  const resolved = await resolveRunConfig(deps, context, mergeRequest);
+  return { resolved, reads };
+}
+
+async function settings(
+  forge: FakeForge,
+  groups: GroupEntry[] = platformEntry,
+) {
+  const { context, deps } = harness(forge, groups);
+  return settingsOf(deps, context);
 }
 
 const yaml = (lines: string[]) => `${lines.join("\n")}\n`;
@@ -341,5 +355,78 @@ describe("group settings across ancestor groups", () => {
 
     if (!before.resolved.ok || !after.resolved.ok) throw new Error("failed");
     expect(after.resolved.value.hash).not.toBe(before.resolved.value.hash);
+  });
+});
+
+describe("a Project's effective settings", () => {
+  const backend = { kind: "group", path: "platform/backend" } as const;
+
+  it("equals what a Run on the default branch resolves, and names each value's layer", async () => {
+    const forge = {
+      settings: threeLevels,
+      projectFile: yaml(["review:", "  maxFindings: 7"]),
+    };
+    const { resolved } = await resolve(forge);
+    const read = await settings(forge);
+
+    if (!resolved.ok || !read.ok) throw new Error("a read failed");
+    const byKey = Object.fromEntries(
+      read.value.settings.map((s) => [s.key, s]),
+    );
+    const { config } = resolved.value;
+    expect(byKey.instructions?.value).toBe(config.instructions);
+    expect(byKey["review.ignoreGlobs"]?.value).toEqual(
+      config.review.ignoreGlobs,
+    );
+    expect(byKey.language).toMatchObject({ value: "French", source: backend });
+    expect(byKey["review.maxFindings"]).toMatchObject({
+      value: 7,
+      source: { kind: "project" },
+    });
+    expect(byKey.instructions?.parts?.map((p) => p.source)).toEqual([
+      { kind: "group", path: "platform" },
+      backend,
+      { kind: "group", path: "platform/backend/api" },
+    ]);
+    expect(read.value.files).toEqual([
+      expect.objectContaining({
+        source: { kind: "group", path: "platform" },
+        url: `${baseUrl}/platform/crunch-it-settings`,
+        found: true,
+      }),
+      expect.objectContaining({ found: true }),
+      expect.objectContaining({ found: true }),
+      {
+        source: { kind: "project" },
+        url: `${baseUrl}/${projectPath}/-/blob/main/.crunch-it.yml`,
+        found: true,
+      },
+    ]);
+  });
+
+  it("shows the notice of an invalid project file and leaves the file out", async () => {
+    const read = await settings({ projectFile: "review: [" });
+
+    if (!read.ok) throw new Error(read.error);
+    expect(read.value.notices).toEqual([
+      expect.stringMatching(/project file is invalid/),
+    ]);
+    expect(
+      read.value.settings.find((s) => s.key === "review.maxFindings"),
+    ).toMatchObject({ value: 20, source: { kind: "default" } });
+  });
+
+  it("fails without partial settings when a group level cannot be read", async () => {
+    const read = await settings({
+      settings: {
+        ...threeLevels,
+        "platform/backend": { content: "", status: 502 },
+      },
+    });
+
+    expect(read).toEqual({
+      ok: false,
+      error: expect.stringMatching(/502|bad gateway/),
+    });
   });
 });
