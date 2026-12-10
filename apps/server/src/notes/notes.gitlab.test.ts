@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { noteMarker, replyMarker, statusMarker } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import type { GitlabNote } from "../forge/gitlab.ts";
@@ -470,7 +469,20 @@ describe("a fork merge request", () => {
         { timeout: 30_000, interval: 250 },
       )
       .not.toBe(mr.sha);
-    await sleep(2000);
+    // The push's webhook must be stored before a worker claims the command's Run, so it joins that Run.
+    await expect
+      .poll(
+        async () =>
+          (
+            await setup.sql`
+              select 1 from event
+              where change_request_id = ${queued?.changeRequestId ?? 0}
+                and kind = 'merge_request'
+                and payload->'object_attributes' ? 'oldrev'`
+          ).length,
+        { timeout: 60_000, interval: 250 },
+      )
+      .toBe(1);
     await startRunWorker(setup, { replies: [] });
     await expect
       .poll(
