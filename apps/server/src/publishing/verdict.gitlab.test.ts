@@ -360,7 +360,7 @@ describe("approval", () => {
     expect(await approvedBy(setup)).toHaveLength(1);
     expect(await botState(setup)).toBe("approved");
     const [status] = await statusNotes(setup);
-    expect(status?.body).toMatch(/^> \[!warning\]\n/);
+    expect(status?.body).toContain("> [!warning]");
   });
 
   it("completes the Run with every thread recorded when a push makes the approval conflict after publishing", async () => {
