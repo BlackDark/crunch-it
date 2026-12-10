@@ -4,6 +4,7 @@ import { formatUsd } from "../publishing/status-render.ts";
 import { type Purpose, purposeSql } from "./purpose.ts";
 import {
   aligned,
+  authorFilter,
   csvValue,
   forgeOf,
   pathFilter,
@@ -67,7 +68,8 @@ export async function modelUsage(
       sql`p.forge_instance_id = ${forge.value}
         and r.created_at >= ${query.since} and r.created_at < ${query.until}
         and ${pathFilter(sql, query)}
-        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}`,
+        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+        and ${authorFilter(sql, query)}`,
       by,
     ),
   };

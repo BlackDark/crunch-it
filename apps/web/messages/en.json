@@ -282,5 +282,10 @@
   "settings_source_default": "Default",
   "settings_source_host": "Host",
   "settings_source_group": "Group {path}",
-  "settings_source_project": "Project"
+  "settings_source_project": "Project",
+  "col_author": "Author",
+  "author_all": "All authors",
+  "author_unknown": "unknown",
+  "author_hidden": "Only Maintainers of this Project see its authors",
+  "author_notice": "Filtered by author: the numbers cover only the Projects you maintain."
 }

@@ -12,6 +12,11 @@ import {
 } from "solid-js";
 import { z } from "zod";
 import { Page, PageHeader } from "../../components/app-shell.tsx";
+import {
+  AuthorNotice,
+  AuthorSelect,
+  useShowAuthors,
+} from "../../components/author-filter.tsx";
 import { ColumnChart } from "../../components/column-chart.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
@@ -47,6 +52,7 @@ export const Route = createFileRoute("/_app/usage")({
       .default("project")
       .catch("project"),
     project: z.number().int().optional().catch(undefined),
+    author: z.string().min(1).optional().catch(undefined),
   }),
   component: UsagePage,
 });
@@ -91,9 +97,12 @@ function UsagePage() {
   // A Project the user no longer sees falls back to all of them.
   const project = () => projects.data?.find((p) => p.id === search().project);
   const byModel = () => search().by === "model" || search().by === "purpose";
+  const showAuthors = useShowAuthors();
+  const author = () => (showAuthors() ? search().author : undefined);
   const query = () => ({
     ...window(search().range),
     project: project()?.id,
+    author: author(),
     // Runs and Findings cannot be split by model: the totals stay per Project.
     by: (byModel() ? "project" : search().by) as UsageBy,
   });
@@ -170,6 +179,13 @@ function UsagePage() {
             ]}
             class="w-48"
           />
+          <AuthorSelect
+            {...window(search().range)}
+            value={author()}
+            onChange={(value) =>
+              navigate({ search: (prev) => ({ ...prev, author: value }) })
+            }
+          />
           <Segmented
             label={m.by_label()}
             value={search().by}
@@ -184,6 +200,7 @@ function UsagePage() {
           />
         </div>
       </div>
+      <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
           <ErrorState error={error()} retry={() => retry(reset)} />
@@ -257,6 +274,7 @@ function UsagePage() {
                     since={query().since}
                     until={query().until}
                     project={query().project}
+                    author={query().author}
                     by={search().by === "purpose" ? "purpose" : "model"}
                   />
                 </Show>
@@ -266,6 +284,7 @@ function UsagePage() {
                   since={query().since}
                   until={query().until}
                   project={query().project}
+                  author={query().author}
                   scope={project()?.path ?? ""}
                 />
               </Show>
@@ -273,6 +292,7 @@ function UsagePage() {
                 since={query().since}
                 until={query().until}
                 project={query().project}
+                author={query().author}
                 scope={project()?.path ?? m.all_projects()}
               />
             </Show>

@@ -175,6 +175,48 @@ describe("crunch-it migrate", () => {
       await sql.end();
     }
   });
+
+  it("fills Change Request authors from the newest event the author sent", async () => {
+    const databaseUrl = await createTestDatabase();
+    await migrateUpTo(databaseUrl, "0021_purpose_and_title");
+    const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    const by = (id: number, username: string) => ({ id, username });
+    const mr = (user: object, authorId: number) =>
+      sql.json({ user, object_attributes: { author_id: authorId } });
+    const note = (user: object, authorId: number) =>
+      sql.json({ user, merge_request: { author_id: authorId } });
+    try {
+      await sql`
+        insert into forge_instance (kind, base_url) values ('gitlab', 'https://g');
+        insert into forge_credential (forge_instance_id, name, secret_ref)
+          values (1, 'bot', 'BOT_TOKEN');
+        insert into project (forge_instance_id, credential_id, external_id, path, register_webhook)
+          values (1, 1, 7, 'acme/app', false);
+        insert into change_request (project_id, iid) values (1, 1), (1, 2), (1, 3)`.simple();
+      await sql`
+        insert into event (project_id, change_request_id, kind, payload, delivery_id) values
+          (1, 1, 'merge_request', ${mr(by(5, "old-name"), 5)}, 'a'),
+          (1, 1, 'note', ${note(by(5, "ada"), 5)}, 'b'),
+          (1, 1, 'note', ${note(by(6, "reviewer"), 5)}, 'c'),
+          (1, 2, 'merge_request', ${mr(by(6, "reviewer"), 5)}, 'd'),
+          (1, 3, 'merge_request', ${mr(by(8, "renovate-bot"), 8)}, 'e')`;
+
+      expect(await migrateDatabase(databaseUrl)).toEqual({
+        ok: true,
+        value: undefined,
+      });
+
+      expect(
+        await sql`select iid::int, author_username as author from change_request order by iid`,
+      ).toEqual([
+        { iid: 1, author: "ada" },
+        { iid: 2, author: null },
+        { iid: 3, author: "renovate-bot" },
+      ]);
+    } finally {
+      await sql.end();
+    }
+  });
 });
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));

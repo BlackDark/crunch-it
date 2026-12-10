@@ -250,6 +250,8 @@ export const hostConfigSchema = z
     replyMinRole: z.enum(memberRoles).default("developer"),
     approvalAllowed: z.boolean().default(false),
     learningsAllowed: z.boolean().default(false),
+    /** Shows Change Request authors in the web app (issue #87). */
+    showAuthors: z.boolean().default(false),
     learningCaps: learningCapsSchema.default(defaultLearningCaps),
     budgets: budgetsSchema.default(defaultBudgets),
   })

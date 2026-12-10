@@ -91,6 +91,8 @@ export const changeRequest = pgTable(
     isFork: boolean("is_fork"),
     /** Kept current from merge request webhooks; a comment webhook fills it only while it is null. */
     title: text("title"),
+    /** Who opened it, kept whatever `showAuthors` says; null until a delivery by the author or a Run tells. */
+    authorUsername: text("author_username"),
     paused: boolean("paused").notNull().default(false),
     /** The username that paused the Change Request, shown in the Status Comment. */
     pausedBy: text("paused_by"),

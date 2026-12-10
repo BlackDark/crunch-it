@@ -16,6 +16,7 @@ export function FindingPrecision(props: {
   since: string;
   until: string;
   project?: number;
+  author?: string;
   scope: string;
 }) {
   const precision = useQuery(() =>
@@ -23,6 +24,7 @@ export function FindingPrecision(props: {
       since: props.since,
       until: props.until,
       project: props.project,
+      author: props.author,
     }),
   );
   return (

@@ -40,6 +40,28 @@ function Title(props: { row: ChangeRequestRow }) {
   );
 }
 
+/** `@name`; "unknown" without one; a dash where the viewer may not see it. */
+function Author(props: { row: ChangeRequestRow }) {
+  return (
+    <Show
+      when={"author" in props.row}
+      fallback={
+        <span class="text-ink-3" title={m.author_hidden()}>
+          —
+        </span>
+      }
+    >
+      <Show
+        when={props.row.author}
+        fallback={<span class="text-ink-3">{m.author_unknown()}</span>}
+        keyed
+      >
+        {(name) => <span class="text-ink-2">@{name}</span>}
+      </Show>
+    </Show>
+  );
+}
+
 /**
  * One page of Change Requests with their cost in the range and in total,
  * sortable by the headers, or by a control on phones.
@@ -50,12 +72,19 @@ export function ChangeRequestTable(
     pageNumber: number;
     onPage: (page: number) => void;
     showProject?: boolean;
+    /** An author column, with `showAuthors` on. */
+    showAuthor?: boolean;
   },
 ) {
-  const header = (key: ChangeRequestSort, label: string, hidden = "") => (
+  const header = (
+    key: ChangeRequestSort,
+    label: string,
+    hidden = "",
+    align = "text-right",
+  ) => (
     <th
       scope="col"
-      class={["px-3 py-2.5 text-right font-medium last:pr-5", hidden]}
+      class={["px-3 py-2.5 font-medium last:pr-5", align, hidden]}
       aria-sort={
         props.sort === key
           ? props.dir === "desc"
@@ -87,6 +116,11 @@ export function ChangeRequestTable(
       </button>
     </th>
   );
+  // An author column takes the room of Findings, last Run and total cost on laptops.
+  const findingsHidden = () =>
+    props.showAuthor ? "max-2xl:hidden" : "max-xl:hidden";
+  const laterHidden = () =>
+    props.showAuthor ? "max-2xl:hidden" : "max-lg:hidden";
   const from = () => (props.pageNumber - 1) * props.page.pageSize + 1;
   const to = () =>
     Math.min(props.page.total, props.pageNumber * props.page.pageSize);
@@ -108,6 +142,9 @@ export function ChangeRequestTable(
               </div>
               <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2 tabular">
                 <ChangeRequestStateBadge state={row().state} />
+                <Show when={props.showAuthor && "author" in row()}>
+                  <Author row={row()} />
+                </Show>
                 <Show when={props.showProject}>
                   <ProjectPath path={row().projectPath} class="min-w-0" />
                 </Show>
@@ -139,13 +176,16 @@ export function ChangeRequestTable(
                   {m.col_project()}
                 </th>
               </Show>
+              <Show when={props.showAuthor}>
+                {header("author", m.col_author(), "", "text-left")}
+              </Show>
               <th scope="col" class="px-3 py-2.5 text-left font-medium">
                 {m.col_state()}
               </th>
               {header("runs", m.col_runs())}
-              {header("findings", m.col_findings(), "max-xl:hidden")}
-              {header("last", m.col_last_run(), "max-lg:hidden")}
-              {header("total", m.col_total_cost(), "max-lg:hidden")}
+              {header("findings", m.col_findings(), findingsHidden())}
+              {header("last", m.col_last_run(), laterHidden())}
+              {header("total", m.col_total_cost(), laterHidden())}
               {header("cost", m.col_cost_range())}
             </tr>
           </thead>
@@ -170,17 +210,31 @@ export function ChangeRequestTable(
                       </Link>
                     </td>
                   </Show>
+                  <Show when={props.showAuthor}>
+                    <td class="max-w-[12rem] truncate px-3 py-2.5">
+                      <Author row={row()} />
+                    </td>
+                  </Show>
                   <td class="px-3 py-2.5">
                     <ChangeRequestStateBadge state={row().state} />
                   </td>
                   <td class="px-3 py-2.5 text-right">{count(row().runs)}</td>
-                  <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
+                  <td
+                    class={[
+                      "px-3 py-2.5 text-right text-ink-2",
+                      findingsHidden(),
+                    ]}
+                  >
                     {count(row().findings)}
                   </td>
-                  <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
+                  <td
+                    class={["px-3 py-2.5 text-right text-ink-2", laterHidden()]}
+                  >
                     {relative(row().lastRunAt) ?? m.relative_just_now()}
                   </td>
-                  <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
+                  <td
+                    class={["px-3 py-2.5 text-right text-ink-2", laterHidden()]}
+                  >
                     {cost(row().totalCost, row().totalIsLowerBound)}
                   </td>
                   <td class="py-2.5 pr-5 pl-3 text-right font-medium">

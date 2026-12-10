@@ -52,7 +52,14 @@ export type ProjectSettings = InferResponseType<
 >;
 export type EffectiveSetting = ProjectSettings["settings"][number];
 export type LayerSource = NonNullable<EffectiveSetting["source"]>;
-export type ChangeRequestSort = "cost" | "total" | "runs" | "findings" | "last";
+export type Authors = InferResponseType<typeof api.authors.$get, 200>;
+export type ChangeRequestSort =
+  | "cost"
+  | "total"
+  | "runs"
+  | "findings"
+  | "last"
+  | "author";
 export type ChangeRequestState =
   | "opened"
   | "merged"
@@ -101,12 +108,22 @@ export const projectsQuery = () =>
     queryFn: () => read<Project[]>(api.projects.$get()),
   });
 
-type UsageWindow = { since: string; until: string; project?: number };
+type UsageWindow = {
+  since: string;
+  until: string;
+  project?: number;
+  /** A Change Request author, or {@link unknownAuthor}; needs `showAuthors`. */
+  author?: string;
+};
+
+/** The author filter's value for Change Requests with no known author. */
+export const unknownAuthor = "(unknown)";
 
 /** Query parameters are strings; an absent Project means every visible one. */
-const windowParams = ({ project, ...rest }: UsageWindow) => ({
+const windowParams = ({ project, author, ...rest }: UsageWindow) => ({
   ...rest,
   ...(project === undefined ? {} : { project: String(project) }),
+  ...(author === undefined ? {} : { author }),
 });
 
 export const usageQuery = (query: UsageWindow & { by: UsageBy }) =>
@@ -185,6 +202,12 @@ export const projectSettingsQuery = (id: number) =>
       read<ProjectSettings>(
         api.projects[":id"].settings.$get({ param: { id: String(id) } }),
       ),
+  });
+
+export const authorsQuery = (query: { since: string; until: string }) =>
+  queryOptions({
+    queryKey: ["authors", query],
+    queryFn: () => read<Authors>(api.authors.$get({ query })),
   });
 
 export const precisionQuery = (query: UsageWindow) =>

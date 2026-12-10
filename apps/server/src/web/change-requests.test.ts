@@ -85,6 +85,7 @@ const december: ChangeRequestQuery = {
   sort: "cost",
   desc: true,
   page: 1,
+  authorProjects: [],
 };
 
 describe("changeRequestList", () => {

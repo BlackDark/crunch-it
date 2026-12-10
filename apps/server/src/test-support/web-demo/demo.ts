@@ -195,6 +195,7 @@ async function main() {
     approvalAllowed: false,
     learningsAllowed: true,
     commandOverrides: ["review.minSeverity" as const],
+    showAuthors: true,
   };
   const env = { BOT_TOKEN: "bot", OAUTH_SECRET: "demo" };
   const app = new Hono();

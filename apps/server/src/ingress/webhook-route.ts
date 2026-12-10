@@ -72,11 +72,11 @@ async function store(
     if (decision.kind === "note") {
       // Deliveries arrive out of order, so a comment only fills a missing title.
       await tx`
-        insert into change_request (project_id, iid, title)
-        values (${projectId}, ${decision.iid}, ${decision.title})
-        on conflict (project_id, iid) do update
-          set title = excluded.title
-          where change_request.title is null and excluded.title is not null`;
+        insert into change_request (project_id, iid, title, author_username)
+        values (${projectId}, ${decision.iid}, ${decision.title}, ${decision.authorUsername})
+        on conflict (project_id, iid) do update set
+          title = coalesce(change_request.title, excluded.title),
+          author_username = coalesce(excluded.author_username, change_request.author_username)`;
       const [inserted] = await tx<{ id: BigintId }[]>`
         insert into event (project_id, change_request_id, kind, payload, delivery_id)
         select ${projectId}, id, 'note', ${tx.json(payload as postgres.JSONValue)}, ${deliveryId}
@@ -92,12 +92,13 @@ async function store(
     const fields = decision.fields;
     const [changeRequest] = await tx<{ id: BigintId }[]>`
       insert into change_request
-        (project_id, iid, title, author_id, source_branch, target_branch, head_sha, state, draft, is_fork)
-      values (${projectId}, ${decision.iid}, ${fields.title}, ${fields.authorId}, ${fields.sourceBranch},
+        (project_id, iid, title, author_id, author_username, source_branch, target_branch, head_sha, state, draft, is_fork)
+      values (${projectId}, ${decision.iid}, ${fields.title}, ${fields.authorId}, ${fields.authorUsername}, ${fields.sourceBranch},
               ${fields.targetBranch}, ${fields.headSha}, ${fields.state}, ${fields.draft},
               ${fields.isFork})
       on conflict (project_id, iid) do update set
         title = coalesce(excluded.title, change_request.title),
+        author_username = coalesce(excluded.author_username, change_request.author_username),
         author_id = excluded.author_id, source_branch = excluded.source_branch,
         target_branch = excluded.target_branch, head_sha = excluded.head_sha,
         state = excluded.state, draft = excluded.draft, is_fork = excluded.is_fork
