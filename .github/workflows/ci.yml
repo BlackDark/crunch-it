@@ -136,7 +136,7 @@ jobs:
       - run: |
           docker compose up --detach --wait postgres > "$RUNNER_TEMP/postgres.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/postgres.pid"
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
       - id: bun-cache
@@ -240,7 +240,7 @@ jobs:
           echo $! > "$RUNNER_TEMP/compose.pid"
         env:
           SEEDED: ${{ steps.seed.outputs.cache-hit }}
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache_save: false
       - id: bun-cache
@@ -280,7 +280,7 @@ jobs:
           key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
           lookup-only: true
       - if: steps.seed.outputs.cache-hit != 'true'
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache_save: false
       - if: steps.seed.outputs.cache-hit != 'true'
@@ -306,7 +306,7 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache_save: false
       - id: bun-cache
@@ -334,7 +334,7 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: actionlint # own cache key (mise hashes install_args), so saving is safe
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
