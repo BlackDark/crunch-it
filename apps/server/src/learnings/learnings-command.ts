@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
-import type { HostConfig, Result } from "@crunch-it/core";
+import { type HostConfig, type Result, trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { forgeInstanceIdOf } from "../db/forge-instance.ts";
 import {
   addLearning,
   type GroupTarget,
@@ -28,8 +29,6 @@ type Owner =
   | { kind: "project"; target: LearningTarget }
   | { kind: "group"; target: GroupTarget };
 
-const trimSlash = (url: string) => url.replace(/\/+$/, "");
-
 /** The Forge a path lives on: `--forge`, or the only Forge that has it. */
 async function forgeFor(
   sql: Sql,
@@ -38,11 +37,9 @@ async function forgeFor(
   path: string,
 ): Promise<Result<number>> {
   if (forge !== undefined) {
-    const [row] = await sql<{ id: string }[]>`
-      select id from forge_instance
-      where rtrim(base_url, '/') = ${trimSlash(forge)}`;
-    return row
-      ? { ok: true, value: Number(row.id) }
+    const id = await forgeInstanceIdOf(sql, forge);
+    return id !== undefined
+      ? { ok: true, value: id }
       : fail(`unknown forge ${forge}`);
   }
   if (candidates.length > 1)
@@ -62,7 +59,7 @@ async function owner(
   if ((values.project === undefined) === (values.group === undefined))
     return fail(`give one of --project and --group\n${usage}`);
   if (values.project !== undefined) {
-    const path = values.project.replace(/\/+$/, "");
+    const path = trimSlashes(values.project);
     const projects = await sql<
       { id: string; forgeId: string; baseUrl: string }[]
     >`
@@ -90,7 +87,7 @@ async function owner(
       },
     };
   }
-  const groupPath = (values.group ?? "").replace(/\/+$/, "");
+  const groupPath = trimSlashes(values.group ?? "");
   const forges = await sql<{ id: string; baseUrl: string }[]>`
     select distinct fi.id, fi.base_url as "baseUrl" from forge_instance fi
     where exists (select from project p where p.forge_instance_id = fi.id

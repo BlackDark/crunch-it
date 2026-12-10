@@ -1,4 +1,4 @@
-import type { Result } from "@crunch-it/core";
+import { type Result, trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import {
   type GitlabCapabilities,
@@ -110,14 +110,14 @@ export function gitlabLiveState(
 }
 
 const webBase = (context: ForgeContext) =>
-  `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}`;
+  `${trimSlashes(context.baseUrl)}/${context.projectPath}`;
 
 /** A Change Request's page on the Forge. */
 export const changeRequestUrl = (
   baseUrl: string,
   projectPath: string,
   iid: number,
-) => `${baseUrl.replace(/\/$/, "")}/${projectPath}/-/merge_requests/${iid}`;
+) => `${trimSlashes(baseUrl)}/${projectPath}/-/merge_requests/${iid}`;
 
 export const noteUrl = (context: ForgeContext, noteId: number) =>
   `${webBase(context)}/-/merge_requests/${context.iid}#note_${noteId}`;

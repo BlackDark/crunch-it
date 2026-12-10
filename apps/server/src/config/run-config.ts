@@ -5,6 +5,7 @@ import {
   commandOverrideLayer,
   effectiveWebTools,
   enabledGuideRows,
+  findForge,
   type HostConfig,
   hostLayer,
   overridableKeys,
@@ -91,8 +92,6 @@ async function configRef(
   return { ok: true, value: { name: context.defaultBranch, fallback: true } };
 }
 
-const trimSlash = (url: string) => url.replace(/\/$/, "");
-
 type GroupEntry = RunConfigHost["forges"][number]["groups"][number];
 
 const contains = (entry: GroupEntry, group: string) =>
@@ -106,9 +105,7 @@ type GroupLevel = { group: string; entry: GroupEntry };
  * down to its own group, each with the nearest entry that contains it.
  */
 function groupLevels(host: RunConfigHost, context: ForgeContext) {
-  const forge = host.forges.find(
-    (f) => trimSlash(f.baseUrl) === trimSlash(context.baseUrl),
-  );
+  const forge = findForge(host.forges, context.baseUrl);
   if (!forge) return undefined;
   const nearest = (group: string) =>
     forge.groups

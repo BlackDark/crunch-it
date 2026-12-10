@@ -1,5 +1,6 @@
 import type { Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { forgeInstanceIdOf } from "../db/forge-instance.ts";
 import { runKind, runState } from "../db/schema.ts";
 import { formatUsd } from "../publishing/status-render.ts";
 import { runStopReasons } from "../scheduling/stop-reasons.ts";
@@ -53,8 +54,6 @@ function emptyRow(key: string): UsageRow {
   return row as UsageRow;
 }
 
-const trimSlash = (url: string) => url.replace(/\/+$/, "");
-
 /** Runs of one Forge whose path the selection matches, in any window. */
 function pathFilter(sql: Sql, query: UsageQuery) {
   if (query.project !== undefined)
@@ -69,11 +68,9 @@ async function forgeOf(
   query: UsageQuery,
 ): Promise<Result<number | undefined>> {
   if (query.forge !== undefined) {
-    const [forge] = await sql<{ id: string }[]>`
-      select id from forge_instance
-      where rtrim(base_url, '/') = ${trimSlash(query.forge)}`;
-    return forge
-      ? { ok: true, value: Number(forge.id) }
+    const id = await forgeInstanceIdOf(sql, query.forge);
+    return id !== undefined
+      ? { ok: true, value: id }
       : { ok: false, error: `unknown forge ${query.forge}` };
   }
   const forges = await sql<{ id: string; baseUrl: string }[]>`

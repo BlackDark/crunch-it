@@ -4,6 +4,7 @@ import {
   noteMarker,
   type Result,
   type RunSnapshot,
+  trimSlashes,
 } from "@crunch-it/core";
 import { type RunConfig, snapshotConfig } from "../config/run-config.ts";
 import type { Sql } from "../db/client.ts";
@@ -202,7 +203,7 @@ export async function prepareRun(
 
   const opened = await deps.repoCache.openRun({
     projectId: context.projectRowId,
-    remoteUrl: `${context.baseUrl.replace(/\/$/, "")}/${context.projectPath}.git`,
+    remoteUrl: `${trimSlashes(context.baseUrl)}/${context.projectPath}.git`,
     auth: {
       origin: new URL(context.baseUrl).origin,
       authorization: `Basic ${Buffer.from(`oauth2:${context.token}`).toString("base64")}`,

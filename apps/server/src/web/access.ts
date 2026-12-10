@@ -5,6 +5,7 @@ import {
   trimSlashes,
 } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { forgeInstanceIdOf } from "../db/forge-instance.ts";
 import { gitlabClient } from "../forge/gitlab.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
 import { signInForges } from "./auth.ts";
@@ -67,17 +68,15 @@ export async function viewerOf(
     (f) => providerIdOf(f.baseUrl) === row.providerId,
   );
   if (!forge) return undefined;
-  const [instance] = await sql<{ id: string }[]>`
-    select id from forge_instance
-    where rtrim(base_url, '/') = ${trimSlashes(forge.baseUrl)}`;
-  if (!instance) return undefined;
+  const forgeInstanceId = await forgeInstanceIdOf(sql, forge.baseUrl);
+  if (forgeInstanceId === undefined) return undefined;
   const username = row.username.toLowerCase();
   return {
     userId,
     username: row.username,
     name: row.name,
     image: row.image,
-    forgeInstanceId: Number(instance.id),
+    forgeInstanceId,
     baseUrl: trimSlashes(forge.baseUrl),
     forgeUserId: Number(row.accountId),
     admin: forge.oauth.admins.some((a) => a.toLowerCase() === username),

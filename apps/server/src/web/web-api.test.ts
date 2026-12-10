@@ -1,4 +1,4 @@
-import { providerIdOf } from "@crunch-it/core";
+import { providerIdOf, trimSlashes } from "@crunch-it/core";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import postgres from "postgres";
@@ -88,7 +88,7 @@ async function setup(options: { admins?: string[]; now?: Date } = {}) {
   });
   const [forge] = await sql<{ id: string }[]>`
     insert into forge_instance (kind, base_url)
-    values ('gitlab', ${gitlab.baseUrl.replace(/\/$/, "")}) returning id`;
+    values ('gitlab', ${trimSlashes(gitlab.baseUrl)}) returning id`;
   const forgeInstanceId = Number(forge?.id);
   const [credential] = await sql<{ id: string }[]>`
     insert into forge_credential (forge_instance_id, name, secret_ref)
@@ -212,7 +212,7 @@ describe("web sign-in", () => {
       username: "ada",
       name: "Ada Lovelace",
       image: "https://gitlab.test/ada.png",
-      forge: s.gitlab.baseUrl.replace(/\/$/, ""),
+      forge: trimSlashes(s.gitlab.baseUrl),
       admin: false,
     });
   });
@@ -477,7 +477,7 @@ describe("web Learnings", () => {
     }[];
     expect(learnings.find((l) => l.id === learning?.id)?.origin).toEqual({
       changeRequestIid: 42,
-      changeRequestUrl: `${s.gitlab.baseUrl.replace(/\/$/, "")}/acme/app/-/merge_requests/42`,
+      changeRequestUrl: `${trimSlashes(s.gitlab.baseUrl)}/acme/app/-/merge_requests/42`,
       finding: {
         title: "Float money",
         severity: "high",
