@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import {
+  answered,
   settledRun,
   startRunWorker,
 } from "../test-support/gitlab/merge-request.ts";
@@ -34,10 +35,10 @@ describe("coalesced replies", () => {
     const second = await botThread(setup, "Second Finding.");
     await startRunWorker(setup, {
       replies: [
-        { text: "Answer one.", delayMs: 6000 },
-        { text: "Answer two." },
-        { text: "Answer three." },
-        { text: "Answer four." },
+        ...answered("Answer one.", 6000),
+        ...answered("Answer two."),
+        ...answered("Answer three."),
+        ...answered("Answer four."),
       ],
     });
     setup.startNoteWorker();
@@ -91,18 +92,17 @@ describe("coalesced replies", () => {
     ]);
     const usage = await setup.sql`
       select run_id::int as "runId", role from model_call order by id`;
+    // Each answer is two model calls: submit_reply, then the closing turn.
     expect(usage).toEqual([
-      { runId: one, role: "summary" },
-      { runId: one, role: "summary" },
-      { runId: one, role: "summary" },
-      { runId: two, role: "summary" },
+      ...Array(6).fill({ runId: one, role: "summary" }),
+      ...Array(2).fill({ runId: two, role: "summary" }),
     ]);
   });
 
   it("answers a standalone comment once, also when the Run is resumed", async () => {
     const setup = await setUpNotes();
     const developer = await human(setup, accessLevel.developer);
-    await startRunWorker(setup, { replies: [{ text: "It changes lines." }] });
+    await startRunWorker(setup, { replies: answered("It changes lines.") });
     setup.startNoteWorker();
 
     const question = await setup.comment(
@@ -241,7 +241,7 @@ describe("Note event processing", () => {
         marker: findingMarker("999"),
       }),
     );
-    await startRunWorker(setup, { replies: [{ text: "Answered once." }] });
+    await startRunWorker(setup, { replies: answered("Answered once.") });
     setup.startNoteWorker({ owner: "n1" });
     setup.startNoteWorker({ owner: "n2" });
 

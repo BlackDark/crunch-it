@@ -222,15 +222,14 @@ describe("web tools", () => {
   });
 });
 
+const lastPrompt = (model: Parameters<typeof sentTools>[0]) => {
+  const content = sentMessages(model, 0).at(-1)?.content;
+  return typeof content === "string"
+    ? content
+    : (content as { text?: string }[]).map((part) => part.text ?? "").join("");
+};
+
 describe("learnings", () => {
-  const lastPrompt = (model: Parameters<typeof sentTools>[0]) => {
-    const content = sentMessages(model, 0).at(-1)?.content;
-    return typeof content === "string"
-      ? content
-      : (content as { text?: string }[])
-          .map((part) => part.text ?? "")
-          .join("");
-  };
   const withLearnings = {
     ...sampleSnapshot,
     config: { ...sampleSnapshot.config, instructions: "Be kind." },
@@ -307,7 +306,19 @@ describe("learnings", () => {
 
   it("reach a reply prompt without proposals, and offer no tools when there are none", async () => {
     const reply = await setup(
-      { replies: [{ text: "An answer." }] },
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_reply",
+                args: { text: "An answer." },
+              },
+            ],
+          },
+          { text: "done" },
+        ],
+      },
       { kind: "reply", discussionIds: ["d-1"] },
       withLearnings,
     );
@@ -330,5 +341,85 @@ describe("learnings", () => {
     expect(JSON.stringify(sentMessages(none.model, 0))).not.toContain(
       "Rules from the team",
     );
+  });
+});
+
+describe("replies", () => {
+  const replyRun = { kind: "reply" as const, discussionIds: ["d-1", "d-2"] };
+  const submitted = (text: string) => ({
+    name: "submit_reply",
+    args: { text },
+  });
+
+  it("posts exactly the text given to submit_reply, never the text around it", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              submitted("   "),
+              submitted("Fair point, `i < n` is right."),
+              submitted("A second try."),
+            ],
+          },
+          { text: "Here's the reply I'd post: done." },
+          { toolCalls: [submitted("Thanks, fixed in the next push.")] },
+          { text: "done" },
+        ],
+      },
+      replyRun,
+      {
+        ...sampleSnapshot,
+        config: {
+          ...sampleSnapshot.config,
+          prompts: { reply: "Answer {{discussionId}} our way." },
+        },
+      },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        replies: [
+          { discussionId: "d-1", text: "Fair point, `i < n` is right." },
+          { discussionId: "d-2", text: "Thanks, fixed in the next push." },
+        ],
+      },
+    });
+    const [blank, , again] = toolResults(model, 1);
+    expect(blank).toContain("text");
+    expect(again).toContain("you already replied in this discussion");
+    expect(lastPrompt(model)).toMatch(
+      /^Answer d-1 our way\.\n\nWhen your answer is ready, call `submit_reply`[^\n]*posted unchanged/,
+    );
+  });
+
+  it("ends the Run as an error and posts nothing when the model answers without submit_reply", async () => {
+    const { request, env } = await setup(
+      { replies: [{ text: "Here's the reply I'd post:\n\n    Sure." }] },
+      replyRun,
+      sampleSnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "error",
+        message:
+          "the model answered discussion d-1 without calling submit_reply",
+        replies: [],
+      },
+    });
   });
 });

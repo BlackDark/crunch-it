@@ -304,7 +304,15 @@ describe("engine run control", () => {
               },
             ],
           },
-          { text: "The loop runs n + 1 times." },
+          {
+            toolCalls: [
+              {
+                name: "submit_reply",
+                args: { text: "The loop runs n + 1 times." },
+              },
+            ],
+          },
+          { text: "done" },
         ],
       },
       { kind: "reply", discussionIds: ["d-1"] },
@@ -321,7 +329,7 @@ describe("engine run control", () => {
         stopReason: "completed",
         findings: [],
         replies: [{ discussionId: "d-1", text: "The loop runs n + 1 times." }],
-        usage: [{ role: "summary" }, { role: "summary" }],
+        usage: [{ role: "summary" }, { role: "summary" }, { role: "summary" }],
       },
     });
     expect(sentTools(model)).toEqual([
@@ -331,6 +339,7 @@ describe("engine run control", () => {
       "list_threads",
       "ls",
       "read",
+      "submit_reply",
     ]);
     expect(toolResults(model, 1)[0]).toContain("not found");
   });
