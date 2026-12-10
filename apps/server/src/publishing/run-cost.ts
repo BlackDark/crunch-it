@@ -1,4 +1,5 @@
 import type { Sql } from "../db/client.ts";
+import { type Purpose, purposeSql } from "../usage/purpose.ts";
 
 export type Tokens = {
   input: number;
@@ -8,7 +9,9 @@ export type Tokens = {
 };
 
 export type CallLine = Tokens & {
-  role: string;
+  purpose: Purpose | "unknown";
+  /** The fallback model answered, on the Run's last attempt. */
+  fallback: boolean;
   model: string;
   /** Null when the model has no price. */
   cost: number | null;
@@ -41,10 +44,13 @@ export async function runCost(
   run: { id: number; changeRequestId: number },
 ): Promise<RunCost> {
   const calls = await sql<CallLine[]>`
-    select role, model, input_tokens as input, output_tokens as output,
-      cached_tokens as cached, cache_write_tokens as "cacheWrite",
-      cost::float8 as cost
-    from model_call where run_id = ${run.id} order by id`;
+    select ${purposeSql(sql, "m", "r")} as purpose,
+      m.fallback or m.role = 'fallback' as fallback, m.model,
+      m.input_tokens as input, m.output_tokens as output,
+      m.cached_tokens as cached, m.cache_write_tokens as "cacheWrite",
+      m.cost::float8 as cost
+    from model_call m join run r on r.id = m.run_id
+    where m.run_id = ${run.id} order by m.id`;
   const [changeRequest] = await sql<Totals[]>`
     select ${totalsColumns(sql)}
     from model_call m join run r on r.id = m.run_id

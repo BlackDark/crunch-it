@@ -252,11 +252,11 @@ function historySection(view: StatusView) {
       "",
       `Run ${view.current.number} model calls:`,
       "",
-      "| Role | Model | Input | Output | Cache read | Cache write | Cost |",
+      "| Purpose | Model | Input | Output | Cache read | Cache write | Cost |",
       "|---|---|---|---|---|---|---|",
       ...view.cost.calls.map(
         (call) =>
-          `| ${call.role} | ${code(call.model)} | ${count(call.input)} | ${count(call.output)} | ${count(call.cached)} | ${count(call.cacheWrite)} | ${call.cost === null ? "n/a" : formatUsd(call.cost)} |`,
+          `| ${call.purpose} | ${code(call.model)}${call.fallback ? " (fallback)" : ""} | ${count(call.input)} | ${count(call.output)} | ${count(call.cached)} | ${count(call.cacheWrite)} | ${call.cost === null ? "n/a" : formatUsd(call.cost)} |`,
       ),
     );
   return details(summary, body);

@@ -98,11 +98,11 @@ function callCost(usage: Usage, price: Price | undefined) {
 function modelsFor(run: ClaimedRun, models: RoleModels) {
   const { fallback } = models;
   if (fallback === undefined || run.attempt < run.maxAttempts)
-    return { models: { review: models.review, summary: models.summary } };
-  return {
-    models: { review: fallback, summary: fallback },
-    role: "fallback" as const,
-  };
+    return {
+      models: { review: models.review, summary: models.summary },
+      onFallback: false,
+    };
+  return { models: { review: fallback, summary: fallback }, onFallback: true };
 }
 
 /** Answers that the same request gets again on every attempt (`docs/config.md`, Budgets and failures). */
@@ -127,12 +127,12 @@ export const endpointOf = (model: EngineModel) => ({
 function rejectedOutcome(
   configured: RoleModels,
   used: { review: EngineModel; summary: EngineModel },
-  role: "fallback" | undefined,
+  onFallback: boolean,
   modelError: ModelError,
   message: string,
 ): RunOutcome {
   const { status } = modelError;
-  const hop = `${role ?? modelError.role} model ${modelError.model} at ${modelError.host}`;
+  const hop = `${onFallback ? "fallback" : modelError.role} model ${modelError.model} at ${modelError.host}`;
   const error =
     status === undefined
       ? `${hop} failed: ${message}`
@@ -143,7 +143,7 @@ function rejectedOutcome(
   const rejecting = endpointOf(used[modelError.role]);
   const other = fallback && endpointOf(fallback);
   const fallbackElsewhere =
-    role === undefined &&
+    !onFallback &&
     other !== undefined &&
     (other.url !== rejecting.url || other.key !== rejecting.key);
   return {
@@ -162,15 +162,15 @@ function usageRecorder(
   const writes: Promise<unknown>[] = [];
   let spent = 0;
   return {
-    record(usage: Usage, role: string) {
+    record(usage: Usage, fallback: boolean) {
       const cost = callCost(usage, deps.prices?.[usage.model]);
       spent += cost ?? 0;
       if (deps.maxCostUsd !== undefined && spent > deps.maxCostUsd) overCap();
       writes.push(
         deps.sql`
-          insert into model_call (run_id, role, model, input_tokens, output_tokens,
-            cached_tokens, cache_write_tokens, cost)
-          values (${run.id}, ${role}, ${usage.model}, ${usage.input},
+          insert into model_call (run_id, role, fallback, model, input_tokens,
+            output_tokens, cached_tokens, cache_write_tokens, cost)
+          values (${run.id}, ${usage.role}, ${fallback}, ${usage.model}, ${usage.input},
             ${usage.output}, ${usage.cachedTokens}, ${usage.cacheWriteTokens},
             ${cost})`.catch((error: Error) =>
           console.error(`model call of run ${run.id}: ${error.message}`),
@@ -209,7 +209,7 @@ export function engineExecution(
   ): Promise<RunOutcome> => {
     const prepared = await deps.prepare(run, control.signal);
     if (!prepared.ok) return { state: "failed", error: prepared.error };
-    const { models, role } = modelsFor(run, deps.models);
+    const { models, onFallback } = modelsFor(run, deps.models);
     const costCap = new AbortController();
     const usage = usageRecorder(deps, run, () => costCap.abort());
     try {
@@ -229,8 +229,7 @@ export function engineExecution(
         connect,
         signal: AbortSignal.any([control.signal, costCap.signal]),
         onEvent: (event) => {
-          if (event.type === "usage")
-            usage.record(event.usage, role ?? event.usage.role);
+          if (event.type === "usage") usage.record(event.usage, onFallback);
         },
       });
       await usage.settled();
@@ -248,7 +247,13 @@ export function engineExecution(
       if (finished) return finished;
       const { stopReason, message, modelError } = result.value;
       if (stopReason === "error" && modelError)
-        return rejectedOutcome(deps.models, models, role, modelError, message);
+        return rejectedOutcome(
+          deps.models,
+          models,
+          onFallback,
+          modelError,
+          message,
+        );
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,

@@ -9,6 +9,9 @@ export type SeedFinding = {
 };
 
 export type SeedCall = {
+  /** The engine's role; `review` by default. */
+  role?: string;
+  fallback?: boolean;
   model?: string;
   input: number;
   output: number;
@@ -87,9 +90,10 @@ export async function seedRuns(runs: SeedRun[]) {
     const runId = Number(row?.id);
     for (const call of run.calls ?? [])
       await sql`
-        insert into model_call (run_id, role, model, input_tokens, output_tokens,
-          cached_tokens, cache_write_tokens, cost, created_at)
-        values (${runId}, 'review', ${call.model ?? "m"}, ${call.input},
+        insert into model_call (run_id, role, fallback, model, input_tokens,
+          output_tokens, cached_tokens, cache_write_tokens, cost, created_at)
+        values (${runId}, ${call.role ?? "review"}, ${call.fallback ?? false},
+          ${call.model ?? "m"}, ${call.input},
           ${call.output}, ${call.cacheRead ?? 3}, ${call.cacheWrite ?? 4},
           ${call.cost}, ${call.at ?? sql`now()`})`;
     for (const seeded of run.findings ?? []) {

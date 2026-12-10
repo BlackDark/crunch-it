@@ -9,6 +9,7 @@ const mergeRequestPayload = z.object({
   project: z.object({ id: z.number() }),
   object_attributes: z.object({
     iid: z.number(),
+    title: z.string().nullish(),
     action: z.string().optional(),
     author_id: z.number().nullish(),
     source_branch: z.string().nullish(),
@@ -37,7 +38,9 @@ const notePayload = z.object({
     noteable_type: z.string(),
     system: z.boolean().nullish(),
   }),
-  merge_request: z.object({ iid: z.number() }).nullish(),
+  merge_request: z
+    .object({ iid: z.number(), title: z.string().nullish() })
+    .nullish(),
 });
 
 const gitlabPayload = z.discriminatedUnion("object_kind", [
@@ -46,6 +49,7 @@ const gitlabPayload = z.discriminatedUnion("object_kind", [
 ]);
 
 export type ChangeRequestFields = {
+  title: string | null;
   authorId: number | null;
   sourceBranch: string | null;
   targetBranch: string | null;
@@ -68,7 +72,7 @@ export type IngressDecision =
         | { outcome: "ignored" }
         | null;
     }
-  | { kind: "note"; iid: number };
+  | { kind: "note"; iid: number; title: string | null };
 
 export type ParsedPayload = {
   projectExternalId: number;
@@ -115,6 +119,7 @@ function decideMergeRequest(
     kind: "merge_request",
     iid: attributes.iid,
     fields: {
+      title: attributes.title ?? null,
       authorId: attributes.author_id ?? null,
       sourceBranch: attributes.source_branch ?? null,
       targetBranch: attributes.target_branch ?? null,
@@ -143,7 +148,7 @@ function decideNote(
     attributes.system !== true &&
     attributes.author_id !== botUserId;
   return stored && mergeRequest
-    ? { kind: "note", iid: mergeRequest.iid }
+    ? { kind: "note", iid: mergeRequest.iid, title: mergeRequest.title ?? null }
     : { kind: "drop" };
 }
 
