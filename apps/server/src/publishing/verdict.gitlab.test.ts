@@ -60,6 +60,22 @@ async function storedReviewerState(setup: Setup) {
   return row?.state;
 }
 
+/** The system notes GitLab wrote for the Bot User, such as "requested changes". */
+async function botSystemNotes(setup: Setup) {
+  const notes = await gitlab().api<
+    { system: boolean; body: string; author: { id: number } }[]
+  >(
+    "GET",
+    `projects/${setup.project.id}/merge_requests/${setup.iid}/notes?per_page=100`,
+  );
+  return notes
+    .filter((n) => n.system && n.author.id === setup.bot.userId)
+    .map((n) => n.body);
+}
+
+const requestedChangesNotes = async (setup: Setup) =>
+  (await botSystemNotes(setup)).filter((b) => b.includes("requested changes"));
+
 const pushed = (setup: Setup, prefix: string) =>
   push(setup, lines(changedFile.map((line) => `${prefix} ${line}`)));
 
@@ -87,6 +103,28 @@ describe("requesting changes", () => {
     await setup.sql`update forge_instance set version = '19.0.4'`;
     await review(setup, [submit(finding({ severity: "critical" }))]);
     expect(await botState(setup)).toBe("reviewed");
+  });
+
+  it("sets an unchanged requested_changes Verdict once on re-evaluation, and again with new drafts", async () => {
+    const setup = await setUp();
+    await review(setup, [submit(finding({ severity: "critical" }))]);
+    expect(await requestedChangesNotes(setup)).toHaveLength(1);
+
+    expect(await review(setup, [])).toEqual({
+      state: "completed",
+      error: null,
+    });
+    expect(await requestedChangesNotes(setup)).toHaveLength(1);
+    expect(await botState(setup)).toBe("requested_changes");
+
+    // A draft note sets the state to review_started, so it is sent again.
+    await pushed(setup, "next");
+    await review(setup, [
+      submit(finding({ severity: "high", message: "Another." })),
+    ]);
+    expect(await botState(setup)).toBe("requested_changes");
+    expect(await botDiscussions(setup)).toHaveLength(2);
+    expect(await requestedChangesNotes(setup)).toHaveLength(2);
   });
 
   it("notices when GitLab quietly downgraded requested changes and sets them again", async () => {
@@ -135,6 +173,21 @@ describe("approval", () => {
     expect(await approvedBy(setup)).toEqual([]);
     expect(await botState(setup)).toBe("requested_changes");
     expect(await storedReviewerState(setup)).toBe("requested_changes");
+  });
+
+  it("sets each state once when the Verdict changes from approved to requested changes", async () => {
+    const setup = await setUp();
+    await review(setup, [], approving);
+    await pushed(setup, "second");
+    await review(setup, [submit(finding({ severity: "high" }))], approving);
+    await review(setup, [], approving);
+
+    expect(await botState(setup)).toBe("requested_changes");
+    const notes = await botSystemNotes(setup);
+    expect(notes.filter((b) => b.startsWith("approved"))).toHaveLength(1);
+    expect(notes.filter((b) => b.includes("requested changes"))).toHaveLength(
+      1,
+    );
   });
 
   it("does not approve unless the host and the project both enable it", async () => {
@@ -310,7 +363,7 @@ describe("approval", () => {
     expect(await botState(setup)).toBe("approved");
   });
 
-  it("completes the Run with every thread recorded when a push makes the approval conflict after bulk_publish", async () => {
+  it("completes the Run with every thread recorded when a push makes the approval conflict after publishing", async () => {
     const setup = await setUp();
     await review(setup, [
       submit(finding({ severity: "nit", message: "Nit." })),
@@ -319,10 +372,12 @@ describe("approval", () => {
       select id::text from finding where change_request_id = ${setup.changeRequestId}`;
 
     await pushed(setup, "fixed");
+    // The reviewer read straight before `bulk_publish`, which this Run skips:
+    // its state stays `reviewed` and it has no drafts.
     let pushedAfterPublish = false;
     const pushAfterBulkPublish: typeof fetch = async (input, init) => {
       const response = await fetch(input, init);
-      if (!pushedAfterPublish && String(input).endsWith("/bulk_publish")) {
+      if (!pushedAfterPublish && String(input).endsWith("/reviewers")) {
         pushedAfterPublish = true;
         await pushed(setup, "late");
       }

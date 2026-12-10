@@ -43,7 +43,9 @@ So `reviewed` replaces an earlier `requested_changes` in the reviewer state on C
 
 Lowest version: not determined. The container's docs carry no history note for `reviewer_state`, the 19.6.2 CHANGELOG has no entry naming it, and no older image was run. See "Not verifiable here".
 
-Consequence: on CE the reviewer state is a label without merge effect; the Verdict still maps to it.
+Consequence: on CE the reviewer state is a label without merge effect; the Verdict still maps to it. Every `bulk_publish` that carries a `reviewer_state` writes a system note ("requested changes") and notifies the author, also when the state does not change, so publishing without drafts sends the state only when the Bot User's current state differs.
+
+On CE 19.6.3, creating the first draft note of a review sets the author's reviewer state to `review_started` (`DraftNotes::CreateService#after_execute`), replacing `requested_changes`; deleting the last one sets `unreviewed`. `bulk_publish` without `reviewer_state` leaves the state as it is. A push does not change the Bot User's reviewer state: it stayed `requested_changes` for the 55 seconds observed after one. So a Review with drafts has to send its state again, and only a `bulk_publish` without drafts can skip an unchanged state (`apps/server/src/publishing/verdict.gitlab.test.ts`).
 
 ### Q4. Can the bot request changes?
 
