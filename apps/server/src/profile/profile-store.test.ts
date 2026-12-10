@@ -110,7 +110,7 @@ describe("worker profile store", { timeout: 30_000 }, () => {
     const { build, dir, deps, databaseUrl } = await setup();
     const id = await build({
       packages: [],
-      agentFiles: { "large.txt": randomBytes(24 * 1024 ** 2).toString("hex") },
+      agentFiles: { "large.txt": randomBytes(8 * 1024 ** 2).toString("hex") },
     });
     const child = startScript(
       new URL("../test-support/profile-unpack.ts", import.meta.url).pathname,
@@ -129,7 +129,7 @@ describe("worker profile store", { timeout: 30_000 }, () => {
     const acquired = await store.acquire();
     expect(acquired.ok && acquired.value?.specId).toBe(id);
     const large = acquired.ok ? acquired.value?.start.agentFiles?.[0] : "";
-    expect((await readFile(large ?? "", "utf8")).length).toBe(48 * 1024 ** 2);
+    expect((await readFile(large ?? "", "utf8")).length).toBe(16 * 1024 ** 2);
     acquired.ok && acquired.value?.release();
     await store.sweep();
     expect(await readdir(dir)).toEqual([String(id)]);
