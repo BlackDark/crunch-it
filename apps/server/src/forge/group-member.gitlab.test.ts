@@ -65,7 +65,7 @@ describe("group roles through the Bot User", () => {
       accessLevel.developer,
     );
     expect(await roleOrStatus(bot.token, inner.full_path, maintainer.id)).toBe(
-      404,
+      403,
     );
   });
 });
