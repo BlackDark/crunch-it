@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Sql } from "../db/client.ts";
+import { spendStatus } from "../publishing/budgets.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
 import { modelUsage } from "../usage/model-usage.ts";
 import {
@@ -13,6 +14,14 @@ import {
 } from "../usage/usage.ts";
 import { editLevel, type Viewer, viewerOf, visibleProjects } from "./access.ts";
 import { signInForges, type WebAuth } from "./auth.ts";
+import {
+  changeRequestDetail,
+  changeRequestList,
+  changeRequestSorts,
+  changeRequestStates,
+  projectDetail,
+  runDetail,
+} from "./change-requests.ts";
 import {
   changeViewerLearning,
   createViewerLearning,
@@ -46,6 +55,17 @@ const usageParams = z.object({
 const modelParams = usageParams.omit({ by: true }).extend({
   by: z.enum(["model", "purpose", "model_purpose"]),
 });
+const changeRequestParams = z.object({
+  since: day,
+  until: day,
+  project: z.coerce.number().int().optional(),
+  state: z.enum(changeRequestStates).optional(),
+  q: z.string().max(200).optional(),
+  sort: z.enum(changeRequestSorts).default("cost"),
+  dir: z.enum(["asc", "desc"]).default("desc"),
+  page: z.coerce.number().int().positive().default(1),
+});
+const rowId = z.object({ id: z.coerce.number().int().positive() });
 const learningId = z.object({ id: z.coerce.number().int().positive() });
 
 /** A JSON body; a refusal names the first problem, like every other error. */
@@ -167,6 +187,70 @@ export function webApi(deps: WebApiDeps) {
           );
           if (!rows.ok) return c.json({ error: rows.error }, 400);
           return c.json(rows.value);
+        })
+        .get(
+          "/change-requests",
+          zValidator("query", changeRequestParams),
+          async (c) => {
+            const query = c.req.valid("query");
+            const projects = await projectsOf(c.get("viewer"));
+            return c.json(
+              await changeRequestList(sql, projects, {
+                since: new Date(`${query.since}T00:00:00Z`),
+                until: new Date(
+                  new Date(`${query.until}T00:00:00Z`).getTime() + dayMs,
+                ),
+                project: query.project,
+                state: query.state,
+                search: query.q,
+                sort: query.sort,
+                desc: query.dir === "desc",
+                page: query.page,
+              }),
+            );
+          },
+        )
+        .get("/change-requests/:id", zValidator("param", rowId), async (c) => {
+          const projects = await projectsOf(c.get("viewer"));
+          const detail = await changeRequestDetail(
+            sql,
+            projects,
+            c.req.valid("param").id,
+          );
+          if (!detail) return c.json({ error: "not found" }, 404);
+          return c.json(detail);
+        })
+        .get("/runs/:id", zValidator("param", rowId), async (c) => {
+          const projects = await projectsOf(c.get("viewer"));
+          const detail = await runDetail(
+            sql,
+            projects,
+            c.req.valid("param").id,
+          );
+          if (!detail) return c.json({ error: "not found" }, 404);
+          return c.json(detail);
+        })
+        .get("/projects/:id", zValidator("param", rowId), async (c) => {
+          const viewer = c.get("viewer");
+          const projects = await projectsOf(viewer);
+          const detail = await projectDetail(
+            sql,
+            projects,
+            c.req.valid("param").id,
+          );
+          if (!detail) return c.json({ error: "not found" }, 404);
+          const project = projects.filter((p) => p.id === detail.id);
+          const caps = await spendStatus(
+            sql,
+            host,
+            { id: viewer.forgeInstanceId, baseUrl: viewer.baseUrl },
+            project,
+            now(),
+          );
+          return c.json({
+            ...detail,
+            caps: caps.filter((cap) => Object.keys(cap.caps).length > 0),
+          });
         })
         .get("/precision", zValidator("query", usageParams), async (c) => {
           const query = c.req.valid("query");

@@ -14,6 +14,10 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppLearningsRouteImport } from './routes/_app/learnings'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
+import { Route as AppChangeRequestsIndexRouteImport } from './routes/_app/change-requests.index'
+import { Route as AppChangeRequestsIdRouteImport } from './routes/_app/change-requests.$id'
+import { Route as AppProjectsIdRouteImport } from './routes/_app/projects.$id'
+import { Route as AppRunsIdRouteImport } from './routes/_app/runs.$id'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -39,18 +43,46 @@ const AppUsageRoute = AppUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => AppRoute,
 } as any)
+const AppChangeRequestsIndexRoute = AppChangeRequestsIndexRouteImport.update({
+  id: '/change-requests/',
+  path: '/change-requests/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppChangeRequestsIdRoute = AppChangeRequestsIdRouteImport.update({
+  id: '/change-requests/$id',
+  path: '/change-requests/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProjectsIdRoute = AppProjectsIdRouteImport.update({
+  id: '/projects/$id',
+  path: '/projects/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRunsIdRoute = AppRunsIdRouteImport.update({
+  id: '/runs/$id',
+  path: '/runs/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/sign-in': typeof SignInRoute
   '/learnings': typeof AppLearningsRoute
   '/usage': typeof AppUsageRoute
+  '/change-requests/$id': typeof AppChangeRequestsIdRoute
+  '/projects/$id': typeof AppProjectsIdRoute
+  '/runs/$id': typeof AppRunsIdRoute
+  '/change-requests/': typeof AppChangeRequestsIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/learnings': typeof AppLearningsRoute
   '/usage': typeof AppUsageRoute
   '/': typeof AppIndexRoute
+  '/change-requests/$id': typeof AppChangeRequestsIdRoute
+  '/projects/$id': typeof AppProjectsIdRoute
+  '/runs/$id': typeof AppRunsIdRoute
+  '/change-requests': typeof AppChangeRequestsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -59,12 +91,32 @@ export interface FileRoutesById {
   '/_app/learnings': typeof AppLearningsRoute
   '/_app/usage': typeof AppUsageRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/change-requests/$id': typeof AppChangeRequestsIdRoute
+  '/_app/projects/$id': typeof AppProjectsIdRoute
+  '/_app/runs/$id': typeof AppRunsIdRoute
+  '/_app/change-requests/': typeof AppChangeRequestsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/learnings' | '/usage'
+  fullPaths:
+    | '/'
+    | '/sign-in'
+    | '/learnings'
+    | '/usage'
+    | '/change-requests/$id'
+    | '/projects/$id'
+    | '/runs/$id'
+    | '/change-requests/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/learnings' | '/usage' | '/'
+  to:
+    | '/sign-in'
+    | '/learnings'
+    | '/usage'
+    | '/'
+    | '/change-requests/$id'
+    | '/projects/$id'
+    | '/runs/$id'
+    | '/change-requests'
   id:
     | '__root__'
     | '/_app'
@@ -72,6 +124,10 @@ export interface FileRouteTypes {
     | '/_app/learnings'
     | '/_app/usage'
     | '/_app/'
+    | '/_app/change-requests/$id'
+    | '/_app/projects/$id'
+    | '/_app/runs/$id'
+    | '/_app/change-requests/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -116,6 +172,34 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof AppUsageRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/change-requests/': {
+      id: '/_app/change-requests/'
+      path: '/change-requests'
+      fullPath: '/change-requests/'
+      preLoaderRoute: typeof AppChangeRequestsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/change-requests/$id': {
+      id: '/_app/change-requests/$id'
+      path: '/change-requests/$id'
+      fullPath: '/change-requests/$id'
+      preLoaderRoute: typeof AppChangeRequestsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/projects/$id': {
+      id: '/_app/projects/$id'
+      path: '/projects/$id'
+      fullPath: '/projects/$id'
+      preLoaderRoute: typeof AppProjectsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/runs/$id': {
+      id: '/_app/runs/$id'
+      path: '/runs/$id'
+      fullPath: '/runs/$id'
+      preLoaderRoute: typeof AppRunsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -123,12 +207,20 @@ interface AppRouteChildren {
   AppLearningsRoute: typeof AppLearningsRoute
   AppUsageRoute: typeof AppUsageRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppChangeRequestsIdRoute: typeof AppChangeRequestsIdRoute
+  AppProjectsIdRoute: typeof AppProjectsIdRoute
+  AppRunsIdRoute: typeof AppRunsIdRoute
+  AppChangeRequestsIndexRoute: typeof AppChangeRequestsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppLearningsRoute: AppLearningsRoute,
   AppUsageRoute: AppUsageRoute,
   AppIndexRoute: AppIndexRoute,
+  AppChangeRequestsIdRoute: AppChangeRequestsIdRoute,
+  AppProjectsIdRoute: AppProjectsIdRoute,
+  AppRunsIdRoute: AppRunsIdRoute,
+  AppChangeRequestsIndexRoute: AppChangeRequestsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

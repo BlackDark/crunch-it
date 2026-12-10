@@ -60,6 +60,29 @@ export async function modelUsage(
   const forge = await forgeOf(sql, query);
   if (!forge.ok) return forge;
   if (forge.value === undefined) return { ok: true, value: [] };
+  return {
+    ok: true,
+    value: await modelCallGroups(
+      sql,
+      sql`p.forge_instance_id = ${forge.value}
+        and r.created_at >= ${query.since} and r.created_at < ${query.until}
+        and ${pathFilter(sql, query)}
+        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}`,
+      by,
+    ),
+  };
+}
+
+/**
+ * The model calls of the Runs a filter over `r` (run), `cr`
+ * (change_request) and `p` (project) selects, grouped as in
+ * {@link modelUsage}.
+ */
+export async function modelCallGroups(
+  sql: Sql,
+  where: ReturnType<Sql>,
+  by: ModelGrouping,
+): Promise<ModelUsageRow[]> {
   const purpose = purposeSql(sql, "mc", "r");
   const keys = {
     model: sql`mc.model as model`,
@@ -82,10 +105,7 @@ export async function modelUsage(
     join run r on r.id = mc.run_id
     join change_request cr on cr.id = r.change_request_id
     join project p on p.id = cr.project_id
-    where p.forge_instance_id = ${forge.value}
-      and r.created_at >= ${query.since} and r.created_at < ${query.until}
-      and ${pathFilter(sql, query)}
-      and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+    where ${where}
     group by ${groupBy}`;
   const rows = groups.map(
     ({ input, output, cacheRead, cacheWrite, cost, unpriced, ...key }) => ({
@@ -99,13 +119,12 @@ export async function modelUsage(
       cost_is_lower_bound: unpriced,
     }),
   );
-  rows.sort(
+  return rows.sort(
     (a, b) =>
       b.cost_usd - a.cost_usd ||
       (a.model ?? "").localeCompare(b.model ?? "") ||
       (a.purpose ?? "").localeCompare(b.purpose ?? ""),
   );
-  return { ok: true, value: rows };
 }
 
 const columns = [

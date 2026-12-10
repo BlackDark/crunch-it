@@ -103,6 +103,7 @@ export async function overviewOf(
       }),
       monthByProject: monthByProject.value
         .map((row) => ({
+          id: projects.find((p) => p.path === row.key)?.id ?? null,
           path: row.key,
           costUsd: row.cost_usd,
           costIsLowerBound: row.cost_is_lower_bound,

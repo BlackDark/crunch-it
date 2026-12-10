@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import { Link, useLocation, useNavigate } from "@tanstack/solid-router";
 import {
   ChartColumn,
+  GitPullRequest,
   type IconNode,
   LayoutDashboard,
   LogOut,
@@ -21,7 +22,7 @@ import { BrandMark } from "./brand-mark.tsx";
 import { Icon } from "./icon.tsx";
 
 type NavItem = {
-  to: "/" | "/usage" | "/learnings";
+  to: "/" | "/usage" | "/change-requests" | "/learnings";
   label: () => string;
   icon: IconNode;
   badge?: () => number | undefined;
@@ -197,6 +198,7 @@ export function AppShell(props: ParentProps) {
   const nav: NavItem[] = [
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },
     { to: "/usage", label: m.nav_usage, icon: ChartColumn },
+    { to: "/change-requests", label: m.nav_changes, icon: GitPullRequest },
     {
       to: "/learnings",
       label: m.nav_learnings,

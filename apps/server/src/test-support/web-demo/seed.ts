@@ -202,6 +202,21 @@ const learnings: {
   },
 ];
 
+const demoTitles = [
+  "Fix rounding in refund totals",
+  "Add retry to the payment webhook",
+  "Bump eslint to 10",
+  "Cache feature flags per request",
+  "Move checkout to the new router",
+  "Drop the legacy session table",
+  "Validate SKU input on import",
+  "Paginate the orders export",
+  "Add dark mode to the design system",
+  "Speed up the nightly pipeline",
+  "Log slow queries above 500 ms",
+  "Rename tenant to workspace",
+];
+
 /** Projects, 45 days of Runs with model calls and Findings, and Learnings. */
 /** Finding categories with how often people dismiss them, noisiest last. */
 const demoCategories: [string, number][] = [
@@ -258,8 +273,16 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
           start + Math.floor(next() * (day === 0 ? 0.45 : 0.95) * 86_400_000),
         );
         iid++;
+        // One in twelve was only seen through comments: no title, no state.
+        const shell = next() < 0.08;
+        const title =
+          demoTitles[Math.floor(next() * demoTitles.length)] ?? "Update";
+        const state = day < 3 ? "opened" : next() < 0.75 ? "merged" : "closed";
         const [cr] = await sql<{ id: string }[]>`
-          insert into change_request (project_id, iid) values (${ids.get(path) ?? 0}, ${iid}) returning id`;
+          insert into change_request (project_id, iid, title, state)
+          values (${ids.get(path) ?? 0}, ${iid}, ${shell ? null : title},
+            ${shell ? null : state})
+          returning id`;
         const roll = next();
         const kind =
           roll < 0.7
@@ -269,9 +292,15 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
               : roll < 0.95
                 ? "reply"
                 : "cleanup";
+        const failed = kind !== "cleanup" && next() < 0.04;
+        const finished = new Date(at.getTime() + 40_000 + next() * 200_000);
         const [run] = await sql<{ id: string }[]>`
-          insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at, created_at, started_at, finished_at)
-          values (${cr?.id ?? 0}, ${path}, ${kind}, 'completed', ${at}, ${at}, ${at}, ${at}, ${at})
+          insert into run (change_request_id, project_path, kind, state, stop_reason, error,
+            attempt, not_before, max_wait_at, created_at, started_at, finished_at)
+          values (${cr?.id ?? 0}, ${path}, ${kind}, ${failed ? "failed" : "completed"},
+            ${failed ? "error" : null},
+            ${failed ? "review model claude-sonnet-5-5 at api.anthropic.com answered 529: overloaded" : null},
+            ${failed ? 3 : 1}, ${at}, ${at}, ${at}, ${at}, ${finished})
           returning id`;
         if (kind === "cleanup") continue;
         // Review calls on the review model, then one summary call (the

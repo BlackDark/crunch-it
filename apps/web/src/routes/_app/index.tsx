@@ -273,7 +273,25 @@ function OverviewBody() {
                 {(row) => (
                   <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 border-b border-line py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
                     <div class="min-w-0">
-                      <ProjectPath path={row().path} class="text-[13px]" />
+                      <Show
+                        when={row().id}
+                        fallback={
+                          <ProjectPath path={row().path} class="text-[13px]" />
+                        }
+                      >
+                        {(id) => (
+                          <Link
+                            to="/projects/$id"
+                            params={{ id: String(id()) }}
+                            class="hover:text-accent-ink"
+                          >
+                            <ProjectPath
+                              path={row().path}
+                              class="text-[13px]"
+                            />
+                          </Link>
+                        )}
+                      </Show>
                       <div class="mt-1.5 h-1 rounded-full bg-raised">
                         <div
                           class="h-full rounded-full bg-series-1"

@@ -1,5 +1,6 @@
+import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
-import { createFileRoute } from "@tanstack/solid-router";
+import { createFileRoute, Link } from "@tanstack/solid-router";
 import { ArrowDown, ArrowUp, Download } from "lucide";
 import {
   createMemo,
@@ -34,11 +35,9 @@ import {
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { compact, count, shortDay, usd, usdAxis } from "../../lib/format.ts";
+import { dayMs, isoDay, ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
-
-const ranges = ["7", "30", "90", "month"] as const;
-type Range = (typeof ranges)[number];
 
 export const Route = createFileRoute("/_app/usage")({
   validateSearch: z.object({
@@ -51,21 +50,6 @@ export const Route = createFileRoute("/_app/usage")({
   }),
   component: UsagePage,
 });
-
-const dayMs = 86_400_000;
-const isoDay = (date: Date) => date.toISOString().slice(0, 10);
-
-/** The UTC days a range covers, both ends included. */
-function window(range: Range, now = new Date()) {
-  const today = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-  const since =
-    range === "month"
-      ? new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
-      : new Date(today.getTime() - (Number(range) - 1) * dayMs);
-  return { since: isoDay(since), until: isoDay(today) };
-}
 
 const runsOf = (row: UsageRow) =>
   row.runs_review + row.runs_full_review + row.runs_reply + row.runs_cleanup;
@@ -255,7 +239,19 @@ function UsagePage() {
                 />
                 <Show
                   when={byModel()}
-                  fallback={<UsageTable rows={usage.data} by={query().by} />}
+                  fallback={
+                    <UsageTable
+                      rows={usage.data}
+                      by={query().by}
+                      projectIds={
+                        query().by === "project"
+                          ? new Map(
+                              (projects.data ?? []).map((p) => [p.path, p.id]),
+                            )
+                          : undefined
+                      }
+                    />
+                  }
                 >
                   <ModelCostTable
                     since={query().since}
@@ -360,7 +356,29 @@ function DailyColumns(props: {
   );
 }
 
-function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
+/** A Project key links to its page; other keys stay text. */
+function KeyLink(props: { id: number | undefined; children: JSX.Element }) {
+  return (
+    <Show when={props.id} fallback={props.children}>
+      {(id) => (
+        <Link
+          to="/projects/$id"
+          params={{ id: String(id()) }}
+          class="hover:text-accent-ink"
+        >
+          {props.children}
+        </Link>
+      )}
+    </Show>
+  );
+}
+
+function UsageTable(props: {
+  rows: UsageRow[];
+  by: UsageBy;
+  /** Project ids by path, when the rows are Projects. */
+  projectIds?: Map<string, number>;
+}) {
   // Days read best in calendar order, newest first; everything else by cost.
   // A writable derived signal: a new grouping resets the user's sort.
   const [sort, setSort] = createSignal<{ key: SortKey; desc: boolean }>(() =>
@@ -459,7 +477,11 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
           {(row) => (
             <li class="px-5 py-3">
               <div class="flex items-baseline justify-between gap-3">
-                <span class={cn("truncate", keyFont())}>{keyCell(row())}</span>
+                <span class={cn("truncate", keyFont())}>
+                  <KeyLink id={props.projectIds?.get(row().key)}>
+                    {keyCell(row())}
+                  </KeyLink>
+                </span>
                 <span class="text-sm font-semibold tabular">
                   {row().cost_is_lower_bound ? "≥ " : ""}
                   {usd(row().cost_usd)}
@@ -550,7 +572,9 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
                     )}
                     title={row().key}
                   >
-                    {keyCell(row())}
+                    <KeyLink id={props.projectIds?.get(row().key)}>
+                      {keyCell(row())}
+                    </KeyLink>
                   </td>
                   <td class="px-3 py-2.5 text-right">{count(runsOf(row()))}</td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">

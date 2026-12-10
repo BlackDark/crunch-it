@@ -117,3 +117,12 @@ export function relative(value: string | Date, now = new Date()) {
       return rtf.format(Math.round(seconds / size), unit);
   return undefined;
 }
+
+/** "42 s", "3 min 5 s", "1 h 4 min". */
+export function duration(ms: number) {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${seconds % 60} s`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}

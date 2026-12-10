@@ -325,6 +325,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
               {(learning) => (
                 <li>
                   <Link
+                    from="/learnings"
                     to="/learnings"
                     search={(prev) => ({ ...prev, id: learning().id })}
                     data-id={learning().id}
