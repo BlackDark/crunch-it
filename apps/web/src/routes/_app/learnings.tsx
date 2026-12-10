@@ -267,6 +267,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
           >
             <For
               each={visible()}
+              keyed={(learning) => learning.id}
               fallback={
                 <li>
                   <EmptyState
@@ -299,34 +300,35 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                 <li>
                   <Link
                     to="/learnings"
-                    search={(prev) => ({ ...prev, id: learning.id })}
-                    data-id={learning.id}
+                    search={(prev) => ({ ...prev, id: learning().id })}
+                    data-id={learning().id}
                     aria-current={
-                      search().id === learning.id ? "true" : undefined
+                      search().id === learning().id ? "true" : undefined
                     }
                     class={cn(
                       "relative block px-4 py-3 outline-none transition-colors hover:bg-raised/60 focus-visible:bg-raised",
-                      search().id === learning.id &&
+                      search().id === learning().id &&
                         "bg-accent-soft/60 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent hover:bg-accent-soft/80",
                     )}
                   >
                     <p class="line-clamp-2 text-sm leading-5 text-ink">
-                      {learning.text}
+                      {learning().text}
                     </p>
                     <div class="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-3">
-                      <Badge tone={stateTone[learning.state]}>
-                        {stateLabel[learning.state]()}
+                      <Badge tone={stateTone[learning().state]}>
+                        {stateLabel[learning().state]()}
                       </Badge>
-                      <Show when={learning.scope === "group"}>
+                      <Show when={learning().scope === "group"}>
                         <Icon
                           icon={Users}
                           class="size-3.5"
                           label={m.scope_group()}
                         />
                       </Show>
-                      <ProjectPath path={ownerOf(learning)} class="min-w-0" />
+                      <ProjectPath path={ownerOf(learning())} class="min-w-0" />
                       <span class="ml-auto shrink-0">
-                        {relative(learning.updatedAt) ?? m.relative_just_now()}
+                        {relative(learning().updatedAt) ??
+                          m.relative_just_now()}
                       </span>
                     </div>
                   </Link>
@@ -610,18 +612,18 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
         </Show>
 
         <dl class="mt-8 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6">
-          <For each={meta()}>
+          <For each={meta()} keyed={(item) => item.label}>
             {(item) => (
               <div class="min-w-0">
-                <dt class="text-xs font-medium text-ink-3">{item.label}</dt>
+                <dt class="text-xs font-medium text-ink-3">{item().label}</dt>
                 <dd
                   class={cn(
                     "mt-1 truncate text-sm text-ink",
-                    item.mono && "font-mono text-[13px]",
+                    item().mono && "font-mono text-[13px]",
                   )}
-                  title={item.value}
+                  title={item().value}
                 >
-                  {item.value}
+                  {item().value}
                 </dd>
               </div>
             )}

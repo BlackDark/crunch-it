@@ -166,8 +166,11 @@ export function CapMeters(props: { status: CapStatus }) {
         </Show>
       </div>
       <div class="mt-2.5 grid gap-2.5">
-        <For each={meters()}>
-          {(meter) => <MeterBar meter={meter} name={props.status.name} />}
+        <For
+          each={meters()}
+          keyed={(meter) => `${meter.period}:${meter.tokens}`}
+        >
+          {(meter) => <MeterBar meter={meter()} name={props.status.name} />}
         </For>
       </div>
       <Show when={reached().length > 0}>

@@ -23,13 +23,13 @@ export function Segmented<T extends string>(props: {
         props.class,
       )}
     >
-      <For each={props.options}>
+      <For each={props.options} keyed={(option) => option.value}>
         {(option) => (
           <ToggleGroup.Item
-            value={option.value}
+            value={option().value}
             class="h-8 rounded-md px-3 text-[13px] whitespace-nowrap font-medium text-ink-2 transition-colors hover:text-ink data-[pressed]:bg-surface data-[pressed]:text-ink data-[pressed]:shadow-sm data-[pressed]:ring-1 data-[pressed]:ring-line"
           >
-            {option.label}
+            {option().label}
           </ToggleGroup.Item>
         )}
       </For>
