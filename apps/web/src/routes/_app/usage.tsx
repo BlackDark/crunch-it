@@ -135,7 +135,7 @@ function UsagePage() {
     const blob = new Blob([csv(rows)], { type: "text/csv" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `crunch-it-usage-${query().since}-${query().until}-by-${search().by}.csv`;
+    link.download = `crunch-it-usage-${query().since}-${query().until}-by-${search().by}${author() ? `-author-${author()}` : ""}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   };

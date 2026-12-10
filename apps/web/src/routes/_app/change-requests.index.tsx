@@ -53,7 +53,8 @@ function ChangeRequestsPage() {
     author: author(),
     state: search().state,
     q: search().q,
-    sort: search().sort,
+    // An old link sorted by author falls back to cost without `showAuthors`.
+    sort: search().sort === "author" && !showAuthors() ? "cost" : search().sort,
     dir: search().dir,
     page: search().page,
   });
@@ -177,7 +178,7 @@ function ChangeRequestsPage() {
                   onPage={(page) =>
                     navigate({ search: (prev) => ({ ...prev, page }) })
                   }
-                  sort={search().sort}
+                  sort={query().sort}
                   dir={search().dir}
                   onSort={(sort, dir) => filter({ sort, dir })}
                   showProject={project() === undefined}
