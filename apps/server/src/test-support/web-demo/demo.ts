@@ -36,6 +36,13 @@ export const demoRoles: Record<string, number> = {
   "tools/infra-modules": 20,
 };
 
+/** Access levels of @ada per group path, inherited ones included. */
+const demoGroupRoles: Record<string, number> = {
+  "acme/platform": 40,
+  "acme/web": 40,
+  "acme/data": 40,
+};
+
 function fakeGitlab(externalRoles: Map<number, number>) {
   return new Hono()
     .get("/oauth/authorize", (c) => {
@@ -57,6 +64,12 @@ function fakeGitlab(externalRoles: Map<number, number>) {
     )
     .get("/api/v4/projects/:id/members/all/:user", (c) => {
       const level = externalRoles.get(Number(c.req.param("id")));
+      return level === undefined
+        ? c.json({ message: "404 Not found" }, 404)
+        : c.json({ id: 77, username: "ada", access_level: level });
+    })
+    .get("/api/v4/groups/:group/members/all/:user", (c) => {
+      const level = demoGroupRoles[decodeURIComponent(c.req.param("group"))];
       return level === undefined
         ? c.json({ message: "404 Not found" }, 404)
         : c.json({ id: 77, username: "ada", access_level: level });

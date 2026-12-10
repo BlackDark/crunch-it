@@ -1,3 +1,4 @@
+import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
@@ -7,26 +8,39 @@ import {
   CircleAlert,
   Clock,
   ExternalLink,
+  FolderUp,
   GitPullRequest,
   Lock,
   NotebookPen,
+  Pencil,
   Play,
+  RotateCcw,
   Search,
   Users,
   X,
 } from "lucide";
-import { createMemo, Errored, For, Loading, Show } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  Show,
+} from "solid-js";
 import { z } from "zod";
 import { Page, PageHeader } from "../../components/app-shell.tsx";
 import { Icon } from "../../components/icon.tsx";
+import { NewLearning } from "../../components/new-learning.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
+import { RuleField, ruleReady } from "../../components/rule-field.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
-import { Button } from "../../components/ui/button.tsx";
+import { Button, buttonVariants } from "../../components/ui/button.tsx";
 import { Card } from "../../components/ui/card.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
+  groupsQuery,
   type Learning,
   type LearningState,
   learningsQuery,
@@ -35,7 +49,12 @@ import {
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { dateTime, relative } from "../../lib/format.ts";
-import { useLearningAction } from "../../lib/learning-actions.ts";
+import {
+  useEditLearning,
+  useLearningAction,
+  usePromoteLearning,
+  useRestoreReset,
+} from "../../lib/learning-actions.ts";
 import { ownerOf, scopeLearnings } from "../../lib/learning-scope.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
@@ -163,7 +182,14 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
         <PageHeader
           title={m.learnings_title()}
           subtitle={m.learnings_subtitle()}
-        />
+        >
+          <NewLearning
+            projects={props.projects}
+            onCreated={(id) =>
+              navigate({ search: (prev) => ({ ...prev, state: "active", id }) })
+            }
+          />
+        </PageHeader>
       </div>
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
         {/* List */}
@@ -369,12 +395,27 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
 
 function Detail(props: { learning: Learning; onBack: () => void }) {
   const action = useLearningAction();
+  const edit = useEditLearning();
   const learning = () => props.learning;
+  // The rule being edited; a new selection ends the edit.
+  const [draft, setDraft] = createSignal<string | undefined>(() => {
+    void learning().id;
+    return undefined;
+  });
+  const save = () => {
+    const text = draft();
+    if (text === undefined || !ruleReady(text) || edit.isPending) return;
+    edit.mutate({ id: learning().id, text }).then(
+      () => setDraft(undefined),
+      () => {},
+    );
+  };
   const sourceLabel = () =>
     ({
       command: m.source_command(),
       finding: m.source_finding(),
       cli: m.source_cli(),
+      web: m.source_web(),
     })[learning().source];
   const meta = () => [
     {
@@ -464,18 +505,64 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
           </Show>
           <span class="text-xs text-ink-3">#{learning().id}</span>
         </div>
-        <p class="mt-4 max-w-3xl text-lg leading-7 font-medium whitespace-pre-wrap text-ink sm:text-xl sm:leading-8">
-          {learning().text}
-        </p>
+        <Show
+          when={draft() !== undefined}
+          fallback={
+            <p class="mt-4 max-w-3xl text-lg leading-7 font-medium whitespace-pre-wrap text-ink sm:text-xl sm:leading-8">
+              {learning().text}
+            </p>
+          }
+        >
+          <form
+            class="mt-4 max-w-3xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+          >
+            <RuleField
+              value={draft() ?? ""}
+              onInput={setDraft}
+              onSubmit={save}
+              autofocus
+            />
+            <div class="mt-2 flex gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!ruleReady(draft() ?? "") || edit.isPending}
+              >
+                <Icon icon={Check} />
+                {edit.isPending ? m.action_working() : m.action_save()}
+              </Button>
+              <Button onClick={() => setDraft(undefined)}>
+                {m.action_cancel()}
+              </Button>
+            </div>
+            <Show when={edit.isError && edit.error}>
+              {(error) => (
+                <p
+                  role="alert"
+                  class="mt-3 flex items-center gap-2 text-sm text-critical-ink"
+                >
+                  <Icon icon={CircleAlert} />
+                  {error().message}
+                </p>
+              )}
+            </Show>
+          </form>
+        </Show>
 
         <div class="mt-6 flex flex-wrap items-center gap-2">
           <Show
-            when={learning().scope === "project" && learning().canEdit}
+            when={learning().canEdit}
             fallback={
               <p class="flex items-center gap-2 rounded-lg bg-raised px-3 py-2 text-sm text-ink-2 ring-1 ring-line">
                 <Icon icon={Lock} class="text-ink-3" />
                 {learning().scope === "group"
-                  ? m.learning_group_read_only()
+                  ? m.learning_group_read_only_role({
+                      group: ownerOf(learning()),
+                    })
                   : m.learning_read_only({ project: ownerOf(learning()) })}
               </p>
             }
@@ -523,6 +610,21 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
                 {m.action_enable()}
               </Button>
             </Show>
+            <Show
+              when={learning().state !== "expired" && draft() === undefined}
+            >
+              <Button onClick={() => setDraft(learning().text)}>
+                <Icon icon={Pencil} />
+                {m.action_edit()}
+              </Button>
+            </Show>
+            <Show
+              when={
+                learning().scope === "project" && learning().state === "active"
+              }
+            >
+              <PromoteMenu learning={learning()} />
+            </Show>
             <Show when={action.isPending}>
               <span class="text-sm text-ink-3">{m.action_working()}</span>
             </Show>
@@ -543,6 +645,17 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
         <p class="mt-4 max-w-3xl text-sm leading-6 text-ink-2">
           {consequence()}
         </p>
+        <Show
+          when={learning().state === "disabled" ? learning().resetId : null}
+        >
+          {(resetId) => (
+            <ResetNote
+              resetId={resetId()}
+              project={ownerOf(learning())}
+              canEdit={learning().canEdit}
+            />
+          )}
+        </Show>
 
         <Show when={learning().origin}>
           {(origin) => (
@@ -631,5 +744,121 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
         </dl>
       </div>
     </article>
+  );
+}
+
+/** Moves an active Project Learning to a group above its Project. */
+function PromoteMenu(props: { learning: Learning }) {
+  const [open, setOpen] = createSignal(false);
+  const promote = usePromoteLearning();
+  return (
+    <DropdownMenu open={open()} onOpenChange={setOpen} gutter={6}>
+      <DropdownMenu.Trigger class={buttonVariants({ variant: "secondary" })}>
+        <Icon icon={FolderUp} />
+        {promote.isPending ? m.action_working() : m.action_promote()}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content class="z-50 min-w-64 rounded-xl bg-surface p-1.5 text-sm shadow-xl ring-1 ring-line-strong outline-none">
+          <p class="px-2.5 pt-1.5 pb-2 text-xs text-ink-2">
+            {m.action_promote_hint()}
+          </p>
+          <Show when={open()}>
+            <Loading fallback={<Skeleton class="mx-2.5 mb-2 h-7 rounded-md" />}>
+              <PromoteTargets
+                learning={props.learning}
+                onPick={(groupPath) =>
+                  promote.mutate({ id: props.learning.id, groupPath })
+                }
+              />
+            </Loading>
+          </Show>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+      <Show when={promote.isError && promote.error}>
+        {(error) => (
+          <p
+            role="alert"
+            class="flex basis-full items-center gap-2 text-sm text-critical-ink"
+          >
+            <Icon icon={CircleAlert} />
+            {error().message}
+          </p>
+        )}
+      </Show>
+    </DropdownMenu>
+  );
+}
+
+function PromoteTargets(props: {
+  learning: Learning;
+  onPick: (groupPath: string) => void;
+}) {
+  // Group roles are read from the Forge, so only once the menu opens.
+  const groups = useQuery(() => groupsQuery());
+  const above = () =>
+    groups.data.filter((g) => ownerOf(props.learning).startsWith(`${g.path}/`));
+  return (
+    <For
+      each={above()}
+      keyed={(group) => group.path}
+      fallback={<p class="px-2.5 pb-2 text-ink-3">{m.learning_no_groups()}</p>}
+    >
+      {(group) => (
+        <DropdownMenu.Item
+          disabled={!group().canEdit}
+          onSelect={() => props.onPick(group().path)}
+          class="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 font-mono text-[13px] outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised"
+        >
+          <Icon icon={Users} class="text-ink-3" />
+          <span class="flex-1 truncate">{group().path}</span>
+          <Show when={!group().canEdit}>
+            <Icon icon={Lock} class="size-3.5 text-ink-3" />
+          </Show>
+        </DropdownMenu.Item>
+      )}
+    </For>
+  );
+}
+
+/** A Learning disabled by a reset, which a Maintainer can undo. */
+function ResetNote(props: {
+  resetId: number;
+  project: string;
+  canEdit: boolean;
+}) {
+  const restore = useRestoreReset();
+  return (
+    <div class="mt-4 max-w-3xl rounded-xl bg-raised/60 p-4 text-sm ring-1 ring-line">
+      <p class="flex items-start gap-2 text-ink-2">
+        <Icon icon={RotateCcw} class="mt-0.5 shrink-0 text-ink-3" />
+        {m.learning_reset({ id: props.resetId, project: props.project })}
+      </p>
+      <Show when={props.canEdit}>
+        <Button
+          size="sm"
+          class="mt-3"
+          disabled={restore.isPending}
+          onClick={() => restore.mutate(props.resetId)}
+        >
+          {restore.isPending ? m.action_working() : m.action_restore_reset()}
+        </Button>
+      </Show>
+      <Show when={restore.data}>
+        {(result) => (
+          <p role="status" class="mt-2 text-ink-2">
+            {result().overCap > 0
+              ? m.learning_restored(result())
+              : m.learning_restored_all(result())}
+          </p>
+        )}
+      </Show>
+      <Show when={restore.isError && restore.error}>
+        {(error) => (
+          <p role="alert" class="mt-2 text-critical-ink">
+            {error().message}
+          </p>
+        )}
+      </Show>
+    </div>
   );
 }

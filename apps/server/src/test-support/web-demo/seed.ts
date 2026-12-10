@@ -30,6 +30,8 @@ const learnings: {
   author: string;
   source: string;
   appliedDaysAgo?: number;
+  /** A reset that disabled it, and the state it had before. */
+  reset?: { id: number; before: string };
   /** The Finding a "finding" Learning was proposed from. */
   finding?: { title: string; severity: string; path: string; line: number };
 }[] = [
@@ -135,6 +137,24 @@ const learnings: {
     author: "ops",
     source: "cli",
     appliedDaysAgo: 3,
+  },
+  {
+    path: "acme/data/pipeline",
+    text: "Backfills run in batches of at most 10,000 rows and can resume.",
+    state: "disabled",
+    daysAgo: 40,
+    author: "lena",
+    source: "command",
+    reset: { id: 4, before: "active" },
+  },
+  {
+    path: "acme/data/pipeline",
+    text: "Every new table gets a retention policy in the same change.",
+    state: "disabled",
+    daysAgo: 35,
+    author: "lena",
+    source: "command",
+    reset: { id: 4, before: "active" },
   },
   {
     path: "acme/platform/billing",
@@ -293,13 +313,17 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
     }
     await sql`
       insert into learning (forge_instance_id, scope, project_id, group_path, text, state, source, author,
-        confirmed_by, confirmed_at, last_applied_at, created_at, updated_at, source_finding_id)
+        confirmed_by, confirmed_at, last_applied_at, created_at, updated_at, source_finding_id,
+        reset_id, state_before_reset)
       values (${forgeId}, ${learning.group ? "group" : "project"},
         ${learning.group ? null : (ids.get(learning.path) ?? null)}, ${learning.group ? learning.path : null},
         ${learning.text}, ${learning.state}, ${learning.source}, ${learning.author},
         ${active ? "ada" : null}, ${active ? new Date(created.getTime() + 86_400_000) : null},
         ${learning.appliedDaysAgo === undefined ? null : new Date(now.getTime() - learning.appliedDaysAgo * 86_400_000)},
-        ${created}, ${created}, ${findingId})`;
+        ${created}, ${created}, ${findingId},
+        ${learning.reset?.id ?? null}, ${learning.reset?.before ?? null})`;
   }
+  // Resets made in the demo get ids after the seeded ones.
+  await sql`select setval('learning_reset_id', 100)`;
   return external;
 }
