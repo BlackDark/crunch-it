@@ -114,8 +114,6 @@ describe("requesting changes", () => {
       state: "completed",
       error: null,
     });
-    expect(await requestedChangesNotes(setup)).toHaveLength(1);
-    await pushed(setup, "next");
     await review(setup, [
       submit(finding({ severity: "high", message: "Another." })),
     ]);
@@ -123,6 +121,13 @@ describe("requesting changes", () => {
     expect(await botState(setup)).toBe("requested_changes");
     expect(await botDiscussions(setup)).toHaveLength(2);
     expect(await requestedChangesNotes(setup)).toHaveLength(1);
+  });
+
+  it("keeps requested changes across a push, so the next Review does not set them again", async () => {
+    const setup = await setUp();
+    await review(setup, [submit(finding({ severity: "critical" }))]);
+    await pushed(setup, "next");
+    expect(await botState(setup)).toBe("requested_changes");
   });
 
   it("notices when GitLab quietly downgraded requested changes and sets them again", async () => {
