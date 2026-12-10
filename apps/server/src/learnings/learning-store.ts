@@ -282,11 +282,13 @@ export function resetLearnings(db: Db, target: LearningTarget) {
 export async function restoreReset(
   sql: Sql,
   resetId: number,
+  projectId: number,
   caps: LearningCaps,
 ): Promise<{ restored: number; overCap: number }> {
   const rows = await sql<{ id: number }[]>`
     select id::int from learning
-    where reset_id = ${resetId} and state = 'disabled'
+    where reset_id = ${resetId} and project_id = ${projectId}
+      and state = 'disabled'
       and state_before_reset is not null
     order by coalesce(confirmed_at, created_at), id`;
   let restored = 0;
@@ -297,7 +299,9 @@ export async function restoreReset(
         const [found] = await tx<(Reactivated & { before: LearningState })[]>`
           select forge_instance_id as "forgeInstanceId", project_id as "projectId",
                  text, state_before_reset as before
-          from learning where id = ${id} and reset_id = ${resetId} for update`;
+          from learning
+          where id = ${id} and reset_id = ${resetId} and project_id = ${projectId}
+          for update`;
         return found;
       });
       if (!row) return "gone";
@@ -332,6 +336,19 @@ type Reactivated = {
  * Takes the lock of the Learning's owner, then reads the row, so a state
  * read before a cap decision cannot be changed by a concurrent command.
  */
+/**
+ * The owner a web change was authorized for. A change refuses a Learning that
+ * moved to another owner since, as an unknown id.
+ */
+export type LearningOwner = { projectId: number } | { groupPath: string };
+
+const ownedBy = (db: Db, owner: LearningOwner | undefined) =>
+  owner === undefined
+    ? db`true`
+    : "projectId" in owner
+      ? db`l.project_id = ${owner.projectId}`
+      : db`l.group_path = ${owner.groupPath}`;
+
 async function lockedLearning<T extends Reactivated>(
   tx: postgres.TransactionSql,
   id: number,
@@ -371,13 +388,14 @@ export function setLearningState(
   id: number,
   state: "active" | "disabled",
   caps: LearningCaps,
+  owner?: LearningOwner,
 ): Promise<Result<void, LearningRefusal>> {
   return atomic(sql, async (tx) => {
     const row = await lockedLearning(tx, id, async () => {
       const [found] = await tx<(Reactivated & { state: LearningState })[]>`
-        select forge_instance_id as "forgeInstanceId", project_id as "projectId",
-               text, state
-        from learning where id = ${id} for update`;
+        select l.forge_instance_id as "forgeInstanceId",
+               l.project_id as "projectId", l.text, l.state
+        from learning l where l.id = ${id} and ${ownedBy(tx, owner)} for update`;
       return found;
     });
     if (!row)
@@ -404,17 +422,19 @@ export function editLearning(
   id: number,
   text: string,
   caps: LearningCaps,
+  owner?: LearningOwner,
 ): Promise<Result<Learning, EditRefusal>> {
   return atomic(sql, async (tx) => {
-    await expirePending(tx);
+    // The Project lock comes before any expiry write, as in acceptLearning.
     const row = await lockedLearning(tx, id, async () => {
+      await expirePending(tx);
       const [found] = await tx<
         (Reactivated & { state: LearningState; path: string | null })[]
       >`
         select l.forge_instance_id as "forgeInstanceId",
                l.project_id as "projectId", l.text, l.state, p.path
         from learning l left join project p on p.id = l.project_id
-        where l.id = ${id} for update of l`;
+        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
       return found;
     });
     if (!row)
@@ -460,6 +480,7 @@ export function promoteLearning(
   sql: Sql,
   id: number,
   groupPath: string,
+  owner?: LearningOwner,
 ): Promise<Result<Learning, EditRefusal>> {
   return atomic(sql, async (tx) => {
     const row = await lockedLearning(tx, id, async () => {
@@ -469,7 +490,7 @@ export function promoteLearning(
         select l.forge_instance_id as "forgeInstanceId",
                l.project_id as "projectId", l.text, l.state, p.path
         from learning l left join project p on p.id = l.project_id
-        where l.id = ${id} for update of l`;
+        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
       return found;
     });
     if (!row || row.projectId === null)
@@ -486,7 +507,8 @@ export function promoteLearning(
       };
     const [updated] = await tx<Learning[]>`
       update learning set scope = 'group', project_id = null,
-        group_path = ${groupPath}, updated_at = now()
+        group_path = ${groupPath}, reset_id = null, state_before_reset = null,
+        updated_at = now()
       where id = ${id}
       returning ${columns(tx)}`;
     return { ok: true as const, value: updated as Learning };

@@ -665,6 +665,12 @@ describe("web Learning changes", () => {
     });
     expect(empty.status).toBe(400);
     expect(await empty.json()).toEqual({ error: "A rule cannot be empty." });
+    const nul = await send(s, "POST", "/api/learnings", cookie, {
+      scope: "project",
+      projectId: s.projects["acme/app"],
+      text: "Rule\u0000",
+    });
+    expect(await nul.json()).toEqual({ error: "A rule cannot contain NUL." });
   });
 
   it("edits a Learning within the byte cap, but not an expired one", async () => {

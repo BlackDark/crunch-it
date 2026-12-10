@@ -11,6 +11,7 @@ import {
   listGroupLearnings,
   listLearnings,
   listProjectLearnings,
+  resetProject,
   restoreReset,
   setLearningState,
 } from "./learning-store.ts";
@@ -220,11 +221,11 @@ export async function runLearningsCommand(
       const reset = learningId(values.reset);
       if (reset === undefined || positionals.length > 0)
         return fail(`restore takes --reset <id>\n${usage}`);
-      const { restored, overCap } = await restoreReset(
-        sql,
-        reset,
-        deps.config.learningCaps,
-      );
+      const project = await resetProject(sql, reset);
+      const { restored, overCap } =
+        project === undefined
+          ? { restored: 0, overCap: 0 }
+          : await restoreReset(sql, reset, project, deps.config.learningCaps);
       const kept =
         overCap === 0
           ? ""

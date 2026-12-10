@@ -11,6 +11,9 @@ import type { ForgeAccess } from "../publishing/forge-context.ts";
 import { signInForges } from "./auth.ts";
 
 /** A signed-in user, on the Forge they signed in through. */
+/** A role lookup the Forge does not answer within this counts as no answer. */
+const forgeLookupMs = 5_000;
+
 export type Viewer = {
   userId: string;
   username: string;
@@ -101,6 +104,7 @@ async function readRole(
   if (token === undefined) return undefined;
   const member = await gitlabClient(viewer.baseUrl, token, {
     fetch: access.fetch,
+    signal: AbortSignal.timeout(forgeLookupMs),
   }).member(Number(project.externalId), viewer.forgeUserId);
   if (member.ok) return member.value.access_level;
   return member.status === 404 ? 0 : undefined;
@@ -234,6 +238,7 @@ export async function liveGroupRole(
   if (token === undefined) return project ? undefined : 0;
   const member = await gitlabClient(viewer.baseUrl, token, {
     fetch: deps.forge.fetch,
+    signal: AbortSignal.timeout(forgeLookupMs),
   }).groupMember(groupPath, viewer.forgeUserId);
   if (member.ok) return member.value.access_level;
   return member.status === 404 || member.status === 403 ? 0 : undefined;

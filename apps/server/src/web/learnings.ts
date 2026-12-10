@@ -7,6 +7,7 @@ import {
   type EditRefusal,
   editLearning,
   forgetLearning,
+  type LearningOwner,
   learningsOf,
   promoteLearning,
   resetProject,
@@ -35,6 +36,7 @@ export const ruleText = z
   .string()
   .trim()
   .min(1, "A rule cannot be empty.")
+  .refine((text) => !text.includes("\u0000"), "A rule cannot contain NUL.")
   .max(
     maxLearningLength,
     `A rule has at most ${maxLearningLength} characters.`,
@@ -163,6 +165,12 @@ async function ownerOf(
     : undefined;
 }
 
+/** The owner a change was authorized for, as the store checks it. */
+const ownerKey = (owner: Owner): LearningOwner =>
+  owner.scope === "project"
+    ? { projectId: owner.projectId }
+    : { groupPath: owner.path };
+
 /** Whether the viewer is a Maintainer of the owner now, as the Forge answers. */
 async function maintains(deps: Deps, viewer: Viewer, owner: Owner) {
   const role =
@@ -175,7 +183,11 @@ async function maintains(deps: Deps, viewer: Viewer, owner: Owner) {
 }
 
 const result = (changed: { ok: true } | { ok: false; error: EditRefusal }) =>
-  changed.ok ? done : refused(409, refusalMessage(changed.error));
+  changed.ok
+    ? done
+    : changed.error.kind === "unknown"
+      ? unknown()
+      : refused(409, refusalMessage(changed.error));
 
 /** Accepts a pending Project Learning, or disables or enables any Learning. */
 export async function changeViewerLearning(
@@ -191,10 +203,26 @@ export async function changeViewerLearning(
   const refusal = await maintains(deps, viewer, owner);
   if (refusal) return refusal;
   if (action === "enable")
-    return result(await setLearningState(sql, id, "active", host.learningCaps));
+    return result(
+      await setLearningState(
+        sql,
+        id,
+        "active",
+        host.learningCaps,
+        ownerKey(owner),
+      ),
+    );
   if (owner.scope === "group")
     return action === "disable"
-      ? result(await setLearningState(sql, id, "disabled", host.learningCaps))
+      ? result(
+          await setLearningState(
+            sql,
+            id,
+            "disabled",
+            host.learningCaps,
+            ownerKey(owner),
+          ),
+        )
       : refused(409, "A group Learning is never pending.");
   const target = {
     forgeInstanceId: viewer.forgeInstanceId,
@@ -278,7 +306,15 @@ export async function editViewerLearning(
   if (!owner) return unknown();
   const refusal = await maintains(deps, viewer, owner);
   if (refusal) return refusal;
-  return result(await editLearning(deps.sql, id, text, deps.host.learningCaps));
+  return result(
+    await editLearning(
+      deps.sql,
+      id,
+      text,
+      deps.host.learningCaps,
+      ownerKey(owner),
+    ),
+  );
 }
 
 /**
@@ -303,7 +339,9 @@ export async function promoteViewerLearning(
     const refusal = await maintains(deps, viewer, scope);
     if (refusal) return refusal;
   }
-  return result(await promoteLearning(deps.sql, id, groupPath));
+  return result(
+    await promoteLearning(deps.sql, id, groupPath, ownerKey(owner)),
+  );
 }
 
 /** Restores a reset of a Project the viewer maintains. */
@@ -325,6 +363,7 @@ export async function restoreViewerReset(
   const restored = await restoreReset(
     deps.sql,
     resetId,
+    project.id,
     deps.host.learningCaps,
   );
   return { ok: true, ...restored } as const;

@@ -397,6 +397,12 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
   const action = useLearningAction();
   const edit = useEditLearning();
   const learning = () => props.learning;
+  // The last restore, for the Learning it was started from.
+  const [restored, setRestored] = createSignal<{
+    learningId: number;
+    restored: number;
+    overCap: number;
+  }>();
   // The rule being edited; a new selection ends the edit.
   const [draft, setDraft] = createSignal<string | undefined>(() => {
     void learning().id;
@@ -405,8 +411,9 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
   const save = () => {
     const text = draft();
     if (text === undefined || !ruleReady(text) || edit.isPending) return;
+    // A later edit session keeps its own draft when this save completes.
     edit.mutate({ id: learning().id, text }).then(
-      () => setDraft(undefined),
+      () => setDraft((current) => (current === text ? undefined : current)),
       () => {},
     );
   };
@@ -653,7 +660,24 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
               resetId={resetId()}
               project={ownerOf(learning())}
               canEdit={learning().canEdit}
+              onRestored={(result) =>
+                setRestored({ learningId: learning().id, ...result })
+              }
             />
+          )}
+        </Show>
+        {/* Outside the note: the Learning is active once its reset is restored. */}
+        <Show
+          when={
+            restored()?.learningId === learning().id ? restored() : undefined
+          }
+        >
+          {(result) => (
+            <p role="status" class="mt-4 max-w-3xl text-sm text-ink-2">
+              {result().overCap > 0
+                ? m.learning_restored(result())
+                : m.learning_restored_all(result())}
+            </p>
           )}
         </Show>
 
@@ -825,6 +849,7 @@ function ResetNote(props: {
   resetId: number;
   project: string;
   canEdit: boolean;
+  onRestored: (result: { restored: number; overCap: number }) => void;
 }) {
   const restore = useRestoreReset();
   return (
@@ -838,19 +863,12 @@ function ResetNote(props: {
           size="sm"
           class="mt-3"
           disabled={restore.isPending}
-          onClick={() => restore.mutate(props.resetId)}
+          onClick={() =>
+            restore.mutate(props.resetId).then(props.onRestored, () => {})
+          }
         >
           {restore.isPending ? m.action_working() : m.action_restore_reset()}
         </Button>
-      </Show>
-      <Show when={restore.data}>
-        {(result) => (
-          <p role="status" class="mt-2 text-ink-2">
-            {result().overCap > 0
-              ? m.learning_restored(result())
-              : m.learning_restored_all(result())}
-          </p>
-        )}
       </Show>
       <Show when={restore.isError && restore.error}>
         {(error) => (

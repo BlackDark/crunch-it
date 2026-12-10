@@ -3,11 +3,13 @@ import { seedRuns } from "../test-support/run-seed.ts";
 import {
   acceptLearning,
   addLearning,
+  editLearning,
   forgetLearning,
   type LearningTarget,
   listGroupLearnings,
   listLearnings,
   listProjectLearnings,
+  promoteLearning,
   proposeLearning,
   resetLearnings,
   restoreReset,
@@ -163,19 +165,23 @@ describe("learning lifecycle", () => {
     });
 
     await sql`update learning set created_at = now() - interval '31 days' where id = ${c.id}`;
-    expect(await restoreReset(sql, reset.resetId, caps)).toEqual({
-      restored: 2,
-      overCap: 0,
-    });
+    expect(await restoreReset(sql, reset.resetId, api.projectId, caps)).toEqual(
+      {
+        restored: 2,
+        overCap: 0,
+      },
+    );
     expect(await states(sql)).toEqual({
       [a.id]: "disabled",
       [b.id]: "pending",
       [c.id]: "expired",
     });
-    expect(await restoreReset(sql, reset.resetId, caps)).toEqual({
-      restored: 0,
-      overCap: 0,
-    });
+    expect(await restoreReset(sql, reset.resetId, api.projectId, caps)).toEqual(
+      {
+        restored: 0,
+        overCap: 0,
+      },
+    );
   });
 
   it("lists active and pending Learnings of the Project and its groups and marks stale ones", async () => {
@@ -294,14 +300,18 @@ describe("learning lifecycle", () => {
     const reset = await resetLearnings(sql, api);
     for (const text of ["e", "f"])
       await value(addLearning(sql, api, maintainer(text), caps));
-    expect(await restoreReset(sql, reset.resetId, caps)).toEqual({
-      restored: 1,
-      overCap: 2,
-    });
-    expect(await restoreReset(sql, reset.resetId, caps)).toEqual({
-      restored: 0,
-      overCap: 2,
-    });
+    expect(await restoreReset(sql, reset.resetId, api.projectId, caps)).toEqual(
+      {
+        restored: 1,
+        overCap: 2,
+      },
+    );
+    expect(await restoreReset(sql, reset.resetId, api.projectId, caps)).toEqual(
+      {
+        restored: 0,
+        overCap: 2,
+      },
+    );
     const group = await value(
       addLearning(
         sql,
@@ -471,5 +481,52 @@ describe("learning caps", () => {
     expect(
       (await runLearnings(sql, moved, caps)).learnings.map((l) => l.text),
     ).toEqual(["ops"]);
+  });
+});
+
+describe("web changes bound to the owner they were authorized for", () => {
+  it("refuses an edit or state change once the Learning moved to another owner", async () => {
+    const { sql, api } = await setup();
+    const rule = await value(addLearning(sql, api, maintainer("a"), caps));
+    const asProject = { projectId: api.projectId };
+    await value(promoteLearning(sql, rule.id, "platform", asProject));
+
+    expect(await editLearning(sql, rule.id, "b", caps, asProject)).toEqual({
+      ok: false,
+      error: { kind: "unknown" },
+    });
+    expect(
+      await setLearningState(sql, rule.id, "disabled", caps, asProject),
+    ).toEqual({ ok: false, error: { kind: "unknown" } });
+    expect(
+      await editLearning(sql, rule.id, "b", caps, { groupPath: "platform" }),
+    ).toMatchObject({ ok: true, value: { text: "b" } });
+  });
+
+  it("drops a promoted Learning from its old reset, and restores only the reset's Project", async () => {
+    const { sql, api, other } = await setup();
+    const promoted = await value(addLearning(sql, api, maintainer("a"), caps));
+    const stays = await value(addLearning(sql, api, maintainer("b"), caps));
+    const reset = await resetLearnings(sql, api);
+    await setLearningState(sql, promoted.id, "active", caps);
+    await value(promoteLearning(sql, promoted.id, "platform"));
+    await setLearningState(sql, promoted.id, "disabled", caps);
+
+    expect(
+      await restoreReset(sql, reset.resetId, other.projectId, caps),
+    ).toEqual({
+      restored: 0,
+      overCap: 0,
+    });
+    expect(await restoreReset(sql, reset.resetId, api.projectId, caps)).toEqual(
+      {
+        restored: 1,
+        overCap: 0,
+      },
+    );
+    expect(await states(sql)).toEqual({
+      [promoted.id]: "disabled",
+      [stays.id]: "active",
+    });
   });
 });

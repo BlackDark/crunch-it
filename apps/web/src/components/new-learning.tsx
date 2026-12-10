@@ -6,7 +6,7 @@ import { useCreateLearning } from "../lib/learning-actions.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { RuleField, ruleReady } from "./rule-field.tsx";
-import { Button } from "./ui/button.tsx";
+import { Button, buttonVariants } from "./ui/button.tsx";
 import { Dialog } from "./ui/dialog.tsx";
 import { Select } from "./ui/select.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -18,28 +18,29 @@ export function NewLearning(props: {
 }) {
   const [open, setOpen] = createSignal(false);
   return (
-    <>
-      <Button variant="primary" onClick={() => setOpen(true)}>
-        <Icon icon={Plus} />
-        {m.learning_new()}
-      </Button>
-      <Dialog
-        open={open()}
-        onOpenChange={setOpen}
-        title={m.learning_new_title()}
-        description={m.learning_new_description()}
-      >
-        <Loading fallback={<Skeleton class="h-48 rounded-lg" />}>
-          <Form
-            projects={props.projects}
-            onCreated={(id) => {
-              setOpen(false);
-              props.onCreated(id);
-            }}
-          />
-        </Loading>
-      </Dialog>
-    </>
+    <Dialog
+      open={open()}
+      onOpenChange={setOpen}
+      triggerClass={buttonVariants({ variant: "primary" })}
+      trigger={
+        <>
+          <Icon icon={Plus} />
+          {m.learning_new()}
+        </>
+      }
+      title={m.learning_new_title()}
+      description={m.learning_new_description()}
+    >
+      <Loading fallback={<Skeleton class="h-48 rounded-lg" />}>
+        <Form
+          projects={props.projects}
+          onCreated={(id) => {
+            setOpen(false);
+            props.onCreated(id);
+          }}
+        />
+      </Loading>
+    </Dialog>
   );
 }
 
