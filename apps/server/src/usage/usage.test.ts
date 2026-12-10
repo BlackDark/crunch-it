@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runCli } from "../test-support/cli.ts";
 import { type SeedRun, seedRuns as seed } from "../test-support/run-seed.ts";
 import {
+  findingPrecision,
   formatUsage,
   type UsageQuery,
   type UsageRow,
@@ -421,5 +422,83 @@ describe("usage bounds", () => {
       value: new Date("2026-12-01T00:00:00Z"),
     });
     expect(parseBound("since", "2026-13-01")).toMatchObject({ ok: false });
+  });
+});
+
+describe("findingPrecision", () => {
+  const finding = (state: string, category: string) => ({ state, category });
+
+  it("counts the Findings of each category and the share people dismissed", async () => {
+    const { sql } = await seed([
+      {
+        path: "acme/app",
+        createdAt: "2026-12-02T00:00:00Z",
+        findings: [
+          finding("open", "bug"),
+          finding("fixed", "bug"),
+          finding("dismissed", "bug"),
+          finding("dismissed", "style"),
+          finding("pending", "style"),
+          finding("retired", "style"),
+        ],
+      },
+      {
+        path: "acme/web",
+        createdAt: "2026-12-03T00:00:00Z",
+        findings: [finding("dismissed", "bug"), finding("open", "security")],
+      },
+      {
+        path: "acme/app",
+        createdAt: "2026-11-30T00:00:00Z",
+        findings: [finding("dismissed", "security")],
+      },
+    ]);
+
+    const all = await findingPrecision(sql, {
+      ...december,
+      forge: "https://a.test",
+    });
+    expect(all).toEqual({
+      ok: true,
+      value: [
+        {
+          category: "bug",
+          findings: 4,
+          open: 1,
+          fixed: 1,
+          dismissed: 2,
+          dismissedShare: 0.5,
+        },
+        {
+          category: "security",
+          findings: 1,
+          open: 1,
+          fixed: 0,
+          dismissed: 0,
+          dismissedShare: 0,
+        },
+        {
+          category: "style",
+          findings: 1,
+          open: 0,
+          fixed: 0,
+          dismissed: 1,
+          dismissedShare: 1,
+        },
+      ],
+    });
+
+    const [web] = await sql<
+      { id: string }[]
+    >`select id from project where path = 'acme/web'`;
+    const one = await findingPrecision(sql, {
+      ...december,
+      forge: "https://a.test",
+      projectIds: [Number(web?.id)],
+    });
+    expect(one.ok && one.value.map((row) => row.category)).toEqual([
+      "bug",
+      "security",
+    ]);
   });
 });

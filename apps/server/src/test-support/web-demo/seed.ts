@@ -203,6 +203,15 @@ const learnings: {
 ];
 
 /** Projects, 45 days of Runs with model calls and Findings, and Learnings. */
+/** Finding categories with how often people dismiss them, noisiest last. */
+const demoCategories: [string, number][] = [
+  ["security", 0.05],
+  ["bug", 0.12],
+  ["performance", 0.2],
+  ["maintainability", 0.35],
+  ["style", 0.6],
+];
+
 export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   const next = random(42);
   const [forge] = await sql<{ id: string }[]>`
@@ -280,11 +289,14 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
         if (kind === "review" || kind === "full_review") {
           const findings = Math.floor(next() * 4);
           for (let f = 0; f < findings; f++) {
+            const [category, noise] =
+              demoCategories[Math.floor(next() * demoCategories.length)] ??
+              (["bug", 0.1] as const);
             const state =
-              next() < 0.45 ? "fixed" : next() < 0.6 ? "dismissed" : "open";
+              next() < noise ? "dismissed" : next() < 0.6 ? "fixed" : "open";
             await sql`
               insert into finding (change_request_id, first_run_id, severity, category, message, path, start_line, end_line, side, state)
-              values (${cr?.id ?? 0}, ${run?.id ?? 0}, 'medium', 'bug', 'demo', 'src/a.ts', 1, 1, 'new', ${state})`;
+              values (${cr?.id ?? 0}, ${run?.id ?? 0}, 'medium', ${category}, 'demo', 'src/a.ts', 1, 1, 'new', ${state})`;
           }
         }
       }

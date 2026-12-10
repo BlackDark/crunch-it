@@ -4,7 +4,12 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Sql } from "../db/client.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
-import { usageGroupings, usageReport } from "../usage/usage.ts";
+import {
+  findingPrecision,
+  type UsageQuery,
+  usageGroupings,
+  usageReport,
+} from "../usage/usage.ts";
 import { editLevel, type Viewer, viewerOf, visibleProjects } from "./access.ts";
 import { signInForges, type WebAuth } from "./auth.ts";
 import {
@@ -31,6 +36,12 @@ export type WebApiDeps = {
 type Env = { Variables: { viewer: Viewer } };
 
 const day = z.iso.date();
+const usageParams = z.object({
+  since: day,
+  until: day,
+  by: z.enum(usageGroupings).optional(),
+  project: z.coerce.number().int().optional(),
+});
 const learningId = z.object({ id: z.coerce.number().int().positive() });
 
 /** A JSON body; a refusal names the first problem, like every other error. */
@@ -74,6 +85,24 @@ export function webApi(deps: WebApiDeps) {
 
   const projectsOf = (viewer: Viewer) => visibleProjects(access, viewer, now());
 
+  /** The visible Projects (or the one asked for) over whole UTC days. */
+  const usageScope = async (
+    viewer: Viewer,
+    query: z.infer<typeof usageParams>,
+  ): Promise<UsageQuery> => {
+    const projects = await projectsOf(viewer);
+    return {
+      forge: viewer.baseUrl,
+      projectIds: projects
+        .filter((p) => query.project === undefined || p.id === query.project)
+        .map((p) => p.id),
+      since: new Date(`${query.since}T00:00:00Z`),
+      // Inclusive in the API: the whole last day counts.
+      until: new Date(new Date(`${query.until}T00:00:00Z`).getTime() + dayMs),
+      by: query.by,
+    };
+  };
+
   const routes = app
     .get("/providers", (c) =>
       c.json(
@@ -116,40 +145,24 @@ export function webApi(deps: WebApiDeps) {
             return c.json({ error: "usage is not available" }, 500);
           return c.json(overview.value);
         })
-        .get(
-          "/usage",
-          zValidator(
-            "query",
-            z.object({
-              since: day,
-              until: day,
-              by: z.enum(usageGroupings).optional(),
-              project: z.coerce.number().int().optional(),
-            }),
-          ),
-          async (c) => {
-            const viewer = c.get("viewer");
-            const query = c.req.valid("query");
-            const projects = await projectsOf(viewer);
-            const ids = projects
-              .filter(
-                (p) => query.project === undefined || p.id === query.project,
-              )
-              .map((p) => p.id);
-            const report = await usageReport(sql, {
-              forge: viewer.baseUrl,
-              projectIds: ids,
-              since: new Date(`${query.since}T00:00:00Z`),
-              // Inclusive in the API: the whole last day counts.
-              until: new Date(
-                new Date(`${query.until}T00:00:00Z`).getTime() + dayMs,
-              ),
-              by: query.by,
-            });
-            if (!report.ok) return c.json({ error: report.error }, 400);
-            return c.json(report.value);
-          },
-        )
+        .get("/usage", zValidator("query", usageParams), async (c) => {
+          const query = c.req.valid("query");
+          const report = await usageReport(
+            sql,
+            await usageScope(c.get("viewer"), query),
+          );
+          if (!report.ok) return c.json({ error: report.error }, 400);
+          return c.json(report.value);
+        })
+        .get("/precision", zValidator("query", usageParams), async (c) => {
+          const query = c.req.valid("query");
+          const precision = await findingPrecision(
+            sql,
+            await usageScope(c.get("viewer"), query),
+          );
+          if (!precision.ok) return c.json({ error: precision.error }, 400);
+          return c.json(precision.value);
+        })
         .get("/learnings", async (c) => {
           const viewer = c.get("viewer");
           const projects = await projectsOf(viewer);

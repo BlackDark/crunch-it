@@ -234,7 +234,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                   })
                 }
                 options={[
-                  { value: "all", label: m.learnings_all_projects() },
+                  { value: "all", label: m.all_projects() },
                   ...props.projects.map((p) => ({
                     value: String(p.id),
                     label: p.path,

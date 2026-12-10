@@ -274,7 +274,7 @@ crunch-it learnings restore --reset <id>
 
 ## Web app
 
-The `api` and `all` roles serve a web app at `publicUrl`. It shows spend by day and Project, each budget cap against what was spent today and this month, usage by Project, group or day with a CSV export, and the Learnings of the Projects the user can see and of the groups above them.
+The `api` and `all` roles serve a web app at `publicUrl`. It shows spend by day and Project, each budget cap against what was spent today and this month, usage by Project, group or day with a CSV export, Finding precision, and the Learnings of the Projects the user can see and of the groups above them.
 
 ### Sign-in
 
@@ -299,6 +299,10 @@ Sessions live in Postgres (`auth_*` tables), so every `api` replica accepts them
 The Bot User credential checks the user's membership in each enabled Project (`GET /projects/:id/members/all/:user_id`), so group and inherited memberships count. Reporter or higher sees a Project; the result is cached per user for 10 minutes and checked again at each sign-in. Changing a Project Learning (create, edit, accept, disable, enable, restore a reset) needs Maintainer on its Project and is checked against the Forge on every change. Changing a group Learning needs Maintainer on the group (`GET /groups/:path/members/all/:user_id`, with the Bot User credential of an enabled Project below it), cached like Project access for the list and checked again on every change. A group access token answers this; a project access token gets 403 on its private parent group (`docs/gitlab-behaviour.md`, Q25), and when the Bot User cannot see the group (403 or 404), only `admins` can change its Learnings. Moving a Project Learning to a group needs Maintainer on both. Names in `admins` see every enabled Project and may change every Learning; they match the Forge username in any case.
 
 A Learning created in the web app is active at once, has source `web`, and counts towards the Project's caps like `learn`; a group Learning stays uncapped. Editing an active Project Learning checks the byte cap with the new text. Only an active Project Learning can move to a group, and only to a group above its Project; it then reaches every Project in that group. A group Learning is never pending: it can be disabled and enabled, not accepted. Restoring a reset follows `crunch-it learnings restore`.
+
+The Usage page can be narrowed to one Project.
+
+Finding precision (experimental) lists the published Findings of the range per category: open, fixed, dismissed, and the share dismissed. It counts Findings by the Run that first raised them, the same window as usage, and leaves out pending and retired ones. A dismissal (a resolved thread) is a weak signal: people resolve threads for many reasons, so a high share hints at a noisy category rather than proving it.
 
 Usage and caps count only the Projects the user sees. A group cap is listed when the user sees a Project under the group, with the spend of the whole group.
 
