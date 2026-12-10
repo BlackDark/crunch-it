@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.5.0](https://github.com/BlackDark/crunch-it/compare/v0.4.0...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* create, edit, promote and restore Learnings in the web app ([#66](https://github.com/BlackDark/crunch-it/issues/66)) ([6d0c893](https://github.com/BlackDark/crunch-it/commit/6d0c893cb059e277c149096c45eb53efc9dce6ae))
+* **scheduling:** name the head check that superseded a Run ([cc0519d](https://github.com/BlackDark/crunch-it/commit/cc0519de519d5210a84db52b9ba7e484bb6f45ed))
+* **web:** add the crunch-it logo ([#68](https://github.com/BlackDark/crunch-it/issues/68)) ([273d08b](https://github.com/BlackDark/crunch-it/commit/273d08bbfe6f6659e8300cf43095d5c5c5e94dca))
+* **web:** add the web app with sign-in through the Forge ([10618e8](https://github.com/BlackDark/crunch-it/commit/10618e88590c1369f0d5041f3624ce8887fde4c2))
+* **web:** show Finding precision per category on Usage ([#67](https://github.com/BlackDark/crunch-it/issues/67)) ([5aabd59](https://github.com/BlackDark/crunch-it/commit/5aabd59adbc28ccc4c4f5a4a13793effeaa154a5)), closes [#43](https://github.com/BlackDark/crunch-it/issues/43)
+
+
+### Bug Fixes
+
+* **repo-cache:** wait for a merge request ref that lags the API head ([dcefcb5](https://github.com/BlackDark/crunch-it/commit/dcefcb5b93055671422ad3870a2d1227d5b5bcc0))
+* **web:** key lists of server data by a stable field ([71d1a79](https://github.com/BlackDark/crunch-it/commit/71d1a7951012e812b78c65604d7dec1d4e1f2cc0))
+
+
+### Refactoring
+
+* **server:** keep the web API's routes thin ([19e93d4](https://github.com/BlackDark/crunch-it/commit/19e93d468037ec6848130ac88d3230539cf3d17f))
+* share trailing-slash and Forge lookup helpers ([8dced01](https://github.com/BlackDark/crunch-it/commit/8dced01f738d3958de6712389df52d307657a5c4))
+
+
+### Documentation
+
+* record what this pass learned in AGENTS.md ([6f89b38](https://github.com/BlackDark/crunch-it/commit/6f89b38a259f27f59dad225252507b2cf3bc0ffc))
+* slim the README, move details to docs/ and CONTRIBUTING.md ([#71](https://github.com/BlackDark/crunch-it/issues/71)) ([3f25a08](https://github.com/BlackDark/crunch-it/commit/3f25a08d2e376e466dde7b90a94db483efe1690e))
+
 ## [0.4.0](https://github.com/BlackDark/crunch-it/compare/v0.3.0...v0.4.0) (2026-12-09)
 
 
