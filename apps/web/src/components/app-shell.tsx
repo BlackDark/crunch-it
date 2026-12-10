@@ -17,6 +17,7 @@ import { meQuery, overviewQuery, signOut } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { setTheme, theme } from "../lib/theme.ts";
 import { m } from "../paraglide/messages.js";
+import { BrandMark } from "./brand-mark.tsx";
 import { Icon } from "./icon.tsx";
 
 type NavItem = {
@@ -29,20 +30,7 @@ type NavItem = {
 function Logo(props: { compact?: boolean }) {
   return (
     <div class="flex items-center gap-2.5">
-      <div class="grid size-8 place-items-center rounded-lg bg-accent text-white shadow-sm">
-        <svg
-          viewBox="0 0 24 24"
-          class="size-[18px]"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M16.5 7.5a6 6 0 1 0 0 9" />
-          <path d="M13 12h6" />
-        </svg>
-      </div>
+      <BrandMark class="size-8" />
       <Show when={!props.compact}>
         <span class="text-[15px] font-semibold tracking-tight">
           {m.app_name()}

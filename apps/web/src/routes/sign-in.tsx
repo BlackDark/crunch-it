@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { ArrowRight, CircleAlert, Lock } from "lucide";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { z } from "zod";
+import { BrandMark } from "../components/brand-mark.tsx";
 import { Icon } from "../components/icon.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
@@ -43,20 +44,7 @@ function SignIn() {
       />
       <div class="relative w-full max-w-[400px]">
         <div class="mb-8 flex items-center gap-3">
-          <div class="grid size-10 place-items-center rounded-xl bg-accent text-white shadow-sm">
-            <svg
-              viewBox="0 0 24 24"
-              class="size-[22px]"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.4"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M16.5 7.5a6 6 0 1 0 0 9" />
-              <path d="M13 12h6" />
-            </svg>
-          </div>
+          <BrandMark class="size-10" />
           <span class="text-lg font-semibold tracking-tight">
             {m.app_name()}
           </span>
