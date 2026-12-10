@@ -61,3 +61,8 @@ Same PR, only what the change touches:
 - Paraglide's message-format plugin is a local dev dependency referenced by path in `apps/web/project.inlang/settings.json`, so compiling needs no CDN.
 - `mise run web:demo` drops and reseeds its own `crunch_web_demo` database on the test Postgres; it never touches test databases.
 - Run Vitest as `bun --bun vitest`: its bin starts with `#!/usr/bin/env node`, so `bun run vitest` without `--bun` tests on Node.
+- Tests clean up with Vitest's `onTestFinished`, which runs in reverse order after `afterEach`; no hand-rolled cleanup arrays.
+- Strip trailing slashes with core's `trimSlashes` and match Forges with `findForge`: CodeQL flags `/\/+$/` as a polynomial regex.
+- An advisory lock lives as long as its connection: give the holder its own client with `idle_timeout: 0` and `max_lifetime: null`, or postgres.js recycles it and the lock is gone.
+- GitHub Actions runs `bash -e`, which does not stop on a failure inside an `&&` list: one check per line in a `run` step.
+- Solid 2 dev mode refuses effects created inside `onSettled`; create them in the component body. `<For keyed={fn}>` hands children accessors (`row()`); key every list of server data by a stable field, or each refetch rebuilds its DOM.
