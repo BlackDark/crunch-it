@@ -5,6 +5,7 @@ import type { GitlabNote } from "../forge/gitlab.ts";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import { uniqueName } from "../test-support/gitlab/fixture.ts";
 import {
+  answered,
   botDiscussions,
   changedFile,
   finding,
@@ -42,7 +43,7 @@ describe("a reply in a bot Thread", () => {
       replies: [
         ...reviewReplies,
         { toolCalls: [{ name: "read", args: { path: "README.md" } }] },
-        { text: "The README names the project." },
+        ...answered("The README names the project."),
       ],
     });
     setup.startNoteWorker();

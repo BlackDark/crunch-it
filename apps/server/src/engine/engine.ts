@@ -28,6 +28,7 @@ import {
   findingTools,
   guideTools,
   learningTools,
+  replyTools,
   snapshotTools,
 } from "./review-tools.ts";
 import { readSnapshot } from "./snapshot.ts";
@@ -187,6 +188,13 @@ function withGuideRequest(text: string, snapshot: RunSnapshot) {
   ].join("\n\n");
 }
 
+/**
+ * How a reply is posted, after the reply prompt, also after a host's own
+ * template: only the text given to `submit_reply` reaches the thread.
+ */
+const replyRule =
+  "When your answer is ready, call `submit_reply` once with the text. That text is posted unchanged as your note in the thread, to the person who wrote the latest note, and nothing else you write is posted. Write to them directly. Do not describe what you are about to do, do not introduce or quote the reply, and do not wrap it in a code block.";
+
 const textOf = (message: AssistantMessage) =>
   message.content
     .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
@@ -315,6 +323,8 @@ export async function executeRun(input: unknown, emit: Emit) {
   const snapshot = readSnapshot(join(start.runDir, "snapshot"));
   const built = await createSession(start);
   const reviews = start.kind !== "reply";
+  const replies = new Map<string, string>();
+  let answering: string | undefined;
   const tools = [
     ...(await createConfinedTools(built.repo, [
       join(built.context, "skills"),
@@ -325,6 +335,7 @@ export async function executeRun(input: unknown, emit: Emit) {
       ? [...findingTools(snapshot, emit), ...guideTools(snapshot, emit)]
       : []),
     ...learningTools(snapshot, emit, reviews),
+    ...(reviews ? [] : replyTools(() => answering, replies)),
   ];
   const session = await built.open(tools);
   let phase: Phase = { role: "review", messages: [] };
@@ -391,9 +402,10 @@ export async function executeRun(input: unknown, emit: Emit) {
     await session.setModel(built.model("summary"));
     session.setThinkingLevel(built.thinking("summary"));
     for (const discussionId of start.discussionIds) {
+      answering = discussionId;
       const reply = await ask(
         withLearnings(
-          prompt(snapshot.config, "reply", { language, discussionId }),
+          `${prompt(snapshot.config, "reply", { language, discussionId })}\n\n${replyRule}`,
           snapshot,
           false,
         ),
@@ -401,7 +413,13 @@ export async function executeRun(input: unknown, emit: Emit) {
       const exceeded = budget();
       if (exceeded) return end("budget_exceeded", exceeded);
       if (!reply.ok) return end("error", reply.error);
-      emit({ version: 1, type: "reply", discussionId, text: reply.text });
+      const text = replies.get(discussionId);
+      if (text === undefined)
+        return end(
+          "error",
+          `the model answered discussion ${discussionId} without calling submit_reply`,
+        );
+      emit({ version: 1, type: "reply", discussionId, text });
     }
     return end("completed", "");
   } finally {

@@ -155,6 +155,34 @@ export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
   ];
 }
 
+/**
+ * `submit_reply` for reply Runs: the text it receives is posted as is, so the
+ * answer does not depend on what the model writes around it. The engine asks
+ * about one discussion at a time, and the tool answers that one, once.
+ */
+export function replyTools(
+  current: () => string | undefined,
+  replies: Map<string, string>,
+): AnyTool[] {
+  return [
+    tool({
+      name: "submit_reply",
+      description:
+        "Post your reply in the discussion you are answering. The text is posted unchanged as your note in the thread. Call it once.",
+      schema: z
+        .strictObject({ text: z.string().trim().min(1) })
+        .refine(() => !replies.has(current() ?? ""), {
+          message: "you already replied in this discussion",
+        }),
+      run: ({ text }) => {
+        const discussionId = current();
+        if (discussionId !== undefined) replies.set(discussionId, text);
+        return "Reply recorded. You are done.";
+      },
+    }),
+  ];
+}
+
 const guideFields: Record<GuideRow, (keyof ReviewerGuide)[]> = {
   effort: ["effort", "effortReason"],
   risk: ["risk", "riskReason"],

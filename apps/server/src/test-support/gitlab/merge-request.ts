@@ -217,6 +217,15 @@ export const finding = (overrides: Partial<Finding>): Finding => ({
 
 export const submit = (f: Finding) => ({ name: "submit_finding", args: f });
 
+/** A reply Run's model answer: `submit_reply` with the text, then a closing turn. */
+export const answered = (text: string, delayMs?: number) => [
+  {
+    toolCalls: [{ name: "submit_reply", args: { text } }],
+    ...(delayMs === undefined ? {} : { delayMs }),
+  },
+  { text: "done" },
+];
+
 export const testHost: RunConfigHost = {
   forges: [],
   allowedContextRefs: [],
