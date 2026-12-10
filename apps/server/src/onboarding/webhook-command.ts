@@ -7,7 +7,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { Sql } from "../db/client.ts";
 import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
-import { clientFor, currentMasterKey, webhookUrl } from "./onboarding.ts";
+import {
+  clientFor,
+  currentMasterKey,
+  shownWebhookUrl,
+  webhookUrl,
+} from "./onboarding.ts";
 
 type Env = Record<string, string | undefined>;
 export type WebhookCommandDeps = { sql: Sql; config: HostConfig; env: Env };
@@ -35,9 +40,7 @@ export async function webhookToken(
     forgeInstanceId: row.forgeInstanceId,
     projectId: row.id,
   });
-  const url = config.publicUrl
-    ? webhookUrl(config, row.id)
-    : `<publicUrl>/webhooks/${row.id} (publicUrl is not set)`;
+  const url = shownWebhookUrl(config, row.id);
   return {
     ok: true,
     value: [

@@ -112,13 +112,13 @@ function workerConfig(settings: Settings): HostConfig {
 }
 
 async function onboard(settings: Settings) {
-  const result = await syncAllowList({
+  const report = await syncAllowList({
     sql,
     config: workerConfig(settings),
     env: tokenEnv(settings),
   });
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
+  if (report.errors.length > 0) throw new Error(report.errors.join("\n"));
+  return report;
 }
 
 async function webhookCli(args: string[], settings: Settings) {
@@ -339,7 +339,7 @@ describe("onboarding a project on GitLab CE", () => {
     });
     const before = await projectRow(app.id);
 
-    const result = await syncAllowList({
+    const report = await syncAllowList({
       sql,
       config: hostConfigSchema.parse({
         command: "worker",
@@ -356,13 +356,10 @@ describe("onboarding a project on GitLab CE", () => {
       env: {},
     });
 
-    expect(result).toEqual({
-      ok: false,
-      error: [
-        "https://other.example.com/: environment variable TOKEN_OTHER is not set",
-        `${app.path}: webhook not deleted: environment variable TOKEN_BOT is not set`,
-      ].join("\n"),
-    });
+    expect(report.errors).toEqual([
+      "https://other.example.com/: environment variable TOKEN_OTHER is not set",
+      `${app.path}: webhook not deleted: environment variable TOKEN_BOT is not set`,
+    ]);
     expect(await projectRow(app.id)).toMatchObject({
       enabled: false,
       webhookId: before.webhookId,
