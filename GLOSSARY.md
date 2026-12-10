@@ -24,6 +24,10 @@ _Avoid_: service account, bot account
 One execution of the review engine for one Change Request, started by one or more coalesced events.
 _Avoid_: job, task
 
+**Purpose**:
+What a model call in a Run was made for: review, walkthrough, or reply. Whether the fallback model answered it is a separate fact, not a Purpose.
+_Avoid_: role, phase, use case
+
 **Review**:
 The Findings and Verdict the Bot User publishes for one head commit in one Run, posted as one batch. A Review is incremental unless a command asks for a full one.
 _Avoid_: report, scan
