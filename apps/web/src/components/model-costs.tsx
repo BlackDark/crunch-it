@@ -41,9 +41,9 @@ const keyOf = (row: ModelRow, by: ModelGrouping) =>
   (by === "model" ? row.model : row.purpose) ?? "";
 
 /**
- * Cost per model or per Purpose, each row opening into the other one. Runs
- * come from the grouped rows: one Run can call several models, so they do
- * not add up from the pairs.
+ * Cost per model or per Purpose of a range, each row opening into the other
+ * one. Runs come from the grouped rows: one Run can call several models, so
+ * they do not add up from the pairs.
  */
 export function ModelCostTable(props: Window & { by: ModelGrouping }) {
   const top = useQuery(() =>
@@ -62,14 +62,26 @@ export function ModelCostTable(props: Window & { by: ModelGrouping }) {
       by: "model_purpose",
     }),
   );
+  return (
+    <Loading fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
+      <ModelCostView by={props.by} rows={top.data} pairs={pairs.data} />
+    </Loading>
+  );
+}
+
+/** {@link ModelCostTable} over rows already read, such as one Run's. */
+export function ModelCostView(props: {
+  by: ModelGrouping;
+  rows: ModelRow[];
+  pairs: ModelRow[];
+}) {
   const other = (): ModelGrouping =>
     props.by === "model" ? "purpose" : "model";
-  const spend = () =>
-    (top.data ?? []).reduce((sum, row) => sum + row.cost_usd, 0);
+  const spend = () => props.rows.reduce((sum, row) => sum + row.cost_usd, 0);
   const share = (row: ModelRow) =>
     unpriced(row) || spend() === 0 ? undefined : row.cost_usd / spend();
   const children = (row: ModelRow) =>
-    (pairs.data ?? []).filter(
+    props.pairs.filter(
       (pair) => keyOf(pair, props.by) === keyOf(row, props.by),
     );
   const name = (row: ModelRow, by: ModelGrouping) =>
@@ -83,146 +95,144 @@ export function ModelCostTable(props: Window & { by: ModelGrouping }) {
     by === "model" ? m.col_model() : m.col_purpose();
 
   return (
-    <Loading fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
-      <Show
-        when={top.data.length > 0}
-        fallback={<EmptyState title={m.models_none()} />}
-      >
-        <div class="scrollbar-thin overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead class="border-y border-line bg-raised/40 text-xs text-ink-3">
-              <tr>
-                <th scope="col" class="py-2.5 pr-3 pl-5 text-left font-medium">
-                  {byLabel(props.by)}
-                </th>
-                <th
-                  scope="col"
-                  class="px-3 py-2.5 text-right font-medium max-sm:hidden"
-                >
-                  {m.col_calls()}
-                </th>
-                <th
-                  scope="col"
-                  class="px-3 py-2.5 text-right font-medium max-sm:hidden"
-                >
-                  {m.col_runs()}
-                </th>
-                <th
-                  scope="col"
-                  class="px-3 py-2.5 text-right font-medium max-md:hidden"
-                >
-                  {m.col_tokens()}
-                </th>
-                <th
-                  scope="col"
-                  class="px-3 py-2.5 text-right font-medium max-lg:hidden"
-                >
-                  {m.col_share()}
-                </th>
-                <th scope="col" class="py-2.5 pr-5 pl-3 text-right font-medium">
-                  {m.col_cost()}
-                </th>
-              </tr>
-            </thead>
-            <For each={top.data} keyed={(row) => keyOf(row, props.by)}>
-              {(row) => {
-                const key = () => keyOf(row(), props.by);
-                const expanded = () => open().includes(key());
-                return (
-                  <tbody class="border-b border-line tabular last:border-b-0">
-                    <tr class="transition-colors hover:bg-raised/50">
-                      <td class="max-w-[22rem] py-2.5 pr-3 pl-3">
-                        <button
-                          type="button"
-                          class="flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-left hover:text-accent-ink"
-                          aria-expanded={expanded() ? "true" : "false"}
-                          aria-label={m.models_expand({
-                            name: name(row(), props.by),
-                            by: byLabel(other()).toLowerCase(),
-                          })}
-                          onClick={() => toggle(key())}
+    <Show
+      when={props.rows.length > 0}
+      fallback={<EmptyState title={m.models_none()} />}
+    >
+      <div class="scrollbar-thin overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="border-y border-line bg-raised/40 text-xs text-ink-3">
+            <tr>
+              <th scope="col" class="py-2.5 pr-3 pl-5 text-left font-medium">
+                {byLabel(props.by)}
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2.5 text-right font-medium max-sm:hidden"
+              >
+                {m.col_calls()}
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2.5 text-right font-medium max-sm:hidden"
+              >
+                {m.col_runs()}
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2.5 text-right font-medium max-md:hidden"
+              >
+                {m.col_tokens()}
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2.5 text-right font-medium max-lg:hidden"
+              >
+                {m.col_share()}
+              </th>
+              <th scope="col" class="py-2.5 pr-5 pl-3 text-right font-medium">
+                {m.col_cost()}
+              </th>
+            </tr>
+          </thead>
+          <For each={props.rows} keyed={(row) => keyOf(row, props.by)}>
+            {(row) => {
+              const key = () => keyOf(row(), props.by);
+              const expanded = () => open().includes(key());
+              return (
+                <tbody class="border-b border-line tabular last:border-b-0">
+                  <tr class="transition-colors hover:bg-raised/50">
+                    <td class="max-w-[22rem] py-2.5 pr-3 pl-3">
+                      <button
+                        type="button"
+                        class="flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-left hover:text-accent-ink"
+                        aria-expanded={expanded() ? "true" : "false"}
+                        aria-label={m.models_expand({
+                          name: name(row(), props.by),
+                          by: byLabel(other()).toLowerCase(),
+                        })}
+                        onClick={() => toggle(key())}
+                      >
+                        <Icon
+                          icon={ChevronRight}
+                          class={cn(
+                            "size-3.5 shrink-0 text-ink-3 transition-transform",
+                            expanded() && "rotate-90",
+                          )}
+                        />
+                        <span
+                          class={cn(
+                            "truncate",
+                            props.by === "model" && "font-mono text-[13px]",
+                          )}
                         >
-                          <Icon
-                            icon={ChevronRight}
+                          {name(row(), props.by)}
+                        </span>
+                      </button>
+                      <Show when={row().fallbackCalls > 0}>
+                        <Badge tone="warning" class="mt-1 ml-7 sm:hidden">
+                          {m.models_fallback({ count: row().fallbackCalls })}
+                        </Badge>
+                      </Show>
+                    </td>
+                    <CallsCell row={row()} />
+                    <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
+                      {count(row().runs)}
+                    </td>
+                    <td class="px-3 py-2.5 text-right text-ink-2 max-md:hidden">
+                      {compact(tokensOf(row()))}
+                    </td>
+                    <td class="px-3 py-2.5 text-right max-lg:hidden">
+                      <ShareBar share={share(row())} />
+                    </td>
+                    <td class="py-2.5 pr-5 pl-3 text-right font-medium">
+                      <span class={cn(unpriced(row()) && "text-ink-3")}>
+                        {costLabel(row())}
+                      </span>
+                    </td>
+                  </tr>
+                  <Show when={expanded()}>
+                    <For
+                      each={children(row())}
+                      keyed={(pair) => keyOf(pair, other())}
+                    >
+                      {(pair) => (
+                        <tr class="bg-raised/30 text-ink-2">
+                          <td
                             class={cn(
-                              "size-3.5 shrink-0 text-ink-3 transition-transform",
-                              expanded() && "rotate-90",
-                            )}
-                          />
-                          <span
-                            class={cn(
-                              "truncate",
-                              props.by === "model" && "font-mono text-[13px]",
+                              "max-w-[22rem] truncate py-2 pr-3 pl-12",
+                              other() === "model" && "font-mono text-[13px]",
                             )}
                           >
-                            {name(row(), props.by)}
-                          </span>
-                        </button>
-                        <Show when={row().fallbackCalls > 0}>
-                          <Badge tone="warning" class="mt-1 ml-7 sm:hidden">
-                            {m.models_fallback({ count: row().fallbackCalls })}
-                          </Badge>
-                        </Show>
-                      </td>
-                      <CallsCell row={row()} />
-                      <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
-                        {count(row().runs)}
-                      </td>
-                      <td class="px-3 py-2.5 text-right text-ink-2 max-md:hidden">
-                        {compact(tokensOf(row()))}
-                      </td>
-                      <td class="px-3 py-2.5 text-right max-lg:hidden">
-                        <ShareBar share={share(row())} />
-                      </td>
-                      <td class="py-2.5 pr-5 pl-3 text-right font-medium">
-                        <span class={cn(unpriced(row()) && "text-ink-3")}>
-                          {costLabel(row())}
-                        </span>
-                      </td>
-                    </tr>
-                    <Show when={expanded()}>
-                      <For
-                        each={children(row())}
-                        keyed={(pair) => keyOf(pair, other())}
-                      >
-                        {(pair) => (
-                          <tr class="bg-raised/30 text-ink-2">
-                            <td
-                              class={cn(
-                                "max-w-[22rem] truncate py-2 pr-3 pl-12",
-                                other() === "model" && "font-mono text-[13px]",
-                              )}
-                            >
-                              {name(pair(), other())}
-                            </td>
-                            <CallsCell row={pair()} />
-                            <td class="px-3 py-2 text-right max-sm:hidden">
-                              {count(pair().runs)}
-                            </td>
-                            <td class="px-3 py-2 text-right max-md:hidden">
-                              {compact(tokensOf(pair()))}
-                            </td>
-                            <td class="px-3 py-2 text-right max-lg:hidden">
-                              <ShareBar share={share(pair())} />
-                            </td>
-                            <td class="py-2 pr-5 pl-3 text-right">
-                              {costLabel(pair())}
-                            </td>
-                          </tr>
-                        )}
-                      </For>
-                    </Show>
-                  </tbody>
-                );
-              }}
-            </For>
-          </table>
-        </div>
-        <p class="border-t border-line px-5 py-3 text-xs text-ink-3">
-          {m.models_caveat()}
-        </p>
-      </Show>
-    </Loading>
+                            {name(pair(), other())}
+                          </td>
+                          <CallsCell row={pair()} />
+                          <td class="px-3 py-2 text-right max-sm:hidden">
+                            {count(pair().runs)}
+                          </td>
+                          <td class="px-3 py-2 text-right max-md:hidden">
+                            {compact(tokensOf(pair()))}
+                          </td>
+                          <td class="px-3 py-2 text-right max-lg:hidden">
+                            <ShareBar share={share(pair())} />
+                          </td>
+                          <td class="py-2 pr-5 pl-3 text-right">
+                            {costLabel(pair())}
+                          </td>
+                        </tr>
+                      )}
+                    </For>
+                  </Show>
+                </tbody>
+              );
+            }}
+          </For>
+        </table>
+      </div>
+      <p class="border-t border-line px-5 py-3 text-xs text-ink-3">
+        {m.models_caveat()}
+      </p>
+    </Show>
   );
 }
 

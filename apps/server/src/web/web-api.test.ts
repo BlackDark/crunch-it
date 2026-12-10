@@ -931,6 +931,59 @@ describe("web usage and budgets", () => {
     expect(refused.status).toBe(400);
   });
 
+  it("answers 404 for a Change Request, Run or Project the viewer cannot see, and hides raw errors from a Reporter", async () => {
+    const s = await withRuns();
+    s.gitlab.roles.set(8, 20).set(9, 40);
+    await s.sql`update run set state = 'failed', error = 'model answered 401'`;
+    const ids = async (path: string) => {
+      const [row] = await s.sql<{ run: string; cr: string }[]>`
+        select r.id as run, r.change_request_id as cr from run r
+        where r.project_path = ${path} order by r.id limit 1`;
+      return { run: row?.run, cr: row?.cr };
+    };
+    const { cookie } = await signIn(s);
+    const app = await ids("acme/app");
+    const infra = await ids("acme/infra");
+    const secret = await ids("other/secret");
+
+    for (const path of [
+      `/api/change-requests/${secret.cr}`,
+      `/api/runs/${secret.run}`,
+      `/api/projects/${s.projects["other/secret"]}`,
+      "/api/runs/999999",
+    ])
+      expect((await get(s, path, cookie)).status).toBe(404);
+    const reporter = await get(s, `/api/runs/${app.run}`, cookie);
+    expect(await reporter.json()).toMatchObject({
+      state: "failed",
+      error: null,
+    });
+    const maintainer = await get(s, `/api/runs/${infra.run}`, cookie);
+    expect(await maintainer.json()).toMatchObject({
+      error: "model answered 401",
+    });
+    const list = (await (
+      await get(
+        s,
+        "/api/change-requests?since=2026-11-01&until=2026-12-09",
+        cookie,
+      )
+    ).json()) as {
+      total: number;
+      rows: { projectPath: string; cost: number }[];
+    };
+    expect(list.rows.map((r) => [r.projectPath, r.cost])).toEqual([
+      ["acme/app", 2],
+      ["acme/app", 1],
+      ["acme/infra", 0.5],
+    ]);
+    const project = (await (
+      await get(s, `/api/projects/${s.projects["acme/app"]}`, cookie)
+    ).json()) as { path: string; canEdit: boolean; runs: unknown[] };
+    expect(project).toMatchObject({ path: "acme/app", canEdit: false });
+    expect(project.runs).toHaveLength(2);
+  });
+
   it("rejects a malformed usage query", async () => {
     const s = await withRuns();
     const { cookie } = await signIn(s);

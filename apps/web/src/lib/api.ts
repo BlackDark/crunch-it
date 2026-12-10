@@ -29,6 +29,30 @@ export type Me = InferResponseType<typeof api.me.$get, 200>;
 export type Overview = InferResponseType<typeof api.overview.$get, 200>;
 export type Project = InferResponseType<typeof api.projects.$get, 200>[number];
 export type UsageRow = InferResponseType<typeof api.usage.$get, 200>[number];
+export type ChangeRequestPage = InferResponseType<
+  (typeof api)["change-requests"]["$get"],
+  200
+>;
+export type ChangeRequestRow = ChangeRequestPage["rows"][number];
+export type ChangeRequestDetail = InferResponseType<
+  (typeof api)["change-requests"][":id"]["$get"],
+  200
+>;
+export type RunDetail = InferResponseType<
+  (typeof api.runs)[":id"]["$get"],
+  200
+>;
+export type ProjectDetail = InferResponseType<
+  (typeof api.projects)[":id"]["$get"],
+  200
+>;
+export type ChangeRequestSort = "cost" | "total" | "runs" | "findings" | "last";
+export type ChangeRequestState =
+  | "opened"
+  | "merged"
+  | "closed"
+  | "locked"
+  | "unknown";
 export type ModelRow = InferResponseType<typeof api.models.$get, 200>[number];
 export type ModelBy = "model" | "purpose" | "model_purpose";
 export type PrecisionRow = InferResponseType<
@@ -94,6 +118,57 @@ export const modelsQuery = (query: UsageWindow & { by: ModelBy }) =>
     queryFn: () =>
       read<ModelRow[]>(
         api.models.$get({ query: { ...windowParams(query), by: query.by } }),
+      ),
+  });
+
+export const changeRequestsQuery = (
+  query: UsageWindow & {
+    state?: ChangeRequestState;
+    q?: string;
+    sort: ChangeRequestSort;
+    dir: "asc" | "desc";
+    page: number;
+  },
+) =>
+  queryOptions({
+    queryKey: ["change-requests", query],
+    queryFn: () =>
+      read<ChangeRequestPage>(
+        api["change-requests"].$get({
+          query: {
+            ...windowParams(query),
+            ...(query.state === undefined ? {} : { state: query.state }),
+            ...(query.q ? { q: query.q } : {}),
+            sort: query.sort,
+            dir: query.dir,
+            page: String(query.page),
+          },
+        }),
+      ),
+  });
+
+export const changeRequestQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["change-request", id],
+    queryFn: () =>
+      read<ChangeRequestDetail>(
+        api["change-requests"][":id"].$get({ param: { id: String(id) } }),
+      ),
+  });
+
+export const runQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["run", id],
+    queryFn: () =>
+      read<RunDetail>(api.runs[":id"].$get({ param: { id: String(id) } })),
+  });
+
+export const projectQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["project", id],
+    queryFn: () =>
+      read<ProjectDetail>(
+        api.projects[":id"].$get({ param: { id: String(id) } }),
       ),
   });
 
