@@ -152,21 +152,47 @@ describe("openRun", () => {
     });
   });
 
-  it("reports a pinned head the merge request no longer contains", async () => {
+  it("reports a pinned head the merge request no longer contains, after fetching its ref again", async () => {
     const pinned = remote.commit({ "a.txt": "pinned" });
     remote.setBranch("main", pinned);
     remote.setMergeRequest(1, pinned);
     expect((await cache().openRun(checkout(pinned))).ok).toBe(true);
     remote.startHistory();
     remote.setMergeRequest(1, remote.commit({ "a.txt": "force-pushed" }));
+    const waits: number[] = [];
 
-    const opened = await cache().openRun(checkout(pinned));
+    const opened = await cache({
+      refWaitsMs: [10, 20],
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    }).openRun(checkout(pinned));
 
     expect(opened).toEqual({
       ok: false,
       error: { kind: "head_not_in_merge_request" },
     });
+    expect(waits).toEqual([10, 20]);
     expect(readdirSync(join(root, "runs"))).toHaveLength(1);
+  });
+
+  it("waits for a merge request ref that GitLab moves after the API head", async () => {
+    const base = remote.commit({ "a.txt": "base" });
+    remote.setBranch("main", base);
+    remote.setMergeRequest(1, base);
+    const pushed = remote.commit({ "a.txt": "pushed" });
+    const waits: number[] = [];
+
+    const opened = await cache({
+      refWaitsMs: [10, 20, 40],
+      sleep: async (ms) => {
+        waits.push(ms);
+        if (waits.length === 2) remote.setMergeRequest(1, pushed);
+      },
+    }).openRun(checkout(pushed));
+
+    expect(opened.ok).toBe(true);
+    expect(waits).toEqual([10, 20]);
   });
 });
 
