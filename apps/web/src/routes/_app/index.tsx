@@ -213,11 +213,12 @@ function OverviewBody() {
           <div class="flex-1 divide-y divide-line px-5">
             <For
               each={showAllCaps() ? caps() : caps().slice(0, 3)}
+              keyed={(status) => `${status.scope}:${status.name}`}
               fallback={
                 <EmptyState icon={Wallet} title={m.caps_none()} class="py-8" />
               }
             >
-              {(status) => <CapMeters status={status} />}
+              {(status) => <CapMeters status={status()} />}
             </For>
           </div>
           <Show when={caps().length > 3}>
@@ -264,29 +265,32 @@ function OverviewBody() {
                 <span class="text-right max-sm:hidden">{m.col_findings()}</span>
                 <span class="text-right">{m.col_cost()}</span>
               </div>
-              <For each={overview.data.monthByProject.slice(0, 8)}>
+              <For
+                each={overview.data.monthByProject.slice(0, 8)}
+                keyed={(row) => row.path}
+              >
                 {(row) => (
                   <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 border-b border-line py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
                     <div class="min-w-0">
-                      <ProjectPath path={row.path} class="text-[13px]" />
+                      <ProjectPath path={row().path} class="text-[13px]" />
                       <div class="mt-1.5 h-1 rounded-full bg-raised">
                         <div
                           class="h-full rounded-full bg-series-1"
                           style={{
-                            width: `${maxProject() > 0 ? Math.max(1, (row.costUsd / maxProject()) * 100) : 0}%`,
+                            width: `${maxProject() > 0 ? Math.max(1, (row().costUsd / maxProject()) * 100) : 0}%`,
                           }}
                         />
                       </div>
                     </div>
                     <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                      {count(row.runs)}
+                      {count(row().runs)}
                     </span>
                     <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                      {count(row.findings)}
+                      {count(row().findings)}
                     </span>
                     <span class="text-right text-sm font-medium tabular">
-                      {row.costIsLowerBound ? "≥ " : ""}
-                      {usd(row.costUsd)}
+                      {row().costIsLowerBound ? "≥ " : ""}
+                      {usd(row().costUsd)}
                     </span>
                   </div>
                 )}
@@ -340,6 +344,7 @@ function PendingLearnings() {
         <div class="flex-1 divide-y divide-line px-5 pb-2">
           <For
             each={pending().slice(0, 6)}
+            keyed={(learning) => learning.id}
             fallback={
               <EmptyState icon={Inbox} title={m.pending_none()} class="py-8" />
             }
@@ -348,27 +353,29 @@ function PendingLearnings() {
               <div class="py-3">
                 <Link
                   to="/learnings"
-                  search={{ state: "pending", id: learning.id }}
+                  search={{ state: "pending", id: learning().id }}
                   class="line-clamp-2 text-sm leading-5 text-ink hover:text-accent-ink"
                 >
-                  {learning.text}
+                  {learning().text}
                 </Link>
                 <div class="mt-1.5 flex items-center gap-2 text-xs text-ink-3">
                   <ProjectPath
-                    path={learning.project?.path ?? learning.groupPath ?? ""}
+                    path={
+                      learning().project?.path ?? learning().groupPath ?? ""
+                    }
                     class="min-w-0"
                   />
                   <span class="lg:max-xl:hidden">·</span>
                   <span class="shrink-0 lg:max-xl:hidden">
-                    {relative(learning.createdAt) ?? m.relative_just_now()}
+                    {relative(learning().createdAt) ?? m.relative_just_now()}
                   </span>
                   <Show
-                    when={learning.canEdit}
+                    when={learning().canEdit}
                     fallback={
                       <span
                         class="ml-auto flex shrink-0 items-center gap-1 text-ink-3"
                         title={m.learning_read_only({
-                          project: learning.project?.path ?? "",
+                          project: learning().project?.path ?? "",
                         })}
                       >
                         <Icon icon={Lock} class="size-3" />
@@ -380,10 +387,10 @@ function PendingLearnings() {
                       size="sm"
                       variant="secondary"
                       class="ml-auto shrink-0"
-                      aria-label={`${m.action_accept()}: ${learning.text}`}
+                      aria-label={`${m.action_accept()}: ${learning().text}`}
                       disabled={action.isPending}
                       onClick={() =>
-                        action.mutate({ id: learning.id, action: "accept" })
+                        action.mutate({ id: learning().id, action: "accept" })
                       }
                     >
                       <Icon icon={Check} class="size-3.5" />

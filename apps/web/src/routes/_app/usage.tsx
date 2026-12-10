@@ -213,14 +213,14 @@ function Totals(props: { rows: UsageRow[] }) {
   ];
   return (
     <Card class="grid grid-cols-2 divide-line max-lg:[&>*:nth-child(n+3)]:border-t lg:grid-cols-4 lg:divide-x">
-      <For each={items()}>
+      <For each={items()} keyed={(item) => item.label}>
         {(item) => (
           <div class="border-line px-4 py-3 max-lg:odd:border-r sm:px-5 sm:py-4">
             <div class="text-xs font-medium text-ink-2 sm:text-[13px]">
-              {item.label}
+              {item().label}
             </div>
             <div class="mt-0.5 text-xl font-semibold tracking-tight tabular sm:mt-1 sm:text-2xl">
-              {item.value}
+              {item().value}
             </div>
           </div>
         )}
@@ -366,33 +366,33 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
         />
       </div>
       <ul class="divide-y divide-line border-t border-line md:hidden">
-        <For each={sorted()}>
+        <For each={sorted()} keyed={(row) => row.key}>
           {(row) => (
             <li class="px-5 py-3">
               <div class="flex items-baseline justify-between gap-3">
-                <span class={cn("truncate", keyFont())}>{keyCell(row)}</span>
+                <span class={cn("truncate", keyFont())}>{keyCell(row())}</span>
                 <span class="text-sm font-semibold tabular">
-                  {row.cost_is_lower_bound ? "≥ " : ""}
-                  {usd(row.cost_usd)}
+                  {row().cost_is_lower_bound ? "≥ " : ""}
+                  {usd(row().cost_usd)}
                 </span>
               </div>
               <Show when={props.by !== "day"}>
                 <div class="mt-2 h-1 rounded-full bg-raised">
                   <div
                     class="h-full rounded-full bg-series-1"
-                    style={{ width: `${share(row)}%` }}
+                    style={{ width: `${share(row())}%` }}
                   />
                 </div>
               </Show>
               <div class="mt-2 flex gap-4 text-xs text-ink-2 tabular">
                 <span>
-                  {count(runsOf(row))} {m.col_runs().toLowerCase()}
+                  {count(runsOf(row()))} {m.col_runs().toLowerCase()}
                 </span>
                 <span>
-                  {compact(tokensOf(row))} {m.col_tokens().toLowerCase()}
+                  {compact(tokensOf(row()))} {m.col_tokens().toLowerCase()}
                 </span>
                 <span>
-                  {count(findingsOf(row))} {m.col_findings().toLowerCase()}
+                  {count(findingsOf(row()))} {m.col_findings().toLowerCase()}
                 </span>
               </div>
             </li>
@@ -451,7 +451,7 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
             </tr>
           </thead>
           <tbody class="divide-y divide-line tabular">
-            <For each={sorted()}>
+            <For each={sorted()} keyed={(row) => row.key}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
                   <td
@@ -459,38 +459,40 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
                       "max-w-[22rem] truncate py-2.5 pr-3 pl-5",
                       keyFont(),
                     )}
-                    title={row.key}
+                    title={row().key}
                   >
-                    {keyCell(row)}
+                    {keyCell(row())}
                   </td>
-                  <td class="px-3 py-2.5 text-right">{count(runsOf(row))}</td>
+                  <td class="px-3 py-2.5 text-right">{count(runsOf(row()))}</td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
-                    {compact(row.tokens_input)}
-                  </td>
-                  <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
-                    {compact(row.tokens_output)}
+                    {compact(row().tokens_input)}
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
-                    {compact(row.tokens_cache_read + row.tokens_cache_write)}
+                    {compact(row().tokens_output)}
+                  </td>
+                  <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
+                    {compact(
+                      row().tokens_cache_read + row().tokens_cache_write,
+                    )}
                   </td>
                   <td class="px-3 py-2.5 text-right">
-                    {compact(tokensOf(row))}
+                    {compact(tokensOf(row()))}
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
-                    {count(row.findings_open)}
+                    {count(row().findings_open)}
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
-                    {count(row.findings_fixed)}
+                    {count(row().findings_fixed)}
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
-                    {count(row.findings_dismissed)}
+                    {count(row().findings_dismissed)}
                   </td>
                   <td class="px-3 py-2.5 text-right">
-                    {count(findingsOf(row))}
+                    {count(findingsOf(row()))}
                   </td>
                   <Show when={hasCommands()}>
                     <td class="px-3 py-2.5 text-right">
-                      {count(row.commands)}
+                      {count(row().commands)}
                     </td>
                   </Show>
                   <td class="py-2.5 pr-5 pl-3 text-right font-medium">
@@ -504,12 +506,12 @@ function UsageTable(props: { rows: UsageRow[]; by: UsageBy }) {
                       >
                         <div
                           class="h-full rounded-full bg-series-1"
-                          style={{ width: `${share(row)}%` }}
+                          style={{ width: `${share(row())}%` }}
                         />
                       </div>
                       <span class="w-20">
-                        {row.cost_is_lower_bound ? "≥ " : ""}
-                        {usd(row.cost_usd)}
+                        {row().cost_is_lower_bound ? "≥ " : ""}
+                        {usd(row().cost_usd)}
                       </span>
                     </div>
                   </td>
