@@ -5,7 +5,7 @@ import {
   type WebhookKeyring,
 } from "@crunch-it/core";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { type ProjectSetup, seedProject } from "../test-support/project.ts";
 import {
@@ -94,7 +94,7 @@ async function ingress(setup: ProjectSetup = {}) {
       order by e.id`;
   }
 
-  return { sql, projectId, deliver, events, scheduled };
+  return { sql, app, projectId, deliver, events, scheduled };
 }
 
 describe("POST /webhooks/:project", () => {
@@ -309,6 +309,30 @@ describe("POST /webhooks/:project", () => {
       );
 
       expect(response.status).toBe(status);
+      expect(await events()).toEqual([]);
+    });
+
+    it("a secret token, with a hint to use the signing token field and without the token's value", async () => {
+      const { app, projectId, events } = await ingress();
+      const logged = vi.spyOn(console, "error");
+      const secret = "whsec_the-value-that-must-not-leak";
+
+      const response = await app.request(`/webhooks/${projectId}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-gitlab-token": secret,
+        },
+        body: await fixture("merge-request-open"),
+      });
+
+      expect(response.status).toBe(401);
+      const text = await response.text();
+      expect(text).toBe(
+        "secret token sent, expected a signing token: put the crunch-it webhook token value into the hook's Signing token field and clear Secret token",
+      );
+      expect(text).not.toContain(secret);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(secret);
       expect(await events()).toEqual([]);
     });
 

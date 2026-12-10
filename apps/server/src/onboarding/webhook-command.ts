@@ -7,7 +7,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { Sql } from "../db/client.ts";
 import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
-import { clientFor, currentMasterKey, webhookUrl } from "./onboarding.ts";
+import {
+  clientFor,
+  currentMasterKey,
+  shownWebhookUrl,
+  webhookUrl,
+} from "./onboarding.ts";
 
 type Env = Record<string, string | undefined>;
 export type WebhookCommandDeps = { sql: Sql; config: HostConfig; env: Env };
@@ -31,12 +36,19 @@ export async function webhookToken(
   if (rows.length > 1) {
     return { ok: false, error: `project ${path} exists on several forges` };
   }
+  const token = deriveSigningToken(key, {
+    forgeInstanceId: row.forgeInstanceId,
+    projectId: row.id,
+  });
+  const url = shownWebhookUrl(config, row.id);
   return {
     ok: true,
-    value: deriveSigningToken(key, {
-      forgeInstanceId: row.forgeInstanceId,
-      projectId: row.id,
-    }),
+    value: [
+      `URL: ${url}`,
+      `Signing token: ${token}`,
+      "In GitLab (Settings > Webhooks): put the token into Signing token, not Secret token, and leave Secret token empty.",
+      "Triggers: Merge request events and Comments. Keep SSL verification on.",
+    ].join("\n"),
   };
 }
 

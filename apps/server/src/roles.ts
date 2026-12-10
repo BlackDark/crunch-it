@@ -35,10 +35,23 @@ import { webStatic } from "./web/static.ts";
 const onboardingIntervalMs = 10 * 60 * 1000;
 
 function startOnboarding(sql: Sql, config: HostConfig) {
+  // The worker cannot read hooks with a Developer role, so it only says where a hand-registered one must point, once per Project.
+  // Keyed by URL: it carries the Project's id, where a path can repeat across Forges.
+  const logged = new Set<string>();
+  const logManualHooks = (hooks: { path: string; url: string }[]) => {
+    for (const { path, url } of hooks) {
+      if (logged.has(url)) continue;
+      logged.add(url);
+      console.log(
+        `onboarding: ${path} expects a webhook registered by hand at ${url}; \`crunch-it webhook token ${path}\` prints its settings`,
+      );
+    }
+  };
   const sync = async () => {
     try {
-      const result = await syncAllowList({ sql, config, env: process.env });
-      if (!result.ok) console.error(`onboarding: ${result.error}`);
+      const report = await syncAllowList({ sql, config, env: process.env });
+      for (const error of report.errors) console.error(`onboarding: ${error}`);
+      logManualHooks(report.manualHooks);
     } catch (error) {
       console.error(`onboarding: ${(error as Error).message}`);
     }

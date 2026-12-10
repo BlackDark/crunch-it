@@ -27,6 +27,8 @@ export type OnboardingReport = {
   onboarded: string[];
   disabled: string[];
   errors: string[];
+  /** Projects with `registerWebhook: false`: their hook is set up by hand at this URL. */
+  manualHooks: { path: string; url: string }[];
 };
 
 type Wanted = {
@@ -44,6 +46,13 @@ export function currentMasterKey(config: HostConfig): MasterKey | undefined {
 export function webhookUrl(config: HostConfig, projectId: number) {
   const base = config.publicUrl ?? "";
   return `${trimSlashes(base)}/webhooks/${projectId}`;
+}
+
+/** The webhook URL for messages to an admin: says so when publicUrl is unset instead of printing a bare path. */
+export function shownWebhookUrl(config: HostConfig, projectId: number) {
+  return config.publicUrl
+    ? webhookUrl(config, projectId)
+    : `<publicUrl>/webhooks/${projectId} (publicUrl is not set)`;
 }
 
 export function clientFor(
@@ -291,7 +300,11 @@ async function syncForge(
         report.errors.push(`${row.path}: ${hooked.error}`);
         continue;
       }
-    }
+    } else
+      report.manualHooks.push({
+        path: row.path,
+        url: shownWebhookUrl(config, row.id),
+      });
     report.onboarded.push(row.path);
   }
 
@@ -344,14 +357,19 @@ export async function syncAllowList({
   sql,
   config,
   env,
-}: OnboardingDeps): Promise<Result<OnboardingReport>> {
+}: OnboardingDeps): Promise<OnboardingReport> {
   const db = drizzle(sql);
-  const report: OnboardingReport = { onboarded: [], disabled: [], errors: [] };
+  const report: OnboardingReport = {
+    onboarded: [],
+    disabled: [],
+    errors: [],
+    manualHooks: [],
+  };
   const lock = await sql.reserve();
   try {
     const [held] = await lock<{ locked: boolean }[]>`
       select pg_try_advisory_lock(${onboardingLockId}) as locked`;
-    if (!held?.locked) return { ok: true, value: report };
+    if (!held?.locked) return report;
     try {
       for (const forge of config.forges) {
         const synced = await syncForge(db, config, forge, env, report);
@@ -364,7 +382,5 @@ export async function syncAllowList({
   } finally {
     lock.release();
   }
-  return report.errors.length === 0
-    ? { ok: true, value: report }
-    : { ok: false, error: report.errors.join("\n") };
+  return report;
 }

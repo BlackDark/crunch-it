@@ -112,13 +112,13 @@ function workerConfig(settings: Settings): HostConfig {
 }
 
 async function onboard(settings: Settings) {
-  const result = await syncAllowList({
+  const report = await syncAllowList({
     sql,
     config: workerConfig(settings),
     env: tokenEnv(settings),
   });
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
+  if (report.errors.length > 0) throw new Error(report.errors.join("\n"));
+  return report;
 }
 
 async function webhookCli(args: string[], settings: Settings) {
@@ -159,6 +159,10 @@ async function signedDeliveryVerifies(
 }
 
 const keyringV1: WebhookKeyring = { current: { secret: secretV1, version: 1 } };
+
+/** The token from `crunch-it webhook token`, which also prints the URL and settings. */
+const printedToken = (stdout: string) =>
+  stdout.match(/^Signing token: (\S+)$/m)?.[1] ?? "";
 
 describe("onboarding a project on GitLab CE", () => {
   it("registers a signed webhook, stores raw metadata and the Bot User, and never the signing token", async () => {
@@ -221,7 +225,7 @@ describe("onboarding a project on GitLab CE", () => {
 
     const tokenOutput = await webhookCli(["token", app.path], settings);
     expect(tokenOutput.code).toBe(0);
-    const signingToken = tokenOutput.stdout.trim();
+    const signingToken = printedToken(tokenOutput.stdout);
     const stored = JSON.stringify([
       ...(await sql`select * from forge_instance`),
       ...(await sql`select * from forge_credential`),
@@ -282,10 +286,12 @@ describe("onboarding a project on GitLab CE", () => {
 
     const printed = await webhookCli(["token", app.path], settings);
     expect(printed).toMatchObject({ code: 0, stderr: "" });
+    const url = `${publicUrl}/webhooks/${row.id}`;
+    expect(printed.stdout).toContain(`URL: ${url}\n`);
     const hook = await gitlab.createHook(
       app.id,
-      `${publicUrl}/webhooks/${row.id}`,
-      printed.stdout.trim(),
+      url,
+      printedToken(printed.stdout),
     );
     expect(await signedDeliveryVerifies(app.id, hook.id, keyringV1)).toEqual({
       ok: true,
@@ -333,7 +339,7 @@ describe("onboarding a project on GitLab CE", () => {
     });
     const before = await projectRow(app.id);
 
-    const result = await syncAllowList({
+    const report = await syncAllowList({
       sql,
       config: hostConfigSchema.parse({
         command: "worker",
@@ -350,13 +356,10 @@ describe("onboarding a project on GitLab CE", () => {
       env: {},
     });
 
-    expect(result).toEqual({
-      ok: false,
-      error: [
-        "https://other.example.com/: environment variable TOKEN_OTHER is not set",
-        `${app.path}: webhook not deleted: environment variable TOKEN_BOT is not set`,
-      ].join("\n"),
-    });
+    expect(report.errors).toEqual([
+      "https://other.example.com/: environment variable TOKEN_OTHER is not set",
+      `${app.path}: webhook not deleted: environment variable TOKEN_BOT is not set`,
+    ]);
     expect(await projectRow(app.id)).toMatchObject({
       enabled: false,
       webhookId: before.webhookId,
