@@ -105,7 +105,7 @@ describe("requesting changes", () => {
     expect(await botState(setup)).toBe("reviewed");
   });
 
-  it("sets an unchanged requested_changes Verdict only once, with a new Finding and on re-evaluation", async () => {
+  it("sets an unchanged requested_changes Verdict once on re-evaluation, and again with new drafts", async () => {
     const setup = await setUp();
     await review(setup, [submit(finding({ severity: "critical" }))]);
     expect(await requestedChangesNotes(setup)).toHaveLength(1);
@@ -114,20 +114,17 @@ describe("requesting changes", () => {
       state: "completed",
       error: null,
     });
+    expect(await requestedChangesNotes(setup)).toHaveLength(1);
+    expect(await botState(setup)).toBe("requested_changes");
+
+    // A draft note sets the state to review_started, so it is sent again.
+    await pushed(setup, "next");
     await review(setup, [
       submit(finding({ severity: "high", message: "Another." })),
     ]);
-
     expect(await botState(setup)).toBe("requested_changes");
     expect(await botDiscussions(setup)).toHaveLength(2);
-    expect(await requestedChangesNotes(setup)).toHaveLength(1);
-  });
-
-  it("keeps requested changes across a push, so the next Review does not set them again", async () => {
-    const setup = await setUp();
-    await review(setup, [submit(finding({ severity: "critical" }))]);
-    await pushed(setup, "next");
-    expect(await botState(setup)).toBe("requested_changes");
+    expect(await requestedChangesNotes(setup)).toHaveLength(2);
   });
 
   it("notices when GitLab quietly downgraded requested changes and sets them again", async () => {

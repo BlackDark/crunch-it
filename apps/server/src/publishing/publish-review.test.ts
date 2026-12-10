@@ -256,7 +256,7 @@ describe("publishReview with the reviewer state", () => {
     reviewerState: "requested_changes",
   };
 
-  it("leaves out a reviewer state the Bot User already holds", async () => {
+  it("sends the state again with drafts, which set it to review_started", async () => {
     const gitlab = movingGitlab([pinned], "requested_changes");
 
     const published = await publishReview(
@@ -266,7 +266,9 @@ describe("publishReview with the reviewer state", () => {
     );
 
     expect(published.ok && published.value.state).toBe("published");
-    expect(gitlab.bulkPublishes).toEqual([{}]);
+    expect(gitlab.bulkPublishes).toEqual([
+      { reviewer_state: "requested_changes" },
+    ]);
   });
 
   it("skips bulk_publish with no drafts and an unchanged state, and still marks it done", async () => {

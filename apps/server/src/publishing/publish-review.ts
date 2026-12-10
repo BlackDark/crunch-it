@@ -232,7 +232,10 @@ async function draftAndBulkPublish(
   }
   const settled = await settleApprovalBeforePublish(target, plan, hooks);
   if (!settled.ok) return settled;
-  const reviewerState = await changedReviewerState(target, settled.value);
+  const reviewerState =
+    created.length > 0
+      ? { ok: true as const, value: settled.value }
+      : await changedReviewerState(target, settled.value);
   if (!reviewerState.ok) return reviewerState;
   if (created.length > 0 || reviewerState.value !== undefined) {
     if (!(await hooks.verify())) return lost;
@@ -250,7 +253,9 @@ async function draftAndBulkPublish(
 /**
  * Drops a reviewer state the Bot User already holds: GitLab writes a system
  * note, and notifies the author, for every `bulk_publish` that carries one,
- * even when the state stays the same (docs/gitlab-behaviour.md, Q3).
+ * even when the state stays the same (docs/gitlab-behaviour.md, Q3). Only
+ * without drafts: creating one sets the state to `review_started`, so a
+ * Review with drafts must send its state again.
  */
 async function changedReviewerState(
   target: PublishTarget,
