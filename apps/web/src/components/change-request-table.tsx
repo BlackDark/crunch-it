@@ -120,13 +120,13 @@ export function ChangeRequestTable(
       </button>
     </th>
   );
-  // Below 1280px the Project and author make room for the sort columns, and
-  // Findings hide; below 1024px the last Run and total cost hide too. Between
-  // 1280 and 1536px an author column takes the room of the total cost.
+  // The title keeps room to read. Below 1024px the last Run and total cost
+  // hide; below 1280px the Project and Findings too. A Project column takes
+  // the room of the total cost up to 1536px, and the author shows from there.
   const findingsHidden = "max-xl:hidden";
   const lastHidden = "max-lg:hidden";
   const totalHidden = () =>
-    props.showAuthor ? "max-lg:hidden xl:max-2xl:hidden" : "max-lg:hidden";
+    props.showProject ? "max-lg:hidden xl:max-2xl:hidden" : "max-lg:hidden";
   const rows = () =>
     props.limit === undefined
       ? props.page.rows
@@ -180,7 +180,12 @@ export function ChangeRequestTable(
                 </th>
               </Show>
               <Show when={props.showAuthor}>
-                {header("author", m.col_author(), "max-xl:hidden", "text-left")}
+                {header(
+                  "author",
+                  m.col_author(),
+                  "max-2xl:hidden",
+                  "text-left",
+                )}
               </Show>
               <th scope="col" class="px-3 py-2.5 text-left font-medium">
                 {m.col_state()}
@@ -199,11 +204,11 @@ export function ChangeRequestTable(
                 <tr class="transition-colors hover:bg-raised/50">
                   {/* The title takes the room the other columns leave, and
                       truncates in it, so the table never scrolls sideways. */}
-                  <td class="w-full max-w-0 min-w-44 py-2.5 pr-3 pl-5">
+                  <td class="w-full max-w-0 min-w-64 py-2.5 pr-3 pl-5">
                     <Title row={row()} />
                   </td>
                   <Show when={props.showProject}>
-                    <td class="max-w-[12rem] px-3 py-2.5 max-xl:hidden 2xl:max-w-[16rem]">
+                    <td class="max-w-[14rem] px-3 py-2.5 max-xl:hidden 2xl:max-w-[16rem]">
                       <ProjectLink
                         id={row().projectId}
                         path={row().projectPath}
@@ -212,7 +217,7 @@ export function ChangeRequestTable(
                     </td>
                   </Show>
                   <Show when={props.showAuthor}>
-                    <td class="max-w-[12rem] truncate px-3 py-2.5 max-xl:hidden">
+                    <td class="max-w-[12rem] truncate px-3 py-2.5 max-2xl:hidden">
                       <Author row={row()} />
                     </td>
                   </Show>

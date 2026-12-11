@@ -35,7 +35,7 @@ import { useProjectFilter } from "../../components/project-filter.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RuleField, ruleReady } from "../../components/rule-field.tsx";
 import { SeverityBadge } from "../../components/run-state.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import { EmptyState, ErrorCard } from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button, buttonVariants } from "../../components/ui/button.tsx";
 import { Card } from "../../components/ui/card.tsx";
@@ -104,14 +104,15 @@ function LearningsPage() {
   const learnings = useQuery(() => learningsQuery());
   // Only the Project filter and New Learning need these: they never hold the page.
   const projects = useProjectFilter(() => undefined);
-  const header = (
-    <PageHeader title={m.learnings_title()} subtitle={m.learnings_subtitle()} />
-  );
+  const header = <LearningsHeader projects={projects.projects()} />;
   return (
     <Page class="lg:flex lg:h-dvh lg:flex-col lg:pb-6">
       <Errored
         fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
+          <>
+            {header}
+            <ErrorCard error={error()} retry={() => retry(reset)} />
+          </>
         )}
       >
         <Loading
@@ -129,6 +130,21 @@ function LearningsPage() {
         </Loading>
       </Errored>
     </Page>
+  );
+}
+
+/** The page's heading, with the way to add a Learning. */
+function LearningsHeader(props: { projects: Project[] }) {
+  const navigate = Route.useNavigate();
+  return (
+    <PageHeader title={m.learnings_title()} subtitle={m.learnings_subtitle()}>
+      <NewLearning
+        projects={props.projects}
+        onCreated={(id) =>
+          navigate({ search: (prev) => ({ ...prev, state: "active", id }) })
+        }
+      />
+    </PageHeader>
   );
 }
 
@@ -185,17 +201,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
   return (
     <>
       <div class={{ "max-lg:hidden": selected() !== undefined }}>
-        <PageHeader
-          title={m.learnings_title()}
-          subtitle={m.learnings_subtitle()}
-        >
-          <NewLearning
-            projects={props.projects}
-            onCreated={(id) =>
-              navigate({ search: (prev) => ({ ...prev, state: "active", id }) })
-            }
-          />
-        </PageHeader>
+        <LearningsHeader projects={props.projects} />
       </div>
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
         {/* List */}

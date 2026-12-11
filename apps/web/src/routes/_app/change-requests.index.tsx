@@ -20,7 +20,7 @@ import {
 } from "../../components/project-filter.tsx";
 import {
   EmptyState,
-  ErrorState,
+  ErrorCard,
   FilteredEmptyState,
 } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
@@ -158,7 +158,7 @@ function ChangeRequestsPage() {
       <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
+          <ErrorCard error={error()} retry={() => retry(reset)} />
         )}
       >
         <Card>

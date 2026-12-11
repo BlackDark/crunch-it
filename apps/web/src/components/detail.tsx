@@ -1,8 +1,11 @@
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { Errored, For, Loading, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
-import { ErrorState, isNotFound, NotFoundCard } from "./states.tsx";
+import { useRetry } from "../lib/retry.ts";
+import { Page } from "./page.tsx";
+import { ErrorCard, isNotFound, NotFoundCard } from "./states.tsx";
 import { Card } from "./ui/card.tsx";
+import { Skeleton } from "./ui/skeleton.tsx";
 
 /**
  * A detail page's error: a 404 reads the same whether hidden or missing, and
@@ -16,14 +19,52 @@ export function DetailError(props: {
   return (
     <Show
       when={isNotFound(props.error)}
-      fallback={
-        <Card>
-          <ErrorState error={props.error} retry={props.retry} />
-        </Card>
-      }
+      fallback={<ErrorCard error={props.error} retry={props.retry} />}
     >
       <NotFoundCard title={props.notFound} />
     </Show>
+  );
+}
+
+/**
+ * The frame of a detail page: while it loads and when it fails, the way back
+ * stays above, where the loaded page's heading puts it.
+ */
+export function DetailPage(
+  props: ParentProps<{ back: JSX.Element; notFound: string }>,
+) {
+  const retry = useRetry();
+  return (
+    <Page>
+      <Errored
+        fallback={(error, reset) => (
+          <>
+            <div class="mb-4">{props.back}</div>
+            <DetailError
+              error={error()}
+              retry={() => retry(reset)}
+              notFound={props.notFound}
+            />
+          </>
+        )}
+      >
+        <Loading
+          fallback={
+            <>
+              <div class="mb-2">{props.back}</div>
+              <Skeleton class="h-9 w-72 max-w-full rounded-md" />
+              <Skeleton class="mt-2 mb-6 h-4 w-48 rounded-md" />
+              <div class="grid gap-4 lg:gap-6">
+                <Skeleton class="h-24 rounded-card" />
+                <Skeleton class="h-72 rounded-card" />
+              </div>
+            </>
+          }
+        >
+          {props.children}
+        </Loading>
+      </Errored>
+    </Page>
   );
 }
 

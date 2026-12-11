@@ -4,7 +4,8 @@ import { cn } from "../lib/cn.ts";
 
 /**
  * A Project or group path that stays readable when space runs out: the top
- * namespace and the name stay whole, the segments between shrink to "…".
+ * namespace stays whole, the segments between shrink first, down to "…",
+ * and only then the name truncates. Screen readers get the whole path.
  */
 export function ProjectPath(props: { path: string; class?: string }) {
   const parts = createMemo(() => {
@@ -18,14 +19,23 @@ export function ProjectPath(props: { path: string; class?: string }) {
       class={cn("flex min-w-0 overflow-hidden font-mono", props.class)}
       title={props.path}
     >
+      <span class="sr-only">{props.path}</span>
       <Show when={parts().top !== undefined}>
-        <span class="shrink-0">{parts().top}/</span>
+        <span class="shrink-0" aria-hidden="true">
+          {parts().top}/
+        </span>
       </Show>
       <Show when={parts().middle}>
-        <span class="min-w-[1.5ch] truncate">{parts().middle}</span>
-        <span class="shrink-0">/</span>
+        <span class="min-w-[1ch] shrink-[999] truncate" aria-hidden="true">
+          {parts().middle}
+        </span>
+        <span class="shrink-0" aria-hidden="true">
+          /
+        </span>
       </Show>
-      <span class="max-w-full shrink-0 truncate">{parts().name}</span>
+      <span class="min-w-0 truncate" aria-hidden="true">
+        {parts().name}
+      </span>
     </span>
   );
 }

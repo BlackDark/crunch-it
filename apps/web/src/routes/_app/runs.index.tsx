@@ -27,6 +27,7 @@ import { RunStateBadge } from "../../components/run-state.tsx";
 import {
   EmptyLine,
   EmptyState,
+  ErrorCard,
   ErrorState,
   FilteredEmptyState,
 } from "../../components/states.tsx";
@@ -110,7 +111,7 @@ function RunsPage() {
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
         <Errored
           fallback={(error, reset) => (
-            <ErrorState error={error()} retry={() => retry(reset)} />
+            <ErrorCard error={error()} retry={() => retry(reset)} />
           )}
         >
           <Loading

@@ -1,19 +1,14 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
 import { ExternalLink } from "lucide";
-import { createSignal, Errored, For, Loading, Show } from "solid-js";
+import { createSignal, For, Loading, Show } from "solid-js";
 import { CapMeters } from "../../components/cap-meter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
-import { DetailError } from "../../components/detail.tsx";
+import { DetailPage } from "../../components/detail.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelBreakdown } from "../../components/model-costs.tsx";
-import {
-  ArrowLink,
-  BackLink,
-  Page,
-  PageHeader,
-} from "../../components/page.tsx";
+import { ArrowLink, BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
@@ -29,7 +24,6 @@ import {
 } from "../../lib/api.ts";
 import { compact, cost, count, usdHeadline } from "../../lib/format.ts";
 import { window } from "../../lib/range.ts";
-import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/projects/$id")({
@@ -37,57 +31,34 @@ export const Route = createFileRoute("/_app/projects/$id")({
 });
 
 function ProjectPage() {
-  const retry = useRetry();
   const params = Route.useParams();
   const id = () => Number(params().id);
   const project = useQuery(() => projectQuery(id()));
   return (
-    <Page>
-      <Errored
-        fallback={(error, reset) => (
-          <>
-            <BackLink to="/" class="mb-4">
-              {m.nav_overview()}
-            </BackLink>
-            <DetailError
-              error={error()}
-              retry={() => retry(reset)}
-              notFound={m.project_not_found()}
-            />
-          </>
-        )}
+    <DetailPage
+      back={<BackLink to="/">{m.nav_overview()}</BackLink>}
+      notFound={m.project_not_found()}
+    >
+      <PageHeader
+        back={<BackLink to="/">{m.nav_overview()}</BackLink>}
+        title={<span class="font-mono">{project.data.path}</span>}
+        subtitle={m.project_subtitle()}
       >
-        <Loading
-          fallback={
-            <div class="grid gap-4">
-              <Skeleton class="h-16 rounded-card" />
-              <Skeleton class="h-24 rounded-card" />
-              <Skeleton class="h-72 rounded-card" />
-            </div>
-          }
+        <a
+          href={project.data.forgeUrl}
+          target="_blank"
+          rel="noreferrer"
+          class={buttonVariants({ variant: "secondary", size: "sm" })}
         >
-          <PageHeader
-            back={<BackLink to="/">{m.nav_overview()}</BackLink>}
-            title={<span class="font-mono">{project.data.path}</span>}
-            subtitle={m.project_subtitle()}
-          >
-            <a
-              href={project.data.forgeUrl}
-              target="_blank"
-              rel="noreferrer"
-              class={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              {m.forge_open()}
-              <Icon icon={ExternalLink} class="size-3.5" />
-            </a>
-          </PageHeader>
-          {/* Its sections read nothing for a Project that does not exist. */}
-          <Show when={project.isSuccess}>
-            <ProjectBody id={id()} />
-          </Show>
-        </Loading>
-      </Errored>
-    </Page>
+          {m.forge_open()}
+          <Icon icon={ExternalLink} class="size-3.5" />
+        </a>
+      </PageHeader>
+      {/* Its sections read nothing for a Project that does not exist. */}
+      <Show when={project.isSuccess}>
+        <ProjectBody id={id()} />
+      </Show>
+    </DetailPage>
   );
 }
 

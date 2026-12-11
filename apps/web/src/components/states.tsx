@@ -87,20 +87,25 @@ export function ErrorState(props: { error: unknown; retry: () => void }) {
   );
 }
 
+/** A section or page that could not be read, in a card like its content. */
+export function ErrorCard(props: { error: unknown; retry: () => void }) {
+  return (
+    <Card>
+      <ErrorState error={props.error} retry={props.retry} />
+    </Card>
+  );
+}
+
 /** Whether an error is a 404: hidden and missing read the same. */
 export const isNotFound = (error: unknown) =>
   error instanceof ApiError &&
   (error.status === 404 || error.message === "not found");
 
 /** A page or record that does not exist, or that the user cannot see; the title can name it. */
-export function NotFoundCard(props: { title?: string }) {
+export function NotFoundCard(props: { title: string }) {
   return (
     <Card>
-      <EmptyState
-        icon={SearchX}
-        title={props.title ?? m.not_found_title()}
-        body={m.not_found_body()}
-      >
+      <EmptyState icon={SearchX} title={props.title} body={m.not_found_body()}>
         <Link to="/" class={buttonVariants({ class: "mt-4" })}>
           {m.not_found_home()}
         </Link>
@@ -113,7 +118,7 @@ export function NotFoundCard(props: { title?: string }) {
 export function NotFoundPage() {
   return (
     <Page>
-      <NotFoundCard />
+      <NotFoundCard title={m.not_found_title()} />
     </Page>
   );
 }
@@ -123,9 +128,7 @@ export function PageError(props: { error: unknown; reset: () => void }) {
   const retry = useRetry();
   return (
     <Page>
-      <Card>
-        <ErrorState error={props.error} retry={() => retry(props.reset)} />
-      </Card>
+      <ErrorCard error={props.error} retry={() => retry(props.reset)} />
     </Page>
   );
 }

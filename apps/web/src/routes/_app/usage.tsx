@@ -36,7 +36,7 @@ import {
 import { Stat, Stats } from "../../components/stat.tsx";
 import {
   EmptyState,
-  ErrorState,
+  ErrorCard,
   FilteredEmptyState,
 } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -210,7 +210,7 @@ function UsagePage() {
       <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
+          <ErrorCard error={error()} retry={() => retry(reset)} />
         )}
       >
         <Loading

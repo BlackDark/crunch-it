@@ -1,16 +1,15 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
 import { CircleAlert } from "lucide";
-import { Errored, For, Loading, Show } from "solid-js";
-import { DetailError, Facts } from "../../components/detail.tsx";
+import { For, Show } from "solid-js";
+import { DetailPage, Facts } from "../../components/detail.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
-import { BackLink, Page, PageHeader } from "../../components/page.tsx";
+import { BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
 import { RunStateBadge, SeverityBadge } from "../../components/run-state.tsx";
 import { EmptyLine } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
-import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { queueQuery, runQuery } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { cost, date, duration, sameDay, time } from "../../lib/format.ts";
@@ -21,7 +20,6 @@ import {
   triggerLabel,
   waitingReasonLabel,
 } from "../../lib/labels.ts";
-import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/runs/$id")({
@@ -36,32 +34,14 @@ const findingStateLabel = (state: string) =>
   ] ?? state;
 
 function RunPage() {
-  const retry = useRetry();
   const params = Route.useParams();
   return (
-    <Page>
-      <Errored
-        fallback={(error, reset) => (
-          <DetailError
-            error={error()}
-            retry={() => retry(reset)}
-            notFound={m.run_not_found({ id: params().id })}
-          />
-        )}
-      >
-        <Loading
-          fallback={
-            <div class="grid gap-4">
-              <Skeleton class="h-16 rounded-card" />
-              <Skeleton class="h-40 rounded-card" />
-              <Skeleton class="h-56 rounded-card" />
-            </div>
-          }
-        >
-          <RunBody />
-        </Loading>
-      </Errored>
-    </Page>
+    <DetailPage
+      back={<BackLink to="/runs">{m.runs_title()}</BackLink>}
+      notFound={m.run_not_found({ id: params().id })}
+    >
+      <RunBody />
+    </DetailPage>
   );
 }
 

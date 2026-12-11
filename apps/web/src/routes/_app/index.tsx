@@ -24,7 +24,7 @@ import { ProjectPath } from "../../components/project-path.tsx";
 import { QueueFigures } from "../../components/queue-figures.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import { EmptyState, ErrorCard } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
@@ -76,9 +76,7 @@ function OverviewPage() {
         fallback={(error, reset) => (
           <>
             <PageHeader title={m.overview_title()} />
-            <Card>
-              <ErrorState error={error()} retry={() => retry(reset)} />
-            </Card>
+            <ErrorCard error={error()} retry={() => retry(reset)} />
           </>
         )}
       >
