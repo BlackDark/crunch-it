@@ -249,7 +249,7 @@ function CountBadge(props: { value: number | undefined; class?: string }) {
     <Show when={(props.value ?? 0) > 0}>
       <span
         class={[
-          "min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular",
+          "min-w-5 rounded-full bg-accent-fill px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular",
           props.class,
         ]}
       >
@@ -271,11 +271,10 @@ export function AppShell(props: ParentProps) {
   const pending = () =>
     overview.isSuccess ? overview.data.pendingLearnings : undefined;
   const location = useLocation();
-  // A Project's page belongs to Overview, where its spend is listed.
+  // A Project's page is reached from many pages and belongs to none.
   const active = (to: NavItem["to"]) =>
     to === "/"
-      ? location().pathname === "/" ||
-        location().pathname.startsWith("/projects/")
+      ? location().pathname === "/"
       : location().pathname.startsWith(to);
   const nav: NavItem[] = [
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },

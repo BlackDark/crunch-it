@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import uPlot from "uplot";
+import { usd, usdAxis } from "../lib/format.ts";
 import { theme, token } from "../lib/theme.ts";
 import { m } from "../paraglide/messages.js";
 
@@ -61,7 +62,7 @@ export function ColumnChart(props: {
   let chart: uPlot | undefined;
   const [mounted, setMounted] = createSignal<HTMLDivElement>();
   const height = (el: HTMLDivElement) =>
-    props.fill ? Math.max(160, el.clientHeight) : (props.height ?? 240);
+    props.fill ? Math.max(120, el.clientHeight) : (props.height ?? 240);
 
   const build = (el: HTMLDivElement, columns: Column[]) => {
     chart?.destroy();
@@ -85,7 +86,8 @@ export function ColumnChart(props: {
       {
         width: el.clientWidth,
         height: height(el),
-        padding: [20, 8, 0, 0],
+        // Room on the right for the last day's label, centred on its column.
+        padding: [20, 16, 0, 0],
         legend: { show: false },
         cursor: {
           x: false,
@@ -273,7 +275,7 @@ export function ColumnChart(props: {
         }
       />
       <Show when={partial() || cut()}>
-        <div class="flex flex-wrap gap-x-4 gap-y-1 pt-2 pl-14 text-[11px] text-ink-3">
+        <div class="flex flex-wrap gap-x-4 gap-y-1 pt-2 pl-2 text-[11px] sm:pl-14 text-ink-3">
           <Show when={partial()}>
             <span class="flex items-center gap-1.5">
               <span class="size-2.5 rounded-[3px] border border-dashed border-series-1 bg-series-1/40" />
@@ -325,6 +327,23 @@ export function ColumnChart(props: {
           </div>
         )}
       </Show>
+    </div>
+  );
+}
+
+/** Cost per day in a card, the same height wherever it appears. */
+export function CostChart(props: { columns: Column[] }) {
+  return (
+    <div class="px-3 pb-4 sm:px-4">
+      <div class="relative h-[220px] sm:h-[280px]">
+        <ColumnChart
+          columns={props.columns}
+          format={usd}
+          formatAxis={usdAxis}
+          label={m.chart_cost_title()}
+          fill
+        />
+      </div>
     </div>
   );
 }

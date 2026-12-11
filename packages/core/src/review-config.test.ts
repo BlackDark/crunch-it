@@ -160,6 +160,24 @@ describe("readConfigLayer", () => {
     ]);
   });
 
+  it("says what an invalid key accepts, as the settings page does", () => {
+    const notice = (text: string) =>
+      readConfigLayer("project file", text).notices[0];
+    expect(notice("review:\n  maxFindings: 0\n")).toBe(
+      "The project file is invalid (`review.maxFindings` must be a whole number from 1), so it is ignored.",
+    );
+    expect(notice("review:\n  minSeverity: x\n")).toContain(
+      "`review.minSeverity` must be one of critical, high, medium, low, nit",
+    );
+    expect(notice("unknownKey: 1\n")).toContain(
+      "`unknownKey` is not a setting",
+    );
+    for (const value of ["42", '""'])
+      expect(notice(`language: ${value}\n`)).toContain(
+        "`language` must be non-empty text",
+      );
+  });
+
   it("treats an empty file as an empty layer", () => {
     expect(readConfigLayer("project file", "")).toEqual({
       layer: {},
@@ -325,7 +343,9 @@ describe("commandOverrideLayer", () => {
       "review.minSeverity": "urgent",
     });
     expect(layer.ok).toBe(false);
-    expect(!layer.ok && layer.error).toMatch(/^`review\.minSeverity`: /);
+    expect(!layer.ok && layer.error).toMatch(
+      /^`review\.minSeverity` must be one of /,
+    );
   });
 
   it("defaults the overridable keys to review.minSeverity", () => {

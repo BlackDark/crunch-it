@@ -2,7 +2,6 @@ import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
-  ArrowLeft,
   Ban,
   Check,
   CircleAlert,
@@ -30,10 +29,12 @@ import {
 import { z } from "zod";
 import { Icon } from "../../components/icon.tsx";
 import { NewLearning } from "../../components/new-learning.tsx";
-import { Page, PageHeader } from "../../components/page.tsx";
+import { BackLink, Page, PageHeader } from "../../components/page.tsx";
+import { useProjectFilter } from "../../components/project-filter.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RuleField, ruleReady } from "../../components/rule-field.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import { SeverityBadge } from "../../components/run-state.tsx";
+import { EmptyState, ErrorCard } from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button, buttonVariants } from "../../components/ui/button.tsx";
 import { Card } from "../../components/ui/card.tsx";
@@ -47,7 +48,6 @@ import {
   type LearningState,
   learningsQuery,
   type Project,
-  projectsQuery,
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { dateTime, relative } from "../../lib/format.ts";
@@ -101,15 +101,17 @@ const expiresAt = (created: string) =>
 function LearningsPage() {
   const retry = useRetry();
   const learnings = useQuery(() => learningsQuery());
-  const projects = useQuery(() => projectsQuery());
-  const header = (
-    <PageHeader title={m.learnings_title()} subtitle={m.learnings_subtitle()} />
-  );
+  // Only the Project filter and New Learning need these: they never hold the page.
+  const projects = useProjectFilter(() => undefined);
+  const header = <LearningsHeader projects={projects.projects()} />;
   return (
     <Page class="lg:flex lg:h-dvh lg:flex-col lg:pb-6">
       <Errored
         fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
+          <>
+            {header}
+            <ErrorCard error={error()} retry={() => retry(reset)} />
+          </>
         )}
       >
         <Loading
@@ -123,10 +125,25 @@ function LearningsPage() {
             </>
           }
         >
-          <Body all={learnings.data} projects={projects.data} />
+          <Body all={learnings.data} projects={projects.projects()} />
         </Loading>
       </Errored>
     </Page>
+  );
+}
+
+/** The page's heading, with the way to add a Learning. */
+function LearningsHeader(props: { projects: Project[] }) {
+  const navigate = Route.useNavigate();
+  return (
+    <PageHeader title={m.learnings_title()} subtitle={m.learnings_subtitle()}>
+      <NewLearning
+        projects={props.projects}
+        onCreated={(id) =>
+          navigate({ search: (prev) => ({ ...prev, state: "active", id }) })
+        }
+      />
+    </PageHeader>
   );
 }
 
@@ -183,18 +200,20 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
   return (
     <>
       <div class={{ "max-lg:hidden": selected() !== undefined }}>
-        <PageHeader
-          title={m.learnings_title()}
-          subtitle={m.learnings_subtitle()}
-        >
-          <NewLearning
-            projects={props.projects}
-            onCreated={(id) =>
-              navigate({ search: (prev) => ({ ...prev, state: "active", id }) })
-            }
-          />
-        </PageHeader>
+        <LearningsHeader projects={props.projects} />
       </div>
+      {/* Phones show the list or one Learning; from it, back as elsewhere. */}
+      <Show when={selected()}>
+        <div class="mb-2 lg:hidden">
+          <BackLink
+            from="/learnings"
+            to="/learnings"
+            search={(prev) => ({ ...prev, id: undefined })}
+          >
+            {m.learnings_back()}
+          </BackLink>
+        </div>
+      </Show>
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
         {/* List */}
         <Card
@@ -240,7 +259,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
             <div
               role="tablist"
               aria-label={m.learnings_title()}
-              class="flex flex-wrap gap-1"
+              class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
             >
               <For each={filters}>
                 {(filter) => (
@@ -293,7 +312,9 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                     icon={filtered() ? SearchX : NotebookPen}
                     title={
                       filtered()
-                        ? m.learnings_none()
+                        ? search().q && !project()
+                          ? m.learnings_none_search({ q: search().q ?? "" })
+                          : m.learnings_none()
                         : search().state === "pending"
                           ? m.pending_none()
                           : m.learnings_state_none()
@@ -360,9 +381,12 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                       {learning().text}
                     </p>
                     <div class="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-ink-3">
-                      <Badge tone={stateTone[learning().state]}>
-                        {stateLabel[learning().state]()}
-                      </Badge>
+                      {/* One state's list needs no badge repeating it. */}
+                      <Show when={search().state === "all"}>
+                        <Badge tone={stateTone[learning().state]}>
+                          {stateLabel[learning().state]()}
+                        </Badge>
+                      </Show>
                       <Show when={learning().scope === "group"}>
                         <Icon
                           icon={Users}
@@ -372,8 +396,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                       </Show>
                       <ProjectPath path={ownerOf(learning())} class="min-w-0" />
                       <span class="ml-auto shrink-0">
-                        {relative(learning().updatedAt) ??
-                          m.relative_just_now()}
+                        {relative(learning().updatedAt)}
                       </span>
                     </div>
                   </Link>
@@ -381,9 +404,11 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
               )}
             </For>
           </ul>
-          <p class="border-t border-line px-4 py-2 text-[11px] text-ink-3 max-lg:hidden">
-            {m.learnings_keys()}
-          </p>
+          <Show when={visible().length > 0}>
+            <p class="border-t border-line px-4 py-2 text-[11px] text-ink-3 max-lg:hidden">
+              {m.learnings_keys()}
+            </p>
+          </Show>
         </Card>
 
         {/* Detail */}
@@ -397,14 +422,16 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
             fallback={
               <EmptyState
                 icon={NotebookPen}
-                title={m.learnings_select()}
+                title={
+                  visible().length > 0
+                    ? m.learnings_select()
+                    : m.learnings_detail_none()
+                }
                 class="h-full"
               />
             }
           >
-            {(learning) => (
-              <Detail learning={learning()} onBack={() => select(undefined)} />
-            )}
+            {(learning) => <Detail learning={learning()} />}
           </Show>
         </Card>
       </div>
@@ -412,7 +439,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
   );
 }
 
-function Detail(props: { learning: Learning; onBack: () => void }) {
+function Detail(props: { learning: Learning }) {
   const action = useLearningAction();
   const edit = useEditLearning();
   const learning = () => props.learning;
@@ -455,11 +482,6 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
       web: m.source_web(),
     })[learning().source];
   const meta = () => [
-    {
-      label: m.learning_scope(),
-      value: learning().scope === "group" ? m.scope_group() : m.scope_project(),
-      mono: false,
-    },
     {
       label: learning().scope === "group" ? m.col_group() : m.col_project(),
       value: ownerOf(learning()),
@@ -515,17 +537,6 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
 
   return (
     <article class="flex h-full flex-col">
-      <div class="flex items-center gap-2 border-b border-line px-5 py-3 lg:hidden">
-        <Button
-          variant="ghost"
-          size="sm"
-          class="-ml-2"
-          onClick={() => props.onBack()}
-        >
-          <Icon icon={ArrowLeft} />
-          {m.learnings_back()}
-        </Button>
-      </div>
       <div class="px-5 py-6 sm:px-8 sm:py-8">
         <div class="flex flex-wrap items-center gap-2">
           <Badge tone={stateTone[learning().state]}>
@@ -745,16 +756,7 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
                     {(finding) => (
                       <>
                         <div class="flex flex-wrap items-center gap-2">
-                          <Badge
-                            tone={
-                              finding().severity === "high" ||
-                              finding().severity === "critical"
-                                ? "critical"
-                                : "warning"
-                            }
-                          >
-                            {finding().severity}
-                          </Badge>
+                          <SeverityBadge severity={finding().severity} />
                           <span class="text-sm font-medium text-ink">
                             {finding().title ?? m.source_finding()}
                           </span>

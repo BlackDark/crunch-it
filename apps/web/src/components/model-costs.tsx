@@ -37,11 +37,6 @@ export const tokensOf = (row: ModelRow) =>
 export const unpriced = (row: ModelRow) =>
   row.cost_usd === 0 && row.cost_is_lower_bound;
 
-export const costLabel = (row: ModelRow) =>
-  unpriced(row)
-    ? m.models_no_price()
-    : cost(row.cost_usd, row.cost_is_lower_bound);
-
 const keyOf = (row: ModelRow, by: ModelGrouping) =>
   (by === "model" ? row.model : row.purpose) ?? "";
 
@@ -210,7 +205,7 @@ export function ModelCostView(props: {
                     </td>
                     <td class="py-2.5 pr-5 pl-3 text-right font-medium">
                       <span class={cn(unpriced(row()) && "text-ink-3")}>
-                        {costLabel(row())}
+                        {cost(row().cost_usd, row().cost_is_lower_bound)}
                       </span>
                     </td>
                   </tr>
@@ -242,7 +237,7 @@ export function ModelCostView(props: {
                             <ShareBar share={share(pair())} />
                           </td>
                           <td class="py-2 pr-5 pl-3 text-right">
-                            {costLabel(pair())}
+                            {cost(pair().cost_usd, pair().cost_is_lower_bound)}
                           </td>
                         </tr>
                       )}
@@ -266,14 +261,13 @@ export function ModelCostView(props: {
 function CallsCell(props: { row: ModelRow }) {
   return (
     <td class="px-3 py-2.5 text-right max-sm:hidden">
-      <div class="flex items-center justify-end gap-2">
-        <Show when={props.row.fallbackCalls > 0}>
-          <Badge tone="warning">
-            {m.models_fallback({ count: props.row.fallbackCalls })}
-          </Badge>
-        </Show>
-        <span>{count(props.row.calls)}</span>
-      </div>
+      {/* The badge under the number it qualifies keeps the numbers aligned. */}
+      {count(props.row.calls)}
+      <Show when={props.row.fallbackCalls > 0}>
+        <Badge tone="warning" class="mt-1 ml-auto flex w-fit">
+          {m.models_fallback({ count: props.row.fallbackCalls })}
+        </Badge>
+      </Show>
     </td>
   );
 }

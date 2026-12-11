@@ -1,14 +1,17 @@
-import { Link } from "@tanstack/solid-router";
+import { useQueryClient } from "@tanstack/solid-query";
+import { Link, useRouter } from "@tanstack/solid-router";
 import type { IconNode } from "lucide";
 import { CircleAlert, FolderSearch, SearchX } from "lucide";
 import type { ParentProps } from "solid-js";
 import { Show } from "solid-js";
 import { ApiError } from "../lib/api.ts";
+import { retryPage } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { Page } from "./page.tsx";
 import { Button, buttonVariants } from "./ui/button.tsx";
 import { Card } from "./ui/card.tsx";
+import { Skeleton } from "./ui/skeleton.tsx";
 
 export function EmptyState(
   props: ParentProps<{
@@ -85,20 +88,25 @@ export function ErrorState(props: { error: unknown; retry: () => void }) {
   );
 }
 
+/** A section or page that could not be read, in a card like its content. */
+export function ErrorCard(props: { error: unknown; retry: () => void }) {
+  return (
+    <Card>
+      <ErrorState error={props.error} retry={props.retry} />
+    </Card>
+  );
+}
+
 /** Whether an error is a 404: hidden and missing read the same. */
 export const isNotFound = (error: unknown) =>
   error instanceof ApiError &&
   (error.status === 404 || error.message === "not found");
 
-/** A page or record that does not exist, or that the user cannot see. */
-export function NotFoundCard() {
+/** A page or record that does not exist, or that the user cannot see; the title can name it. */
+export function NotFoundCard(props: { title: string }) {
   return (
     <Card>
-      <EmptyState
-        icon={SearchX}
-        title={m.not_found_title()}
-        body={m.not_found_body()}
-      >
+      <EmptyState icon={SearchX} title={props.title} body={m.not_found_body()}>
         <Link to="/" class={buttonVariants({ class: "mt-4" })}>
           {m.not_found_home()}
         </Link>
@@ -111,7 +119,35 @@ export function NotFoundCard() {
 export function NotFoundPage() {
   return (
     <Page>
-      <NotFoundCard />
+      <NotFoundCard title={m.not_found_title()} />
+    </Page>
+  );
+}
+
+/** A page that failed beyond its own error states; the app's frame stays. */
+export function PageError(props: { error: unknown; reset: () => void }) {
+  const client = useQueryClient();
+  const router = useRouter();
+  return (
+    <Page>
+      <ErrorCard
+        error={props.error}
+        retry={() => void retryPage(client, router, props.reset)}
+      />
+    </Page>
+  );
+}
+
+/** A page still reading what its heading needs, inside the app's frame. */
+export function PageSkeleton() {
+  return (
+    <Page>
+      <Skeleton class="h-8 w-48 rounded-md" />
+      <Skeleton class="mt-2 mb-6 h-4 w-72 max-w-full rounded-md" />
+      <div class="grid gap-4 lg:gap-6">
+        <Skeleton class="h-24 rounded-card" />
+        <Skeleton class="h-72 rounded-card" />
+      </div>
     </Page>
   );
 }

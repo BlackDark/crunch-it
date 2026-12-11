@@ -1,4 +1,8 @@
-import { changeRequestStateLabel, runStateLabel } from "../lib/labels.ts";
+import {
+  changeRequestStateLabel,
+  runStateLabel,
+  severityLabel,
+} from "../lib/labels.ts";
 import { Badge } from "./ui/badge.tsx";
 
 const runTones = {
@@ -29,6 +33,25 @@ export function ChangeRequestStateBadge(props: { state: string | null }) {
       }
     >
       {changeRequestStateLabel(props.state)}
+    </Badge>
+  );
+}
+
+const severityTones = {
+  critical: "critical",
+  high: "critical",
+  medium: "warning",
+} as const;
+
+/** A Finding's severity; low and nit stay quiet. */
+export function SeverityBadge(props: { severity: string }) {
+  return (
+    <Badge
+      tone={
+        severityTones[props.severity as keyof typeof severityTones] ?? "neutral"
+      }
+    >
+      {severityLabel(props.severity)}
     </Badge>
   );
 }

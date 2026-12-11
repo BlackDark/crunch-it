@@ -135,6 +135,15 @@ async function main() {
   const sql = postgres(url.toString(), { max: 4, onnotice: () => {} });
   const authSql = postgres(url.toString(), { max: 2, onnotice: () => {} });
   const projects = await seedDemo(sql, gitlabUrl, new Date());
+  // Live leases heartbeat as a worker's would, so running Runs stay running;
+  // the lease seeded as already expired stays lost.
+  setInterval(() => {
+    // A postgres.js query runs only once it is awaited or caught.
+    sql`
+      update change_request
+      set lease_expires_at = now() + interval '45 seconds', lease_heartbeat_at = now()
+      where lease_expires_at > now()`.catch(() => {});
+  }, 15_000).unref();
   const roles = new Map<number, number>();
   for (const [path, externalId] of projects)
     if (demoRoles[path] !== undefined) roles.set(externalId, demoRoles[path]);

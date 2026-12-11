@@ -163,10 +163,51 @@ export function hostLayer(host: ConfigLayer): ConfigLayer {
   );
 }
 
+type KeySchema = {
+  type?: string;
+  enum?: string[];
+  minimum?: number;
+  exclusiveMinimum?: number;
+  minLength?: number;
+  properties?: Record<string, KeySchema>;
+};
+
+/** The schema of one key of a layer, such as `review.maxFindings`. */
+function keySchema(path: PropertyKey[]) {
+  let schema: KeySchema | undefined = configJsonSchema() as KeySchema;
+  for (const part of path)
+    schema = typeof part === "string" ? schema?.properties?.[part] : undefined;
+  return schema;
+}
+
+/** What a key accepts, in the words the web app's settings use for it. */
+function accepted(schema: KeySchema) {
+  if (schema.enum) return `must be one of ${schema.enum.join(", ")}`;
+  if (schema.type === "integer")
+    return `must be a whole number from ${schema.minimum ?? (schema.exclusiveMinimum ?? -1) + 1}`;
+  if (schema.type === "boolean") return "must be true or false";
+  if (schema.type === "string")
+    return schema.minLength ? "must be non-empty text" : "must be text";
+  if (schema.type === "array") return "must be a list";
+  return undefined;
+}
+
+/** One problem, naming the key; a key's own limits rather than Zod's. */
+function describeIssue(issue: z.core.$ZodIssue) {
+  if (issue.code === "unrecognized_keys")
+    return issue.keys
+      .map((key) => `\`${[...issue.path, key].join(".")}\` is not a setting`)
+      .join("; ");
+  const key = `\`${issue.path.join(".") || "(root)"}\``;
+  // A custom check's message already says what the key must be.
+  if (issue.code === "custom") return `${key} ${issue.message}`;
+  const schema = keySchema(issue.path);
+  const words = schema && accepted(schema);
+  return words ? `${key} ${words}` : `${key}: ${issue.message}`;
+}
+
 function describeIssues(error: z.ZodError) {
-  return error.issues
-    .map((issue) => `\`${issue.path.join(".") || "(root)"}\`: ${issue.message}`)
-    .join("; ");
+  return error.issues.map(describeIssue).join("; ");
 }
 
 export type ReadLayer = { layer: ConfigLayer | undefined; notices: string[] };

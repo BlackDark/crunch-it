@@ -8,7 +8,6 @@ import {
   AuthorSelect,
   useShowAuthors,
 } from "../../components/author-filter.tsx";
-import { ChangeRequestTitle } from "../../components/change-request-title.tsx";
 import { Icon } from "../../components/icon.tsx";
 import {
   FilterBar,
@@ -17,12 +16,21 @@ import {
   RangeFilter,
 } from "../../components/page.tsx";
 import { Pager } from "../../components/pager.tsx";
-import { RunList } from "../../components/run-list.tsx";
+import {
+  ProjectSelect,
+  useProjectFilter,
+} from "../../components/project-filter.tsx";
+import { QueueFigures } from "../../components/queue-figures.tsx";
+import {
+  RunHeading,
+  RunList,
+  type RunMetaPart,
+} from "../../components/run-list.tsx";
 import { RunStateBadge } from "../../components/run-state.tsx";
-import { Stat } from "../../components/stat.tsx";
 import {
   EmptyLine,
   EmptyState,
+  ErrorCard,
   ErrorState,
   FilteredEmptyState,
 } from "../../components/states.tsx";
@@ -33,7 +41,6 @@ import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
   type FinishedState,
   finishedQuery,
-  projectsQuery,
   queueQuery,
   type RunningRun,
   type RunStopReason,
@@ -42,7 +49,6 @@ import {
 import { cn } from "../../lib/cn.ts";
 import { cost, count, duration } from "../../lib/format.ts";
 import {
-  runKindLabel,
   runStateLabel,
   stopReasonLabel,
   waitingReasonLabel,
@@ -107,13 +113,14 @@ function RunsPage() {
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
         <Errored
           fallback={(error, reset) => (
-            <ErrorState error={error()} retry={() => retry(reset)} />
+            <ErrorCard error={error()} retry={() => retry(reset)} />
           )}
         >
           <Loading
             fallback={
               <div class="grid gap-4 lg:gap-6">
-                <Skeleton class="h-[104px] rounded-card" />
+                <Skeleton class="h-[136px] rounded-card" />
+                <Skeleton class="h-32 rounded-card" />
                 <Skeleton class="h-64 rounded-card" />
               </div>
             }
@@ -132,69 +139,51 @@ function ActiveRuns() {
   const summary = () => queue.data.summary;
   return (
     <>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:gap-4">
-        <Stat
-          label={m.queue_running()}
-          value={count(summary().running)}
-          note={m.queue_subtitle()}
+      <Card>
+        <CardHeader
+          title={m.queue_title()}
+          subtitle={`${m.queue_subtitle()} · ${m.runs_refresh()}`}
         />
-        <Stat
-          label={m.queue_waiting()}
-          value={count(summary().waiting)}
-          note={m.queue_subtitle()}
+        <QueueFigures summary={summary()} layout="row" />
+      </Card>
+      <Card>
+        <CardHeader
+          title={m.runs_running()}
+          subtitle={elsewhere(
+            m.runs_running_subtitle(),
+            queue.data.runningElsewhere,
+          )}
         />
-        <div class="max-sm:col-span-2">
-          <Stat
-            label={m.queue_oldest()}
-            value={
-              summary().oldestWaitMs === null
-                ? m.placeholder()
-                : duration(summary().oldestWaitMs ?? 0)
-            }
-            note={m.runs_refresh()}
-          />
-        </div>
-      </div>
-      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-6">
-        <Card>
-          <CardHeader
-            title={m.runs_running()}
-            subtitle={elsewhere(
-              m.runs_running_subtitle(),
-              queue.data.runningElsewhere,
-            )}
-          />
-          <Show
-            when={queue.data.running.length > 0}
-            fallback={<EmptyLine>{m.runs_running_none()}</EmptyLine>}
-          >
-            <ul class="divide-y divide-line border-t border-line">
-              <For each={queue.data.running} keyed={(run) => run.id}>
-                {(run) => <RunningRow run={run()} />}
-              </For>
-            </ul>
-          </Show>
-        </Card>
-        <Card>
-          <CardHeader
-            title={m.runs_waiting()}
-            subtitle={elsewhere(
-              m.runs_waiting_subtitle(),
-              queue.data.waitingElsewhere,
-            )}
-          />
-          <Show
-            when={queue.data.waiting.length > 0}
-            fallback={<EmptyLine>{m.runs_waiting_none()}</EmptyLine>}
-          >
-            <ul class="divide-y divide-line border-t border-line">
-              <For each={queue.data.waiting} keyed={(run) => run.id}>
-                {(run) => <WaitingRow run={run()} />}
-              </For>
-            </ul>
-          </Show>
-        </Card>
-      </div>
+        <Show
+          when={queue.data.running.length > 0}
+          fallback={<EmptyLine>{m.runs_running_none()}</EmptyLine>}
+        >
+          <ul class="divide-y divide-line border-t border-line">
+            <For each={queue.data.running} keyed={(run) => run.id}>
+              {(run) => <RunningRow run={run()} />}
+            </For>
+          </ul>
+        </Show>
+      </Card>
+      <Card>
+        <CardHeader
+          title={m.runs_waiting()}
+          subtitle={elsewhere(
+            m.runs_waiting_subtitle(),
+            queue.data.waitingElsewhere,
+          )}
+        />
+        <Show
+          when={queue.data.waiting.length > 0}
+          fallback={<EmptyLine>{m.runs_waiting_none()}</EmptyLine>}
+        >
+          <ul class="divide-y divide-line border-t border-line">
+            <For each={queue.data.waiting} keyed={(run) => run.id}>
+              {(run) => <WaitingRow run={run()} />}
+            </For>
+          </ul>
+        </Show>
+      </Card>
     </>
   );
 }
@@ -204,10 +193,10 @@ const elsewhere = (subtitle: string, others: number) =>
     ? `${subtitle} · ${m.runs_elsewhere({ count: count(others) })}`
     : subtitle;
 
-/** The Run's id, its Change Request and what it is, linking to its page. */
-function RunHeading(props: {
+/** The Run's heading, linking to its page. */
+function RunLink(props: {
   run: RunningRun | WaitingRun;
-  details: string[];
+  details: RunMetaPart[];
 }) {
   return (
     <Link
@@ -215,24 +204,12 @@ function RunHeading(props: {
       params={{ id: String(props.run.id) }}
       class="group block min-w-0 flex-1 rounded-sm"
     >
-      <span class="flex items-baseline gap-2">
-        <span class="shrink-0 font-mono text-[13px] text-ink-3">
-          #{props.run.id}
-        </span>
-        <ChangeRequestTitle
-          iid={props.run.changeRequest.iid}
-          title={props.run.changeRequest.title}
-          class="text-sm text-ink group-hover:text-accent-ink"
-          iidClass="text-ink-3"
-        />
-      </span>
-      <span class="mt-0.5 block truncate text-xs text-ink-3">
-        {[
-          runKindLabel(props.run.kind),
-          props.run.project.path,
-          ...props.details,
-        ].join(" · ")}
-      </span>
+      <RunHeading
+        id={props.run.id}
+        kind={props.run.kind}
+        changeRequest={props.run.changeRequest}
+        meta={[{ path: props.run.project.path }, ...props.details]}
+      />
     </Link>
   );
 }
@@ -240,10 +217,18 @@ function RunHeading(props: {
 function RunningRow(props: { run: RunningRun }) {
   return (
     <li class="flex items-center gap-3 px-5 py-2.5">
-      <RunHeading
+      <RunLink
         run={props.run}
         details={
-          props.run.worker ? [m.runs_worker({ worker: props.run.worker })] : []
+          props.run.worker
+            ? [
+                {
+                  text: m.runs_worker({ worker: props.run.worker }),
+                  // Phones keep the path; the worker waits for wider screens.
+                  class: "max-sm:hidden",
+                },
+              ]
+            : []
         }
       />
       <div class="shrink-0 text-right">
@@ -283,7 +268,7 @@ function WaitingRow(props: { run: WaitingRun }) {
           {props.run.position ?? m.placeholder()}
         </span>
         <div class="min-w-0 flex-1">
-          <RunHeading run={props.run} details={[]} />
+          <RunLink run={props.run} details={[]} />
           <p
             class={[
               "mt-1 text-xs",
@@ -293,23 +278,21 @@ function WaitingRow(props: { run: WaitingRun }) {
             ]}
           >
             {waitingReasonLabel(props.run)}
-            {props.run.state === "publishing"
-              ? ` · ${runStateLabel(props.run.state)}`
-              : ""}
             {/* Phones: the time joins this line, leaving the title room. */}
             <span class="text-ink-3 tabular sm:hidden"> · {when()}</span>
           </p>
           <Show when={props.run.error}>
             {(error) => (
               <p
-                class="mt-1 flex items-center gap-1.5 truncate font-mono text-xs text-ink-3"
+                class="mt-1 flex items-center gap-1.5 text-xs text-ink-3"
                 title={error()}
               >
                 <Icon
                   icon={CircleAlert}
                   class="size-3 shrink-0 text-critical-ink"
                 />
-                <span class="truncate">{error()}</span>
+                <span class="shrink-0">{m.runs_last_error()}</span>
+                <span class="truncate font-mono">{error()}</span>
               </p>
             )}
           </Show>
@@ -326,13 +309,12 @@ function FinishedRuns() {
   const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const projects = useQuery(() => projectsQuery());
-  const project = () => projects.data?.find((p) => p.id === search().project);
+  const projects = useProjectFilter(() => search().project);
   const showAuthors = useShowAuthors();
   const author = () => (showAuthors() ? search().author : undefined);
   const query = () => ({
     ...window(search().range),
-    project: project()?.id,
+    project: projects.id(),
     author: author(),
     state: search().state,
     stopReason: search().stopReason,
@@ -342,7 +324,7 @@ function FinishedRuns() {
   const list = useQuery(() => finishedQuery(query()));
   const filtered = () =>
     Boolean(
-      project() !== undefined ||
+      projects.id() !== undefined ||
         search().state ||
         search().stopReason ||
         search().attention ||
@@ -427,21 +409,10 @@ function FinishedRuns() {
           ]}
           class="w-full sm:w-44"
         />
-        <Select
-          label={m.col_project()}
-          value={String(project()?.id ?? "all")}
-          onChange={(value) =>
-            filter({ project: value === "all" ? undefined : Number(value) })
-          }
-          options={[
-            { value: "all", label: m.all_projects() },
-            ...(projects.data ?? []).map((p) => ({
-              value: String(p.id),
-              label: p.path,
-              mono: true,
-            })),
-          ]}
-          class="w-full sm:w-48"
+        <ProjectSelect
+          projects={projects.projects()}
+          value={projects.id()}
+          onChange={(project) => filter({ project })}
         />
         <AuthorSelect
           {...window(search().range)}
@@ -489,7 +460,8 @@ function FinishedRuns() {
               <RunList
                 runs={list.data.rows.map((run) => ({
                   ...run,
-                  project: project() === undefined ? run.project : undefined,
+                  project:
+                    projects.id() === undefined ? run.project : undefined,
                 }))}
               />
               <Pager

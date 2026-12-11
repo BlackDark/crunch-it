@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
@@ -42,14 +43,17 @@ export function usdHeadline(value: number) {
 }
 
 /**
- * A cost that may miss unpriced model calls: "≥ $1.20". "≥ $0.00" means
- * only unpriced calls, so the cost is unknown.
+ * A cost that may miss unpriced model calls: "≥ $1.20". Nothing but unpriced
+ * calls leaves the cost unknown: "No price". A known zero stays "$0.00".
  */
-export const cost = (
+export function cost(
   value: number,
   lowerBound: boolean,
   format: (value: number) => string = usd,
-) => `${lowerBound ? "≥ " : ""}${format(value)}`;
+) {
+  if (!lowerBound) return format(value);
+  return value === 0 ? m.no_price() : `≥ ${format(value)}`;
+}
 
 /** Axis ticks: "$40", "$1.5K"; cents only below a dollar. */
 export const usdAxis = (value: number) =>
@@ -115,15 +119,42 @@ export const monthName = (month: string) =>
       }),
   ).format(new Date(`${month}-01T00:00:00Z`));
 
-export const dateTime = (value: string | Date) =>
+/** "Dec 11, 2026". */
+export const date = (value: string | Date) =>
   formatter(
-    "dateTime",
-    (locale) =>
-      new Intl.DateTimeFormat(locale, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }),
+    "date",
+    (locale) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
   ).format(new Date(value));
+
+/** "6:58 AM": a time on a day the reader already knows. */
+export const time = (value: string | Date) =>
+  formatter(
+    "time",
+    (locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short" }),
+  ).format(new Date(value));
+
+/** Whether two moments fall on the same local day. */
+export const sameDay = (a: string | Date, b: string | Date) =>
+  new Date(a).toDateString() === new Date(b).toDateString();
+
+/** "Dec 11, 6:58 AM", with the year only when it is not this one. */
+export const dateTime = (value: string | Date, now = new Date()) => {
+  const moment = new Date(value);
+  const thisYear = moment.getFullYear() === now.getFullYear();
+  return formatter(thisYear ? "dateTimeThisYear" : "dateTime", (locale) =>
+    thisYear
+      ? new Intl.DateTimeFormat(locale, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : new Intl.DateTimeFormat(locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+  ).format(moment);
+};
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 86_400],
@@ -134,14 +165,16 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60],
 ];
 
-/** "3 days ago", or undefined under a minute. */
+/**
+ * "3 days ago"; "just now" under a minute, and for a moment ahead of this
+ * clock, which only a skewed clock can give.
+ */
 export function relative(value: string | Date, now = new Date()) {
-  const seconds = (new Date(value).getTime() - now.getTime()) / 1000;
+  const seconds = (now.getTime() - new Date(value).getTime()) / 1000;
   const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
   for (const [unit, size] of units)
-    if (Math.abs(seconds) >= size)
-      return rtf.format(Math.round(seconds / size), unit);
-  return undefined;
+    if (seconds >= size) return rtf.format(-Math.round(seconds / size), unit);
+  return m.relative_just_now();
 }
 
 /** "42 s", "3 min 5 s", "1 h 4 min". */

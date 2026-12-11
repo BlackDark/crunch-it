@@ -18,6 +18,7 @@ export function Select(props: {
   /** Shown until a value is picked; without it the first option stands in. */
   placeholder?: string;
   id?: string;
+  disabled?: boolean;
 }) {
   const content = () => (
     <KSelect.Content class="z-50 max-h-80 min-w-56 overflow-hidden rounded-xl bg-surface p-1 shadow-xl ring-1 ring-line-strong">
@@ -33,11 +34,12 @@ export function Select(props: {
       optionValue="value"
       optionTextValue="label"
       value={selected() ?? null}
-      placeholder={<span class="text-ink-3">{props.placeholder}</span>}
+      placeholder={<span class="text-hint">{props.placeholder}</span>}
       onChange={(option) => option && props.onChange(option.value)}
       gutter={6}
       sameWidth={false}
       placement="bottom-end"
+      disabled={props.disabled}
       itemComponent={(item) => (
         <KSelect.Item
           item={item.item}
@@ -61,7 +63,7 @@ export function Select(props: {
         id={props.id}
         aria-label={props.label}
         class={cn(
-          "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-none ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent",
+          "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-none ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-inherit",
           props.class,
         )}
       >

@@ -19,9 +19,14 @@
   --color-ink: #18181b;
   --color-ink-2: #5f5f66;
   --color-ink-3: #6b6b73;
+  /* Placeholder text: in dark mode dimmer than ink-3, still 4.5:1 on raised. */
+  --color-hint: #6b6b73;
   --color-accent: #257de0;
   --color-accent-ink: #1b64be;
   --color-accent-soft: rgb(37 125 224 / 0.1);
+  /* Fills under white text, at least 4.5:1 against it. */
+  --color-accent-fill: #1f6fd1;
+  --color-accent-fill-hover: #1b64be;
   --color-good: #0aac23;
   --color-good-ink: #006c10;
   --color-warning: #fbb315;
@@ -46,9 +51,12 @@
     --color-ink: #ededee;
     --color-ink-2: #a1a1a8;
     --color-ink-3: #8d8d96;
+    --color-hint: #85858d;
     --color-accent: #338ced;
     --color-accent-ink: #6aabf1;
     --color-accent-soft: rgb(51 140 237 / 0.14);
+    --color-accent-fill: #2272d6;
+    --color-accent-fill-hover: #1f6fd1;
     --color-good: #0aac23;
     --color-good-ink: #53c556;
     --color-warning: #fbb315;
@@ -96,6 +104,11 @@
 @utility scrollbar-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* A row that scrolls sideways on a touch screen, without a bar. */
+@utility scrollbar-none {
+  scrollbar-width: none;
 }
 
 /* uPlot's own layout rules, trimmed to what the charts use. */
