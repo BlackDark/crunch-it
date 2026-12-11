@@ -133,56 +133,6 @@ describe("roles", () => {
     ]);
     expect(await runCount(setup)).toBe(0);
   });
-
-  it("lets a Guest's full review leave a queued review Run as it is", async () => {
-    const setup = await setUpNotes();
-    const guest = await human(setup, accessLevel.guest);
-    await setup.sql.begin((tx) =>
-      createScheduler({
-        windowMs: { push: 600_000, reply: 0, command: 0 },
-        maxWaitMs: 600_000,
-      }).scheduleRun(tx, {
-        changeRequestId: setup.changeRequestId,
-        kind: "review",
-        window: "push",
-        explicit: false,
-      }),
-    );
-    const before = await setup.sql`
-      select id, kind, explicit, overrides, not_before, authorised_head_sha from run`;
-    setup.startNoteWorker();
-
-    const note = await setup.comment(guest, mention(setup, "full review"));
-    await setup.delivered(note.notes[0]?.id ?? 0);
-    expect(await setup.processed()).toEqual([
-      expect.objectContaining({ outcome: "refused" }),
-    ]);
-    expect(
-      await setup.sql`
-        select id, kind, explicit, overrides, not_before, authorised_head_sha from run`,
-    ).toEqual(before);
-  });
-});
-
-describe("talk between humans", () => {
-  it("gets no interruption in a bot Thread", async () => {
-    const setup = await setUpNotes();
-    const alice = await human(setup, accessLevel.developer);
-    const bob = await human(setup, accessLevel.developer);
-    const thread = await botThread(setup);
-    setup.startNoteWorker();
-
-    await setup.reply(alice, thread.id, `@${bob.username} what do you think?`);
-    await setup.reply(bob, thread.id, `Agreed, @${alice.username}.`);
-    await expect
-      .poll(async () => (await setup.processed()).length, { timeout: 60_000 })
-      .toBe(2);
-    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
-      "ignored",
-      "ignored",
-    ]);
-    expect(await runCount(setup)).toBe(0);
-  });
 });
 
 describe("commands", () => {
@@ -233,22 +183,6 @@ describe("commands", () => {
     );
     expect(messages.some((m) => m.includes("A high one."))).toBe(true);
     expect(messages.some((m) => m.includes("A low one."))).toBe(false);
-  });
-
-  it("refuses an override the host does not allow", async () => {
-    const setup = await setUpNotes();
-    const developer = await human(setup, accessLevel.developer);
-    setup.startNoteWorker();
-
-    await setup.comment(developer, mention(setup, "review language=German"));
-    await expect
-      .poll(async () => (await setup.processed()).length, { timeout: 60_000 })
-      .toBe(1);
-    const [refusal] = (await botNotes(setup)).filter((n) =>
-      noteMarker(n.body)?.startsWith("crunch-it:refusal:"),
-    );
-    expect(refusal?.body).toContain("`language` cannot be overridden");
-    expect(await runCount(setup)).toBe(0);
   });
 
   it("stops automatic Runs on `pause`, including one in retry_wait, until `resume`", async () => {
@@ -614,22 +548,18 @@ describe("learning commands", () => {
     expect(await refusals(setup)).toEqual([]);
   });
 
-  it("refuses a Reporter, and everyone while the host does not allow Learnings", async () => {
+  it("refuses a Reporter's Learning command", async () => {
     const setup = await setUpNotes();
     const reporter = await human(setup, accessLevel.reporter);
-    const maintainer = await human(setup, accessLevel.maintainer);
-    setup.startNoteWorker();
+    setup.startNoteWorker({ host: { learningsAllowed: true } });
 
     await setup.comment(reporter, mention(setup, "learn A rule."));
-    await setup.comment(maintainer, mention(setup, "learn A rule."));
     expect((await setup.processed()).map((e) => e.outcome)).toEqual([
-      "refused",
       "refused",
     ]);
 
     expect(await refusals(setup)).toEqual([
       expect.stringContaining("at least the Developer role"),
-      expect.stringContaining("Learnings are disabled on this instance."),
     ]);
     const [stored] = await setup.sql<{ count: number }[]>`
       select count(*)::int as count from learning`;

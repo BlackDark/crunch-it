@@ -21,6 +21,8 @@ type Settings = {
 type FakeForge = {
   settings?: Record<string, Settings>;
   projectFile?: string;
+  /** The status the branch API answers with instead of the target branch. */
+  branchStatus?: number;
 };
 
 /** Serves the reads a Run start makes and records each with its token. */
@@ -35,7 +37,9 @@ function fakeGitlab(forge: FakeForge) {
     const json = (body: unknown) => Response.json(body);
     const notFound = new Response("404 Not Found", { status: 404 });
     if (path.startsWith("projects/1/repository/branches/"))
-      return json({ name: "main", protected: true, default: true });
+      return forge.branchStatus
+        ? new Response("bad gateway", { status: forge.branchStatus })
+        : json({ name: "main", protected: true, default: true });
     if (path === "projects/1/repository/files/.crunch-it.yml/raw")
       return forge.projectFile === undefined
         ? notFound
@@ -293,6 +297,21 @@ describe("group settings across ancestor groups", () => {
         error: expect.stringContaining(`${group}/crunch-it-settings`),
       });
     }
+  });
+
+  it("fails the Run for retry when the branch API answers 502, before reading any settings", async () => {
+    const { resolved, reads } = await resolve({
+      settings: threeLevels,
+      branchStatus: 502,
+    });
+
+    expect(resolved).toEqual({
+      ok: false,
+      error: expect.stringContaining("502"),
+    });
+    expect(reads.map((read) => read.path)).toEqual([
+      "projects/1/repository/branches/main",
+    ]);
   });
 
   it("starts at the outermost containing entry and reads each level with the nearest entry's credential", async () => {

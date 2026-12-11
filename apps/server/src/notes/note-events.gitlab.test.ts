@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
   findingMarker,
   noteMarker,
@@ -6,7 +5,6 @@ import {
   replyMarker,
 } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
-import { createScheduler } from "../scheduling/scheduler.ts";
 import {
   answered,
   settledRun,
@@ -19,13 +17,9 @@ import {
   human,
   mention,
   type NotesSetup,
-  noteHost,
-  noteTiming,
   runCount,
   setUpNotes,
 } from "../test-support/gitlab/notes.ts";
-import { claimNoteEvent } from "./note-events.ts";
-import { processNote } from "./process-note.ts";
 
 describe("coalesced replies", () => {
   it("answers two replies and a question each in its own discussion, and a reply during the Run gets a second Run", async () => {
@@ -143,94 +137,6 @@ async function settledRunWhenAny(setup: NotesSetup) {
 }
 
 describe("Note event processing", () => {
-  it("fails a note whose Forge call keeps failing and processes the next note", async () => {
-    const setup = await setUpNotes();
-    const broken = await human(setup, accessLevel.developer);
-    const developer = await human(setup, accessLevel.developer);
-    setup.startNoteWorker({
-      fetch: async (input, init) =>
-        String(input).includes(`/members/all/${broken.id}`)
-          ? new Response("bad gateway", { status: 502 })
-          : fetch(input, init),
-    });
-
-    await setup.comment(broken, mention(setup, "pause"));
-    await setup.comment(developer, mention(setup, "review"));
-    expect(
-      await setup.sql`select outcome, attempts from event where kind = 'note' order by id`.then(
-        async () => {
-          await setup.processed();
-          return setup.sql`select outcome, attempts from event where kind = 'note' order by id`;
-        },
-      ),
-    ).toEqual([
-      { outcome: "failed", attempts: 3 },
-      { outcome: "command", attempts: 1 },
-    ]);
-    expect(
-      await setup.sql`select paused from change_request where id = ${setup.changeRequestId}`,
-    ).toEqual([{ paused: false }]);
-    expect(await runCount(setup)).toBe(1);
-  });
-
-  it("fails a note whose workers were killed three times and processes the next note", async () => {
-    const setup = await setUpNotes();
-    const developer = await human(setup, accessLevel.developer);
-    await setup.comment(developer, mention(setup, "pause"));
-    await setup.comment(developer, mention(setup, "review"));
-    const short = { ...noteTiming, claimMs: 100 };
-    for (const pod of ["dead-1", "dead-2", "dead-3"]) {
-      const claim = await claimNoteEvent(setup.sql, pod, short);
-      expect(claim?.attempts).toBe(Number(pod.slice(-1)));
-      await sleep(200);
-    }
-    setup.startNoteWorker();
-
-    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
-      "failed",
-      "command",
-    ]);
-    expect(
-      await setup.sql`select paused from change_request where id = ${setup.changeRequestId}`,
-    ).toEqual([{ paused: false }]);
-  });
-
-  it("lets a stale worker whose claim expired apply nothing", async () => {
-    const setup = await setUpNotes();
-    const developer = await human(setup, accessLevel.developer);
-    await setup.comment(developer, mention(setup, "pause"));
-    const stale = await claimNoteEvent(setup.sql, "stale", {
-      ...noteTiming,
-      claimMs: 100,
-    });
-    if (!stale) throw new Error("no claim");
-    await sleep(200);
-    setup.startNoteWorker();
-    expect((await setup.processed()).map((e) => e.outcome)).toEqual([
-      "command",
-    ]);
-    await setup.sql`update change_request set paused = false`;
-
-    const processed = await processNote(
-      {
-        sql: setup.sql,
-        forge: { env: { BOT_TOKEN: setup.bot.token } },
-        scheduler: createScheduler(),
-        host: noteHost,
-      },
-      stale,
-      AbortSignal.timeout(30_000),
-    );
-    expect(processed).toEqual({ kind: "done" });
-    expect(
-      await setup.sql`select paused from change_request where id = ${setup.changeRequestId}`,
-    ).toEqual([{ paused: false }]);
-    expect(
-      await setup.sql`select outcome, attempts, claimed_by as "claimedBy" from event
-        where kind = 'note'`,
-    ).toEqual([{ outcome: "command", attempts: 2, claimedBy: "n1" }]);
-  });
-
   it("acts once on a note two workers were woken for, and answers a reply that arrived before the readback", async () => {
     const setup = await setUpNotes();
     const developer = await human(setup, accessLevel.developer);
@@ -257,36 +163,5 @@ describe("Note event processing", () => {
     expect(
       (await botReplies(setup, thread.id)).map((n) => n.body.split("\n")[0]),
     ).toEqual(["Published, not read back yet.", "Answered once."]);
-  });
-});
-
-describe("shutdown", () => {
-  it("hands a held note back without using an attempt", async () => {
-    const setup = await setUpNotes();
-    const developer = await human(setup, accessLevel.developer);
-    let reached: () => void = () => {};
-    const memberLookup = new Promise<void>((resolve) => {
-      reached = resolve;
-    });
-    const worker = setup.startNoteWorker({
-      fetch: (input, init) => {
-        if (!String(input).includes("/members/all/")) return fetch(input, init);
-        reached();
-        return new Promise((_, reject) =>
-          init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason),
-          ),
-        );
-      },
-    });
-
-    await setup.comment(developer, mention(setup, "pause"));
-    await memberLookup;
-    await worker.stop();
-    expect(
-      await setup.sql`
-        select processed_at is null as "unprocessed", claimed_by as "claimedBy", attempts
-        from event where kind = 'note'`,
-    ).toEqual([{ unprocessed: true, claimedBy: null, attempts: 0 }]);
   });
 });

@@ -319,6 +319,111 @@ describe("spendingCap", () => {
     });
   });
 
+  it("counts unpriced tokens towards the daily cap until the next UTC day", async () => {
+    const caps = host({ dailyTokens: 1000 }, forge());
+    const unpriced = [
+      {
+        path: "team/app",
+        calls: [{ input: 2000, output: 0, cost: null, at: today }],
+      },
+    ];
+    expect(
+      (await decide(unpriced, { path: "team/app" }, caps)).decision,
+    ).toEqual({
+      stopReason: "daily_cap",
+      notice:
+        "The Project reached its daily cap ($50.00 or 1,000 tokens of unpriced models), so no Run starts until the next UTC day.",
+    });
+    expect(
+      (
+        await decide(
+          unpriced,
+          { path: "team/app" },
+          caps,
+          new Date("2026-12-16T00:00:01Z"),
+        )
+      ).decision,
+    ).toBeUndefined();
+  });
+
+  /** A Change Request with `runs` of the last hour, and the cap decision for one more Run of it. */
+  async function decideHourly(
+    runs: { state: string; kind?: string; cost?: number }[],
+    budgets: Partial<Budgets>,
+  ) {
+    const { sql } = await seedRuns([{ path: "team/app", state: "queued" }]);
+    const [cr] = await sql<{ id: string; projectId: string }[]>`
+      select id, project_id as "projectId" from change_request`;
+    for (const run of runs) {
+      const [row] = await sql<{ id: string }[]>`
+        insert into run (change_request_id, project_path, kind, state,
+          not_before, max_wait_at, started_at)
+        values (${cr?.id ?? 0}, 'team/app', ${run.kind ?? "review"}, ${run.state},
+          now(), now(), now() - interval '10 minutes')
+        returning id`;
+      if (run.cost !== undefined)
+        await sql`
+          insert into model_call (run_id, role, model, input_tokens, output_tokens,
+            cached_tokens, cache_write_tokens, cost)
+          values (${row?.id ?? 0}, 'review', 'm', 1, 1, 0, 0, ${run.cost})`;
+    }
+    const [next] = await sql<{ id: string }[]>`
+      select id from run where state = 'queued' order by id limit 1`;
+    const result = await spendingCap(sql, host(budgets, forge()), {
+      id: Number(next?.id),
+      changeRequestId: Number(cr?.id),
+      projectRowId: Number(cr?.projectId),
+      baseUrl: "https://a.test",
+      projectPath: "team/app",
+      projectExternalId: 1,
+    });
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  }
+
+  it("counts only Runs that entered running, of any kind but cleanup, towards the hourly Run cap", async () => {
+    const notCounted = [
+      { state: "skipped" },
+      { state: "cancelled" },
+      { state: "completed", kind: "cleanup" },
+    ];
+    expect(
+      await decideHourly([{ state: "completed" }, ...notCounted], {
+        hourlyRuns: 2,
+      }),
+    ).toBeUndefined();
+    expect(
+      await decideHourly(
+        [{ state: "completed" }, { state: "failed", kind: "reply" }],
+        { hourlyRuns: 2 },
+      ),
+    ).toEqual({
+      stopReason: "hourly_cap",
+      notice:
+        "This Change Request reached its cap of 2 Runs per hour, so no Run starts for the rest of the hour.",
+    });
+  });
+
+  it("stops further Runs once the Change Request spent the hourly cost cap, whatever their kind", async () => {
+    const budgets = { hourlyRuns: 100, hourlyCostUsd: 1 };
+    expect(
+      await decideHourly([{ state: "completed", cost: 0.9 }], budgets),
+    ).toBeUndefined();
+    expect(
+      await decideHourly(
+        [
+          { state: "completed", cost: 0.6 },
+          { state: "completed", kind: "reply", cost: 0.4 },
+        ],
+        budgets,
+      ),
+    ).toEqual({
+      stopReason: "hourly_cap",
+      notice:
+        "This Change Request reached its cost cap of $1.00 per hour, so no Run starts for the rest of the hour.",
+    });
+  });
+
   it("does not count a Run a cap refused towards hourlyRuns", async () => {
     const { sql } = await seedRuns([{ path: "team/app" }]);
     const [cr] = await sql<{ id: string; projectId: string }[]>`

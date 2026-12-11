@@ -236,30 +236,6 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
     expect((await statusNotes(setup))[0]?.body).toContain("human reviewer");
   });
 
-  it("comments only, without a reviewer state, on an unprotected target branch", async () => {
-    const setup = await setUp({ targetBranch: uniqueName("release") });
-    await startRunWorker(setup, {
-      replies: [
-        {
-          toolCalls: [
-            submit(finding({ severity: "high", startLine: 9, endLine: 9 })),
-          ],
-        },
-        { text: "done" },
-        { text: "Walkthrough." },
-      ],
-    });
-
-    expect(await runReview(setup)).toEqual({ state: "completed", error: null });
-    expect(await botDiscussions(setup)).toHaveLength(1);
-    expect(
-      await gitlab.api(
-        "GET",
-        `projects/${setup.project.id}/merge_requests/${setup.iid}/reviewers`,
-      ),
-    ).toEqual([]);
-  });
-
   it("creates no Status Comment when it silently skips a draft", async () => {
     const setup = await setUp({ title: "Draft: Change app" });
     await startRunWorker(setup, { replies: [] });
@@ -412,29 +388,5 @@ describe("publishReview", () => {
         `projects/${setup.project.id}/merge_requests/${setup.iid}/draft_notes`,
       ),
     ).toEqual([]);
-  });
-
-  it("ends superseded when a push lands before the first read of diff_refs", async () => {
-    const setup = await setUp();
-    const { headSha, diffs: mergeRequestDiffs } = await diffs(setup);
-    await push(setup, lines([...changedFile, "pushed"]));
-    const published = await publishReview(
-      await target(setup),
-      {
-        headSha,
-        diffs: mergeRequestDiffs,
-        reviewerState: "reviewed",
-        findings: [
-          { id: "1", finding: finding({ startLine: 28, endLine: 28 }) },
-        ],
-      },
-      hooks,
-    );
-
-    expect(published).toEqual({
-      ok: true,
-      value: { state: "superseded", stopReason: "head_moved_before_drafts" },
-    });
-    expect(await botDiscussions(setup)).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import { gitlabClient } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import type { ForgeContext } from "./forge-context.ts";
+import { runCost } from "./run-cost.ts";
 import { updateStatusComment } from "./status-comment.ts";
 
 const botUserId = 20;
@@ -253,6 +254,62 @@ describe("updateStatusComment", () => {
     const body = s.gitlab.notes[0]?.body ?? "";
     expect(body).toContain("✅ **Approved** · 2 open findings");
     expect(body).not.toContain("below the blocking severity");
+  });
+
+  it("totals tokens and cost per Run and per Change Request; an unpriced call makes a total a lower bound", async () => {
+    const s = await setup();
+    const calls = async (
+      runId: number,
+      rows: [string, number, number, number, number | null][],
+    ) => {
+      for (const [role, input, output, cached, cost] of rows)
+        await s.sql`
+          insert into model_call (run_id, role, model, input_tokens, output_tokens,
+            cached_tokens, cache_write_tokens, cost)
+          values (${runId}, ${role}, ${`scenario-${role}`}, ${input}, ${output},
+            ${cached}, 0, ${cost})`;
+    };
+    const earlier = await s.run("completed", 30);
+    await calls(earlier, [
+      ["review", 600, 200, 400, 0.0049],
+      ["summary", 300, 50, 0, 0.0004],
+    ]);
+    const current = await s.run("completed", 5);
+    await calls(current, [
+      ["review", 1500, 100, 0, 0.006],
+      ["summary", 300, 50, 0, null],
+    ]);
+
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: {
+        id: current,
+        kind: "review",
+        state: "completed",
+        headSha: head,
+      },
+      notices: [],
+      cost: await runCost(s.sql, {
+        id: current,
+        changeRequestId: s.changeRequestId,
+      }),
+      simulated: false,
+    });
+
+    const body = s.gitlab.notes[0]?.body ?? "";
+    expect(body).toContain(
+      "<details><summary>Run history: 3,500 tokens · ≥ $0.011</summary>",
+    );
+    expect(body).toContain(
+      "| walkthrough | `scenario-summary` | 300 | 50 | 0 | 0 | n/a |",
+    );
+    expect(body).toMatch(
+      /\| 2 \| [^|]+\| review `a71d2c0f` \| ✅ completed \| 1,950 \| ≥ \$0\.0060 \|/,
+    );
+    expect(body).toMatch(
+      /\| 1 \| [^|]+\| review `a71d2c0f` \| ✅ completed \| 1,550 \| ≈ \$0\.0053 \|/,
+    );
   });
 
   it("counts a Change Request's Runs from 1 whatever the Run ids are", async () => {

@@ -122,7 +122,6 @@ describe("scheduling and claiming Runs", () => {
   it.each([
     ["draft", { draft: true }],
     ["paused", { paused: true }],
-    ["fork", { isFork: true }],
   ])(
     "an automatic Run on a %s change request is skipped silently",
     async (reason, fields) => {

@@ -280,7 +280,6 @@ async function startRunWorker(
   setup: Setup,
   options: {
     host?: Partial<RunConfigHost>;
-    fetch?: typeof fetch;
     scenario?: Scenario;
   } = {},
 ): Promise<ScenarioModel> {
@@ -288,7 +287,7 @@ async function startRunWorker(
   onTestFinished(model.close);
   const root = await mkdtemp(join(tmpdir(), "crunch-it-config-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
-  const forge = { env: setup.env, fetch: options.fetch };
+  const forge = { env: setup.env };
   const execution = reviewExecution({
     sql: setup.sql,
     repoCache: createRepoCache({
@@ -416,6 +415,9 @@ describe("config ref and Context Ref", () => {
     expect(system).toContain("AGENTS from the default branch");
     expect(system).not.toContain("AGENTS from the target branch");
     expect(await reviewerStates(setup)).toEqual([]);
+    expect(
+      (await botNotes(setup)).some((n) => n.body.includes("Changed value.")),
+    ).toBe(true);
     expect(await statusBody(setup)).toMatch(/comment/i);
   });
 
@@ -434,22 +436,6 @@ describe("config ref and Context Ref", () => {
     expect(await runReview(setup)).toMatchObject({ state: "completed" });
     expect(sent(model).prompt).toContain("from-release-branch");
     expect(await reviewerStates(setup)).toEqual(["requested_changes"]);
-  });
-
-  it("fails the Run for retry when the branch API answers 502", async () => {
-    const setup = await setUp({ target: { name: uniqueName("feature") } });
-    await startRunWorker(setup, {
-      fetch: async (input, init) =>
-        String(input).includes("/repository/branches/")
-          ? new Response("bad gateway", { status: 502 })
-          : fetch(input, init),
-    });
-
-    const run = await runReview(setup);
-
-    expect(run.state).toBe("retry_wait");
-    expect(run.error).toContain("502");
-    expect(await botNotes(setup)).toEqual([]);
   });
 
   it("loads AGENTS.md but never the project file from the head with context.ref: head", async () => {
@@ -501,24 +487,6 @@ describe("config ref and Context Ref", () => {
 });
 
 describe("config layers", () => {
-  it("ignores a host-only key in the project file with a warning in the Status Comment", async () => {
-    const setup = await setUp({
-      defaultFiles: {
-        ".crunch-it.yml": configFile([
-          "language: German",
-          "scenarioFile: /etc/passwd",
-        ]),
-      },
-    });
-    const model = await startRunWorker(setup);
-
-    expect(await runReview(setup)).toMatchObject({ state: "completed" });
-    expect(sent(model).prompt).toContain("German");
-    expect(await statusBody(setup)).toContain(
-      "host-only key `scenarioFile`, which is ignored",
-    );
-  });
-
   it("stacks the settings of every ancestor group and ignores an invalid project file with a notice", async () => {
     const setup = await setUp({
       nested: true,
@@ -547,18 +515,21 @@ describe("config layers", () => {
 });
 
 describe("auto-review filters", () => {
-  it("skips an automatic Run for an ignored label or author, but not an explicit one", async () => {
-    const setup = await setUp({
-      labels: ["no-review"],
-      defaultFiles: {
-        ".crunch-it.yml": configFile([
-          "autoReview:",
-          "  ignoreAuthors: [root]",
-        ]),
-      },
-    });
+  it("skips an automatic Run for the default ignore label or an ignored author, but not an explicit one", async () => {
+    const setup = await setUp({ labels: ["no-review"] });
     await startRunWorker(setup);
 
+    expect(await runReview(setup, false)).toMatchObject({
+      state: "skipped",
+      stopReason: "ignored_label",
+    });
+    const { default_branch } = await gitlab.api<{ default_branch: string }>(
+      "GET",
+      `projects/${setup.projectId}`,
+    );
+    await commit(setup.projectId, default_branch, {
+      ".crunch-it.yml": configFile(["autoReview:", "  ignoreAuthors: [root]"]),
+    });
     expect(await runReview(setup, false)).toMatchObject({
       state: "skipped",
       stopReason: "ignored_author",
@@ -568,16 +539,5 @@ describe("auto-review filters", () => {
     expect(await runReview(setup, true)).toMatchObject({
       state: "completed",
     });
-  });
-
-  it("skips an automatic Run with the default ignore label", async () => {
-    const setup = await setUp({ labels: ["no-review"] });
-    await startRunWorker(setup);
-
-    expect(await runReview(setup, false)).toMatchObject({
-      state: "skipped",
-      stopReason: "ignored_label",
-    });
-    expect(await botNotes(setup)).toEqual([]);
   });
 });

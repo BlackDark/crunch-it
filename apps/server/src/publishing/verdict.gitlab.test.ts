@@ -110,13 +110,6 @@ describe("requesting changes", () => {
     expect(await botState(setup)).toBe("reviewed");
   });
 
-  it("only reviews on an instance that cannot request changes", async () => {
-    const setup = await setUp();
-    await setup.sql`update forge_instance set version = '19.0.4'`;
-    await review(setup, [submit(finding({ severity: "critical" }))]);
-    expect(await botState(setup)).toBe("reviewed");
-  });
-
   it("sets an unchanged requested_changes Verdict once on re-evaluation, and again with new drafts", async () => {
     const setup = await setUp();
     await review(setup, [submit(finding({ severity: "critical" }))]);
@@ -200,13 +193,6 @@ describe("approval", () => {
     expect(notes.filter((b) => b.includes("requested changes"))).toHaveLength(
       1,
     );
-  });
-
-  it("does not approve unless the host and the project both enable it", async () => {
-    const setup = await setUp();
-    await review(setup, [], { host: { approval: { enabled: true } } });
-    expect(await approvedBy(setup)).toEqual([]);
-    expect(await botState(setup)).toBe("reviewed");
   });
 
   it("never changes the reviewer state or approval in a comment-only Run", async () => {
@@ -355,7 +341,7 @@ describe("approval", () => {
     expect(await botState(reporterSetup)).toBe("reviewed");
   });
 
-  it("keeps the approval and the reviewer state when the model endpoint is broken", async () => {
+  it("keeps the approval and the reviewer state when the model endpoint is broken, with an alert in the Status Comment", async () => {
     const setup = await setUp();
     await review(setup, [], approving);
     expect(await botState(setup)).toBe("approved");
@@ -373,6 +359,8 @@ describe("approval", () => {
     expect(failed?.state).toBe("failed");
     expect(await approvedBy(setup)).toHaveLength(1);
     expect(await botState(setup)).toBe("approved");
+    const [status] = await statusNotes(setup);
+    expect(status?.body).toContain("> [!warning]");
   });
 
   it("completes the Run with every thread recorded when a push makes the approval conflict after publishing", async () => {

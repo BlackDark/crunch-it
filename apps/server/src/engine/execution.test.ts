@@ -354,6 +354,45 @@ describe("model calls and their cost", () => {
     ]);
   }, 30_000);
 
+  it("stops the engine mid-loop at the cost cap and reports budget_exceeded", async () => {
+    const sql = await database();
+    const [submitted] = findingScenario.replies;
+    if (!submitted || !("toolCalls" in submitted))
+      throw new Error("no tool call");
+    const { setup, reports, model } = await deps(sql, {}, tmpdir(), {
+      replies: [
+        {
+          toolCalls: submitted.toolCalls,
+          usage: { prompt_tokens: 1000, completion_tokens: 100 },
+        },
+        { text: "done", delayMs: 5000 },
+        { text: "Adds a loop." },
+      ],
+    });
+    const price = { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 };
+    const execution = engineExecution({
+      ...setup,
+      prices: { "scenario-review": price },
+      maxCostUsd: 0.5,
+    });
+    if (!execution.ok) throw new Error(execution.error);
+    const changeRequestId = await scheduleReview(sql);
+    work(sql, execution.value);
+
+    await expect
+      .poll(() => runRow(sql, changeRequestId), { timeout: 4000 })
+      .toMatchObject({
+        state: "budget_exceeded",
+        stopReason: "budget_exceeded",
+      });
+    expect(reports.map(([, report]) => report.stopReason)).toEqual([
+      "budget_exceeded",
+    ]);
+    expect(model.requests.map((request) => request.model)).not.toContain(
+      "scenario-summary",
+    );
+  }, 30_000);
+
   it.each([429, 503])(
     "a request answered %i is retried as before",
     async (status) => {

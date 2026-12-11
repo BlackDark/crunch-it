@@ -31,7 +31,7 @@ export const noteTiming: NoteTiming = {
   maxAttempts: 3,
 };
 
-export const noteHost: NoteHost = {
+const noteHost: NoteHost = {
   ...testHost,
   commandOverrides: ["review.minSeverity"],
   replyMinRole: "developer",
