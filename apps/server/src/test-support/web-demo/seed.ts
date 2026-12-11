@@ -279,9 +279,12 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
         next() * 4 * weight * busy * boost + (day === 0 ? weight : 0),
       );
       for (let r = 0; r < runs; r++) {
-        const at = new Date(
-          start + Math.floor(next() * (day === 0 ? 0.45 : 0.95) * 86_400_000),
-        );
+        // Today's Runs all started and finished before now.
+        const span =
+          day === 0
+            ? Math.max(0, now.getTime() - start - 300_000)
+            : 0.95 * 86_400_000;
+        const at = new Date(start + Math.floor(next() * span));
         iid++;
         // One in twelve was only seen through comments: no title, no state.
         const shell = next() < 0.08;
@@ -391,7 +394,8 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
       values (${forgeId}, ${learning.group ? "group" : "project"},
         ${learning.group ? null : (ids.get(learning.path) ?? null)}, ${learning.group ? learning.path : null},
         ${learning.text}, ${learning.state}, ${learning.source}, ${learning.author},
-        ${active ? "ada" : null}, ${active ? new Date(created.getTime() + 86_400_000) : null},
+        ${active ? "ada" : null},
+        ${active ? new Date(Math.min(created.getTime() + 86_400_000, now.getTime())) : null},
         ${learning.appliedDaysAgo === undefined ? null : new Date(now.getTime() - learning.appliedDaysAgo * 86_400_000)},
         ${created}, ${created}, ${findingId},
         ${learning.reset?.id ?? null}, ${learning.reset?.before ?? null})`;
@@ -454,7 +458,8 @@ async function seedQueue(
       values (${changeRequestId}, ${path}, ${fields.kind ?? "review"}, ${fields.state},
         ${fields.error ?? null}, ${fields.stopReason ?? null},
         ${fields.state === "retry_wait" ? 2 : 1}, ${seconds(fields.due)},
-        ${seconds(fields.due + 600)}, ${seconds(Math.min(fields.due, 0) - 30)},
+        ${seconds(fields.due + 600)},
+        ${seconds(Math.min(fields.due, -(fields.startedAgo ?? 0), 0) - 30)},
         ${fields.startedAgo === undefined ? null : seconds(-fields.startedAgo)},
         ${finished ? seconds(fields.due + 90) : null})
       returning id`;
