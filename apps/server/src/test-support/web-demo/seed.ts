@@ -237,6 +237,95 @@ const demoCategories: [string, number][] = [
   ["style", 0.6],
 ];
 
+/** Findings a demo review raises, per category. */
+const demoFindings: Record<
+  string,
+  { title: string; severity: string; path: string; line: number }[]
+> = {
+  security: [
+    {
+      title: "Session token logged at debug level",
+      severity: "high",
+      path: "src/auth/session.ts",
+      line: 88,
+    },
+    {
+      title: "Redirect target not checked against the allow-list",
+      severity: "critical",
+      path: "src/auth/callback.ts",
+      line: 41,
+    },
+    {
+      title: "SQL built by string concatenation",
+      severity: "high",
+      path: "src/reports/query.ts",
+      line: 120,
+    },
+  ],
+  bug: [
+    {
+      title: "Refund total ignores partial captures",
+      severity: "high",
+      path: "src/billing/refunds.ts",
+      line: 57,
+    },
+    {
+      title: "Off-by-one drops the last page of results",
+      severity: "medium",
+      path: "src/api/paginate.ts",
+      line: 23,
+    },
+    {
+      title: "Retry loop never resets its backoff",
+      severity: "medium",
+      path: "src/jobs/retry.ts",
+      line: 74,
+    },
+  ],
+  performance: [
+    {
+      title: "Query inside a loop over every invoice line",
+      severity: "medium",
+      path: "src/billing/invoice.ts",
+      line: 132,
+    },
+    {
+      title: "Whole file read into memory to count lines",
+      severity: "low",
+      path: "src/import/csv.ts",
+      line: 19,
+    },
+  ],
+  maintainability: [
+    {
+      title: "Duplicated currency rounding; use the shared helper",
+      severity: "low",
+      path: "src/billing/money.ts",
+      line: 46,
+    },
+    {
+      title: "Handler mixes parsing, validation and storage",
+      severity: "low",
+      path: "src/api/orders.ts",
+      line: 210,
+    },
+  ],
+  style: [
+    {
+      title: "Inconsistent naming of the cache key helpers",
+      severity: "nit",
+      path: "src/cache/keys.ts",
+      line: 12,
+    },
+    {
+      title: "Comment restates the code below it",
+      severity: "nit",
+      path: "src/jobs/schedule.ts",
+      line: 65,
+    },
+  ],
+};
+
 export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   const next = random(42);
   const [forge] = await sql<{ id: string }[]>`
@@ -358,9 +447,13 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
               (["bug", 0.1] as const);
             const state =
               next() < noise ? "dismissed" : next() < 0.6 ? "fixed" : "open";
+            // Picked by Run and position, so the random sequence stays as it was.
+            const samples = demoFindings[category] ?? [];
+            const sample = samples[(Number(run?.id) + f) % samples.length];
             await sql`
-              insert into finding (change_request_id, first_run_id, severity, category, message, path, start_line, end_line, side, state)
-              values (${cr?.id ?? 0}, ${run?.id ?? 0}, 'medium', ${category}, 'demo', 'src/a.ts', 1, 1, 'new', ${state})`;
+              insert into finding (change_request_id, first_run_id, severity, title, category, message, path, start_line, end_line, side, state)
+              values (${cr?.id ?? 0}, ${run?.id ?? 0}, ${sample?.severity ?? "medium"}, ${sample?.title ?? null}, ${category}, 'demo',
+                ${sample?.path ?? "src/a.ts"}, ${sample?.line ?? 1}, ${sample?.line ?? 1}, 'new', ${state})`;
           }
         }
       }
