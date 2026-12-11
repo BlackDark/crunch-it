@@ -354,9 +354,22 @@ function FinishedRuns() {
 
   return (
     <Card>
-      <CardHeader title={m.runs_finished()} />
+      {/* The range sits beside the title, so the filters fit one row. */}
+      <CardHeader
+        title={m.runs_finished()}
+        class="items-center"
+        actions={
+          <span class="max-sm:hidden">
+            <RangeFilter
+              value={search().range}
+              onChange={(range) => filter({ range })}
+            />
+          </span>
+        }
+      />
       <FilterBar
-        class="mb-0 px-5 pb-4"
+        class="mb-0 px-5 pb-4 sm:justify-start"
+        rangeClass="sm:hidden"
         range={
           <RangeFilter
             value={search().range}

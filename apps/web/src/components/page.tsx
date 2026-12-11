@@ -85,7 +85,9 @@ export const BackLink = createLink(BackAnchor);
  * the range spans the width and the rest sit two to a row.
  */
 export function FilterBar(props: {
-  range: JSX.Element;
+  range?: JSX.Element;
+  /** Classes of the range's cell, such as hiding it where it shows elsewhere. */
+  rangeClass?: string;
   children?: JSX.Element;
   class?: string;
 }) {
@@ -96,7 +98,9 @@ export function FilterBar(props: {
         props.class,
       )}
     >
-      <div class="min-w-0">{props.range}</div>
+      <Show when={props.range}>
+        <div class={cn("min-w-0", props.rangeClass)}>{props.range}</div>
+      </Show>
       <Show when={props.children}>
         <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 [&>*]:min-w-0">
           {props.children}
