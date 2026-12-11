@@ -326,6 +326,26 @@ const demoFindings: Record<
   ],
 };
 
+/** The longest a demo Run takes, from its start to its end. */
+const maxRunMs = 240_000;
+
+/**
+ * When a demo Run of the UTC day starting at `dayStart` started, from a roll
+ * in [0, 1). Today's Runs end before `now`: just after midnight, when the day
+ * has no room, they start the day before.
+ */
+export function runStart(
+  dayStart: number,
+  now: Date,
+  day: number,
+  roll: number,
+) {
+  if (day > 0) return new Date(dayStart + Math.floor(roll * 0.95 * 86_400_000));
+  const latest = now.getTime() - maxRunMs - 60_000;
+  const span = Math.max(0, latest - dayStart);
+  return new Date(Math.min(dayStart + Math.floor(roll * span), latest));
+}
+
 export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   const next = random(42);
   const [forge] = await sql<{ id: string }[]>`
@@ -368,12 +388,7 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
         next() * 4 * weight * busy * boost + (day === 0 ? weight : 0),
       );
       for (let r = 0; r < runs; r++) {
-        // Today's Runs all started and finished before now.
-        const span =
-          day === 0
-            ? Math.max(0, now.getTime() - start - 300_000)
-            : 0.95 * 86_400_000;
-        const at = new Date(start + Math.floor(next() * span));
+        const at = runStart(start, now, day, next());
         iid++;
         // One in twelve was only seen through comments: no title, no state.
         const shell = next() < 0.08;
@@ -396,7 +411,9 @@ export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
                 ? "reply"
                 : "cleanup";
         const failed = kind !== "cleanup" && next() < 0.04;
-        const finished = new Date(at.getTime() + 40_000 + next() * 200_000);
+        const finished = new Date(
+          at.getTime() + 40_000 + next() * (maxRunMs - 40_000),
+        );
         const [run] = await sql<{ id: string }[]>`
           insert into run (change_request_id, project_path, kind, state, stop_reason, error,
             attempt, not_before, max_wait_at, created_at, started_at, finished_at)
