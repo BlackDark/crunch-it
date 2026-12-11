@@ -15,6 +15,9 @@ export function Select(props: {
   class?: string;
   /** Keep the list in place, for a select inside a dialog, which hides the rest of the page. */
   inline?: boolean;
+  /** Shown until a value is picked; without it the first option stands in. */
+  placeholder?: string;
+  id?: string;
 }) {
   const content = () => (
     <KSelect.Content class="z-50 max-h-80 min-w-56 overflow-hidden rounded-xl bg-surface p-1 shadow-xl ring-1 ring-line-strong">
@@ -23,13 +26,14 @@ export function Select(props: {
   );
   const selected = () =>
     props.options.find((option) => option.value === props.value) ??
-    props.options[0];
+    (props.placeholder === undefined ? props.options[0] : undefined);
   return (
     <KSelect<Option>
       options={props.options}
       optionValue="value"
       optionTextValue="label"
-      value={selected()}
+      value={selected() ?? null}
+      placeholder={<span class="text-ink-3">{props.placeholder}</span>}
       onChange={(option) => option && props.onChange(option.value)}
       gutter={6}
       sameWidth={false}
@@ -54,6 +58,7 @@ export function Select(props: {
       )}
     >
       <KSelect.Trigger
+        id={props.id}
         aria-label={props.label}
         class={cn(
           "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-none ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent",

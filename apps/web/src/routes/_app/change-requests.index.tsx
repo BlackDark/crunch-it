@@ -1,19 +1,26 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { Search } from "lucide";
 import { createSignal, Errored, Loading, Show } from "solid-js";
 import { z } from "zod";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import {
   AuthorNotice,
   AuthorSelect,
   useShowAuthors,
 } from "../../components/author-filter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
-import { Icon } from "../../components/icon.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import {
+  FilterBar,
+  Page,
+  PageHeader,
+  RangeFilter,
+} from "../../components/page.tsx";
+import {
+  EmptyState,
+  ErrorState,
+  FilteredEmptyState,
+} from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
-import { Segmented } from "../../components/ui/segmented.tsx";
+import { SearchInput } from "../../components/ui/search-input.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { changeRequestsQuery, projectsQuery } from "../../lib/api.ts";
@@ -81,75 +88,76 @@ function ChangeRequestsPage() {
     );
   };
 
+  const filtered = () =>
+    Boolean(
+      search().q || search().state || project() !== undefined || author(),
+    );
+  const clearFilters = () => {
+    setTyped("");
+    clearTimeout(timer);
+    filter({
+      q: undefined,
+      state: undefined,
+      project: undefined,
+      author: undefined,
+    });
+  };
+
   return (
     <Page>
       <PageHeader title={m.cr_title()} subtitle={m.cr_subtitle()} />
-      <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          label={m.range_label()}
-          value={search().range}
-          onChange={(range) => filter({ range })}
-          options={[
-            { value: "7", label: m.range_7() },
-            { value: "30", label: m.range_30() },
-            { value: "90", label: m.range_90() },
-            { value: "month", label: m.range_month() },
-          ]}
+      <FilterBar
+        range={
+          <RangeFilter
+            value={search().range}
+            onChange={(range) => filter({ range })}
+          />
+        }
+      >
+        <SearchInput
+          label={m.cr_search()}
+          value={typed()}
+          onInput={onSearch}
+          class="sm:w-52"
         />
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="relative block">
-            <span class="sr-only">{m.cr_search()}</span>
-            <Icon
-              icon={Search}
-              class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
-            />
-            <input
-              type="search"
-              value={typed()}
-              onInput={(e) => onSearch(e.currentTarget.value)}
-              placeholder={m.cr_search()}
-              class="h-9 w-48 rounded-lg bg-raised pr-3 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus:ring-2 focus:ring-accent"
-            />
-          </label>
-          <Select
-            label={m.col_state()}
-            value={search().state ?? "all"}
-            onChange={(value) =>
-              filter({ state: value === "all" ? undefined : value })
-            }
-            options={[
-              { value: "all", label: m.cr_state_all() },
-              { value: "opened", label: m.cr_state_opened() },
-              { value: "merged", label: m.cr_state_merged() },
-              { value: "closed", label: m.cr_state_closed() },
-              { value: "locked", label: m.cr_state_locked() },
-              { value: "unknown", label: m.cr_state_unknown() },
-            ]}
-            class="w-36"
-          />
-          <Select
-            label={m.col_project()}
-            value={String(project()?.id ?? "all")}
-            onChange={(value) =>
-              filter({ project: value === "all" ? undefined : Number(value) })
-            }
-            options={[
-              { value: "all", label: m.all_projects() },
-              ...(projects.data ?? []).map((p) => ({
-                value: String(p.id),
-                label: p.path,
-                mono: true,
-              })),
-            ]}
-            class="w-48"
-          />
-          <AuthorSelect
-            {...window(search().range)}
-            value={author()}
-            onChange={(value) => filter({ author: value })}
-          />
-        </div>
-      </div>
+        <Select
+          label={m.col_state()}
+          value={search().state ?? "all"}
+          onChange={(value) =>
+            filter({ state: value === "all" ? undefined : value })
+          }
+          options={[
+            { value: "all", label: m.cr_state_all() },
+            { value: "opened", label: m.cr_state_opened() },
+            { value: "merged", label: m.cr_state_merged() },
+            { value: "closed", label: m.cr_state_closed() },
+            { value: "locked", label: m.cr_state_locked() },
+            { value: "unknown", label: m.cr_state_unknown() },
+          ]}
+          class="w-full sm:w-36"
+        />
+        <Select
+          label={m.col_project()}
+          value={String(project()?.id ?? "all")}
+          onChange={(value) =>
+            filter({ project: value === "all" ? undefined : Number(value) })
+          }
+          options={[
+            { value: "all", label: m.all_projects() },
+            ...(projects.data ?? []).map((p) => ({
+              value: String(p.id),
+              label: p.path,
+              mono: true,
+            })),
+          ]}
+          class="w-full sm:w-48"
+        />
+        <AuthorSelect
+          {...window(search().range)}
+          value={author()}
+          onChange={(value) => filter({ author: value })}
+        />
+      </FilterBar>
       <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
@@ -170,7 +178,17 @@ function ChangeRequestsPage() {
             >
               <Show
                 when={list.data.rows.length > 0}
-                fallback={<EmptyState title={m.cr_none()} />}
+                fallback={
+                  <Show
+                    when={filtered()}
+                    fallback={<EmptyState title={m.cr_none()} />}
+                  >
+                    <FilteredEmptyState
+                      title={m.cr_none_filtered()}
+                      onClear={clearFilters}
+                    />
+                  </Show>
+                }
               >
                 <ChangeRequestTable
                   page={list.data}

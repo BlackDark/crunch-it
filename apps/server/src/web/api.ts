@@ -299,6 +299,7 @@ export function webApi(deps: WebApiDeps) {
             sql,
             projects,
             c.req.valid("param").id,
+            authorProjects(projects),
           );
           if (!detail) return c.json({ error: "not found" }, 404);
           return c.json(detail);

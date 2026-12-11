@@ -235,6 +235,20 @@ describe("Change Request and Run details", () => {
     );
   });
 
+  it("names a Change Request's author only in a Project whose authors the viewer may see", async () => {
+    const e = await estate();
+    const [app] = e.projects as [VisibleProject];
+    const cr = await e.changeRequest(app);
+    await e.sql`update change_request set author_username = 'ada' where id = ${cr}`;
+
+    expect(
+      await changeRequestDetail(e.sql, e.projects, cr, [app.id]),
+    ).toMatchObject({ author: "ada" });
+    expect(await changeRequestDetail(e.sql, e.projects, cr)).not.toHaveProperty(
+      "author",
+    );
+  });
+
   it("shows the raw error to Maintainers only, and labels one from an earlier attempt", async () => {
     const e = await estate();
     const [app, web] = e.projects as [VisibleProject, VisibleProject];

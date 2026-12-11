@@ -1,18 +1,19 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
-import { ArrowRight, ExternalLink, Wallet } from "lucide";
+import { ArrowRight, ExternalLink } from "lucide";
 import { createSignal, Errored, For, Loading, Show } from "solid-js";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import { CapMeters } from "../../components/cap-meter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
 import { DetailError } from "../../components/detail.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelBreakdown } from "../../components/model-costs.tsx";
+import { BackLink, Page, PageHeader } from "../../components/page.tsx";
 import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
-import { Stat } from "../../components/stat.tsx";
-import { EmptyState } from "../../components/states.tsx";
+import { Stat, Stats } from "../../components/stat.tsx";
+import { EmptyLine } from "../../components/states.tsx";
+import { buttonVariants } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
@@ -21,7 +22,7 @@ import {
   projectQuery,
   usageQuery,
 } from "../../lib/api.ts";
-import { compact, count, usd } from "../../lib/format.ts";
+import { compact, cost, count, usdHeadline } from "../../lib/format.ts";
 import { window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
@@ -39,7 +40,12 @@ function ProjectPage() {
     <Page>
       <Errored
         fallback={(error, reset) => (
-          <DetailError error={error()} retry={() => retry(reset)} />
+          <>
+            <BackLink to="/" class="mb-4">
+              {m.nav_overview()}
+            </BackLink>
+            <DetailError error={error()} retry={() => retry(reset)} />
+          </>
         )}
       >
         <Loading
@@ -51,18 +57,25 @@ function ProjectPage() {
             </div>
           }
         >
-          <PageHeader title={project.data.path} subtitle={m.range_30()}>
+          <PageHeader
+            back={<BackLink to="/">{m.nav_overview()}</BackLink>}
+            title={<span class="font-mono">{project.data.path}</span>}
+            subtitle={m.range_30()}
+          >
             <a
               href={project.data.forgeUrl}
               target="_blank"
               rel="noreferrer"
-              class="flex items-center gap-1.5 text-[13px] font-medium text-accent-ink hover:underline"
+              class={buttonVariants({ variant: "secondary", size: "sm" })}
             >
               {m.forge_open()}
               <Icon icon={ExternalLink} class="size-3.5" />
             </a>
           </PageHeader>
-          <ProjectBody id={id()} />
+          {/* Its sections read nothing for a Project that does not exist. */}
+          <Show when={project.isSuccess}>
+            <ProjectBody id={id()} />
+          </Show>
         </Loading>
       </Errored>
     </Page>
@@ -119,10 +132,14 @@ function ProjectBody(props: { id: number }) {
           </div>
         }
       >
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <Stats>
           <Stat
             label={m.project_spend_title()}
-            value={`${total()?.cost_is_lower_bound ? "≥ " : ""}${usd(total()?.cost_usd ?? 0)}`}
+            value={cost(
+              total()?.cost_usd ?? 0,
+              total()?.cost_is_lower_bound ?? false,
+              usdHeadline,
+            )}
           />
           <Stat label={m.col_runs()} value={count(runs())} />
           <Stat label={m.col_tokens()} value={compact(tokens())} />
@@ -134,7 +151,7 @@ function ProjectBody(props: { id: number }) {
                 (total()?.findings_dismissed ?? 0),
             )}
           />
-        </div>
+        </Stats>
       </Loading>
       <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-6">
         <Card>
@@ -144,11 +161,7 @@ function ProjectBody(props: { id: number }) {
               each={project.data.caps}
               keyed={(status) => `${status.scope}:${status.name}`}
               fallback={
-                <EmptyState
-                  icon={Wallet}
-                  title={m.project_caps_none()}
-                  class="py-8"
-                />
+                <p class="py-3 text-sm text-ink-3">{m.project_caps_none()}</p>
               }
             >
               {(status) => <CapMeters status={status()} />}
@@ -159,7 +172,7 @@ function ProjectBody(props: { id: number }) {
           <CardHeader title={m.project_runs_title()} />
           <Show
             when={project.data.runs.length > 0}
-            fallback={<EmptyState title={m.usage_none()} class="py-8" />}
+            fallback={<EmptyLine>{m.project_runs_none()}</EmptyLine>}
           >
             <RunList
               runs={project.data.runs.map((run) => ({
@@ -173,7 +186,11 @@ function ProjectBody(props: { id: number }) {
       <Card>
         <CardHeader
           title={m.project_changes_title()}
-          subtitle={m.project_changes_subtitle()}
+          subtitle={
+            sort().sort === "cost" && sort().dir === "desc"
+              ? m.project_changes_subtitle()
+              : m.project_changes_subtitle_sorted()
+          }
           actions={
             <Link
               to="/change-requests"
@@ -187,9 +204,10 @@ function ProjectBody(props: { id: number }) {
         <Loading fallback={<Skeleton class="mx-5 mb-5 h-64 rounded-lg" />}>
           <Show
             when={changes.data.rows.length > 0}
-            fallback={<EmptyState title={m.cr_none()} />}
+            fallback={<EmptyLine>{m.cr_none()}</EmptyLine>}
           >
             <ChangeRequestTable
+              limit={10}
               page={changes.data}
               pageNumber={page()}
               onPage={setPage}

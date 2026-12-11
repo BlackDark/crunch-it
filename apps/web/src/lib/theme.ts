@@ -1,27 +1,52 @@
 import { createSignal } from "solid-js";
 
-export type Theme = "dark" | "light";
+/** What the user picked; `system` follows the device's colour scheme. */
+export type ThemeChoice = "system" | "dark" | "light";
 const key = "crunch-it.theme";
+const media = window.matchMedia("(prefers-color-scheme: dark)");
 
-const [theme, setThemeSignal] = createSignal<Theme>(
-  document.documentElement.classList.contains("dark") ? "dark" : "light",
-);
-
-/** The colour theme: dark unless the user chose light on this device. */
-export { theme };
-
-export function setTheme(next: Theme) {
-  document.documentElement.classList.toggle("dark", next === "dark");
+function stored(): ThemeChoice {
   try {
-    if (next === "light") localStorage.setItem(key, "light");
-    else localStorage.removeItem(key);
+    const value = localStorage.getItem(key);
+    return value === "dark" || value === "light" ? value : "system";
+  } catch {
+    return "system";
+  }
+}
+
+const [choice, setChoice] = createSignal<ThemeChoice>(stored());
+const [systemDark, setSystemDark] = createSignal(media.matches);
+
+/** The theme choice on this device: the system's unless the user picked one. */
+export { choice as themeChoice };
+
+/** The colour theme in effect. */
+export const theme = () => {
+  const picked = choice();
+  return picked === "system" ? (systemDark() ? "dark" : "light") : picked;
+};
+
+function apply(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#0b0b0c" : "#f6f6f7");
+}
+
+media.addEventListener("change", (event) => {
+  setSystemDark(event.matches);
+  if (choice() === "system") apply(event.matches);
+});
+
+export function setTheme(next: ThemeChoice) {
+  try {
+    if (next === "system") localStorage.removeItem(key);
+    else localStorage.setItem(key, next);
   } catch {
     // Storage may be off; the theme still applies until the page reloads.
   }
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", next === "dark" ? "#0b0b0c" : "#f6f6f7");
-  setThemeSignal(next);
+  setChoice(next);
+  apply(next === "system" ? media.matches : next === "dark");
 }
 
 /** A theme CSS variable's current value, for canvas drawing. */

@@ -189,11 +189,15 @@ export async function changeRequestList(
   };
 }
 
-/** One visible Change Request: cost, cost per model and Purpose, Runs, Findings. */
+/**
+ * One visible Change Request: cost, cost per model and Purpose, Runs,
+ * Findings, and its author where the viewer may see authors.
+ */
 export async function changeRequestDetail(
   sql: Sql,
   projects: VisibleProject[],
   id: number,
+  authorProjects: number[] = [],
 ) {
   const [row] = await sql<
     {
@@ -204,9 +208,11 @@ export async function changeRequestDetail(
       projectId: string;
       projectPath: string;
       baseUrl: string;
+      author: string | null;
     }[]
   >`
-    select cr.id, cr.iid, cr.title, cr.state, p.id as "projectId",
+    select cr.id, cr.iid, cr.title, cr.state, cr.author_username as author,
+      p.id as "projectId",
       p.path as "projectPath", fi.base_url as "baseUrl"
     from change_request cr
     join project p on p.id = cr.project_id
@@ -250,6 +256,9 @@ export async function changeRequestDetail(
     title: row.title,
     state: row.state,
     project: { id: Number(row.projectId), path: row.projectPath },
+    ...(authorProjects.includes(Number(row.projectId))
+      ? { author: row.author }
+      : {}),
     forgeUrl: forgeUrl(row.baseUrl, row.projectPath, row.iid),
     totalCost: models.reduce((sum, m) => sum + m.cost_usd, 0),
     totalIsLowerBound: models.some((m) => m.cost_is_lower_bound),

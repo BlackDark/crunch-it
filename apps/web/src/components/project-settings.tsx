@@ -15,6 +15,7 @@ import {
   type ProjectSettings,
   projectSettingsQuery,
 } from "../lib/api.ts";
+import { cn } from "../lib/cn.ts";
 import { useRetry } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
@@ -93,11 +94,14 @@ function SettingsBody(props: { settings: ProjectSettings }) {
               </th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-line">
-            <For each={props.settings.settings} keyed={(s) => s.key}>
-              {(setting) => <SettingRow setting={setting()} />}
-            </For>
-          </tbody>
+          {/* A body per setting, so its lines per layer share one rule. */}
+          <For each={props.settings.settings} keyed={(s) => s.key}>
+            {(setting) => (
+              <tbody class="border-b border-line last:border-b-0">
+                <SettingRow setting={setting()} />
+              </tbody>
+            )}
+          </For>
         </table>
       </div>
       <dl class="grid gap-4 border-t border-line px-5 py-4 text-[13px] sm:grid-cols-3">
@@ -106,7 +110,7 @@ function SettingsBody(props: { settings: ProjectSettings }) {
           <dd class="mt-1.5 grid gap-1">
             <For
               each={props.settings.files}
-              fallback={<span class="text-ink-3">—</span>}
+              fallback={<span class="text-ink-3">{m.placeholder()}</span>}
             >
               {(file) => (
                 <span class="flex flex-wrap items-center gap-1.5">
@@ -132,9 +136,7 @@ function SettingsBody(props: { settings: ProjectSettings }) {
           <dd class="mt-1.5 grid gap-1">
             <Show
               when={props.settings.models}
-              fallback={
-                <span class="text-ink-3">{m.settings_models_none()}</span>
-              }
+              fallback={<span class="text-ink-3">{m.placeholder()}</span>}
               keyed
             >
               {(models) => (
@@ -157,7 +159,7 @@ function SettingsBody(props: { settings: ProjectSettings }) {
           <dd class="mt-1.5 text-ink-2">
             {props.settings.prompts.length > 0
               ? props.settings.prompts.join(", ")
-              : m.settings_prompts_none()}
+              : m.placeholder()}
           </dd>
         </div>
       </dl>
@@ -168,56 +170,60 @@ function SettingsBody(props: { settings: ProjectSettings }) {
   );
 }
 
+/**
+ * One setting. A value every layer adds to gets a line per layer, each with
+ * its source in the "Set by" column like any other value.
+ */
 function SettingRow(props: { setting: EffectiveSetting }) {
+  const parts = () =>
+    props.setting.parts && props.setting.parts.length > 0
+      ? props.setting.parts
+      : [{ value: props.setting.value, source: props.setting.source }];
+  const hint = () => allowedLabel(props.setting.allowed);
   return (
-    <tr class="align-top">
-      <td class="py-3 pr-3 pl-5">
-        <code class="font-mono text-[13px] text-ink">{props.setting.key}</code>
-        <p class="mt-0.5 max-w-sm text-xs leading-5 text-ink-3">
-          {props.setting.description}
-        </p>
-        <p class="mt-0.5 text-xs text-ink-3">
-          {allowedLabel(props.setting.allowed)}
-        </p>
-      </td>
-      <td class="px-3 py-3">
-        <Show
-          when={props.setting.parts && props.setting.parts.length > 0}
-          fallback={<Value value={props.setting.value} />}
-        >
-          <ul class="grid gap-1.5">
-            <For each={props.setting.parts}>
-              {(part) => (
-                <li class="flex flex-wrap items-start gap-1.5">
-                  <Badge>{sourceLabel(part.source)}</Badge>
-                  <Value value={part.value} />
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <div class="mt-1 flex flex-wrap gap-1.5">
-          <Show when={props.setting.limitedBy} keyed>
-            {(key) => (
-              <Badge tone="warning">{m.settings_limited({ key })}</Badge>
-            )}
+    <For each={parts()}>
+      {(part, index) => (
+        <tr class="align-top">
+          <Show when={index() === 0}>
+            <td class="py-3 pr-3 pl-5" rowspan={parts().length}>
+              <code class="font-mono text-[13px] text-ink">
+                {props.setting.key}
+              </code>
+              <p class="mt-0.5 max-w-sm text-xs leading-5 text-ink-3">
+                {props.setting.description}
+              </p>
+              <Show when={hint()}>
+                <p class="mt-0.5 text-xs text-ink-3">{hint()}</p>
+              </Show>
+            </td>
           </Show>
-          <Show when={props.setting.overridable}>
-            <Badge tone="accent">{m.settings_overridable()}</Badge>
-          </Show>
-        </div>
-      </td>
-      <td class="py-3 pr-5 pl-3">
-        <Switch>
-          <Match when={props.setting.merge === "append"}>
-            <span class="text-xs text-ink-3">{m.settings_appended()}</span>
-          </Match>
-          <Match when={props.setting.source} keyed>
-            {(source) => <Badge>{sourceLabel(source)}</Badge>}
-          </Match>
-        </Switch>
-      </td>
-    </tr>
+          <td class={cn("px-3", index() > 0 ? "pb-3" : "py-3")}>
+            <Value value={part.value} />
+            <Show when={index() === parts().length - 1}>
+              <div class="mt-1 flex flex-wrap gap-1.5 empty:hidden">
+                <Show when={props.setting.limitedBy} keyed>
+                  {(key) => (
+                    <Badge tone="warning">{m.settings_limited({ key })}</Badge>
+                  )}
+                </Show>
+                <Show when={props.setting.overridable}>
+                  <Badge tone="accent">{m.settings_overridable()}</Badge>
+                </Show>
+              </div>
+            </Show>
+          </td>
+          <td class={cn("pr-5 pl-3", index() > 0 ? "pb-3" : "py-3")}>
+            <Show
+              when={part.source}
+              fallback={<span class="text-ink-3">{m.placeholder()}</span>}
+              keyed
+            >
+              {(source) => <Badge>{sourceLabel(source)}</Badge>}
+            </Show>
+          </td>
+        </tr>
+      )}
+    </For>
   );
 }
 
@@ -239,11 +245,12 @@ function Value(props: { value: unknown }) {
       <Match
         when={
           props.value === undefined ||
+          props.value === null ||
           props.value === "" ||
           (Array.isArray(props.value) && props.value.length === 0)
         }
       >
-        <span class="text-ink-3">—</span>
+        <span class="text-ink-3">{m.placeholder()}</span>
       </Match>
       <Match when={Array.isArray(props.value)}>
         <ItemList items={props.value as unknown[]} />
@@ -296,20 +303,15 @@ function itemLabel(item: unknown) {
   return <code class="font-mono text-xs text-ink">{String(item)}</code>;
 }
 
+/** Only hints that say more than the value shows: the choices and limits. */
 function allowedLabel(allowed: EffectiveSetting["allowed"]) {
   switch (allowed.kind) {
     case "enum":
       return m.settings_allowed_enum({ values: allowed.values.join(" · ") });
-    case "boolean":
-      return m.settings_allowed_boolean();
     case "integer":
       return m.settings_allowed_integer({ min: String(allowed.min) });
-    case "list":
-      return m.settings_allowed_list();
-    case "pathInstructions":
-      return m.settings_allowed_paths();
     default:
-      return m.settings_allowed_text();
+      return undefined;
   }
 }
 

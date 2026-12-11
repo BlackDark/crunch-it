@@ -8,9 +8,22 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>crunch-it</title>
     <script>
-      // Dark by default; the theme menu stores a choice of light.
-      if (localStorage.getItem("crunch-it.theme") === "light")
-        document.documentElement.classList.remove("dark");
+      // The device's colour scheme unless the theme menu stored a choice.
+      (() => {
+        let choice = null;
+        try {
+          choice = localStorage.getItem("crunch-it.theme");
+        } catch {}
+        const dark =
+          choice === "dark" ||
+          (choice !== "light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        if (!dark)
+          document
+            .querySelector('meta[name="theme-color"]')
+            ?.setAttribute("content", "#f6f6f7");
+      })();
     </script>
   </head>
   <body>

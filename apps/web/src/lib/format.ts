@@ -14,20 +14,42 @@ function formatter<T extends Intl.NumberFormat | Intl.DateTimeFormat>(
   return found;
 }
 
-/** Dollars; cents below $100, whole dollars above. */
-export function usd(value: number) {
-  const big = Math.abs(value) >= 100;
-  return formatter(
-    big ? "usd0" : "usd2",
+/** Dollars with cents, so a column of amounts lines up. */
+export const usd = (value: number) =>
+  formatter(
+    "usd2",
     (locale) =>
       new Intl.NumberFormat(locale, {
         style: "currency",
         currency: "USD",
-        minimumFractionDigits: big ? 0 : 2,
-        maximumFractionDigits: big ? 0 : 2,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+  ).format(value);
+
+/** A headline amount: whole dollars from $100, where cents are noise. */
+export function usdHeadline(value: number) {
+  if (Math.abs(value) < 100) return usd(value);
+  return formatter(
+    "usd0",
+    (locale) =>
+      new Intl.NumberFormat(locale, {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 0,
       }),
   ).format(value);
 }
+
+/**
+ * A cost that may miss unpriced model calls: "≥ $1.20". "≥ $0.00" means
+ * only unpriced calls, so the cost is unknown.
+ */
+export const cost = (
+  value: number,
+  lowerBound: boolean,
+  format: (value: number) => string = usd,
+) => `${lowerBound ? "≥ " : ""}${format(value)}`;
 
 /** Axis ticks: "$40", "$1.5K"; cents only below a dollar. */
 export const usdAxis = (value: number) =>
@@ -45,15 +67,19 @@ export const usdAxis = (value: number) =>
 export const count = (value: number) =>
   formatter("count", (locale) => new Intl.NumberFormat(locale)).format(value);
 
+/** "751", "751.2K", "1.0M": one decimal once abbreviated, so columns align. */
 export const compact = (value: number) =>
-  formatter(
-    "compact",
-    (locale) =>
-      new Intl.NumberFormat(locale, {
-        notation: "compact",
-        maximumFractionDigits: 1,
-      }),
-  ).format(value);
+  Math.abs(value) < 1000
+    ? count(Math.round(value))
+    : formatter(
+        "compact",
+        (locale) =>
+          new Intl.NumberFormat(locale, {
+            notation: "compact",
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+      ).format(value);
 
 export const percent = (value: number) =>
   formatter(

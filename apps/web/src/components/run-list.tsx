@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/solid-router";
 import { For, Show } from "solid-js";
-import { count, dateTime, usd } from "../lib/format.ts";
+import { cost, dateTime } from "../lib/format.ts";
 import {
   changeRequestName,
+  findingsCount,
   runKindLabel,
   stopReasonLabel,
 } from "../lib/labels.ts";
-import { m } from "../paraglide/messages.js";
 import { RunStateBadge } from "./run-state.tsx";
 
 type RunRow = {
@@ -34,7 +34,7 @@ export function RunList(props: { runs: RunRow[] }) {
             <Link
               to="/runs/$id"
               params={{ id: String(run().id) }}
-              class="flex items-center gap-3 px-5 py-2.5 text-sm transition-colors hover:bg-raised/50"
+              class="focus-inset flex items-center gap-3 px-5 py-2.5 text-sm transition-colors hover:bg-raised/50"
             >
               <span class="w-14 shrink-0 font-mono text-[13px] text-ink-3">
                 #{run().id}
@@ -43,7 +43,12 @@ export function RunList(props: { runs: RunRow[] }) {
                 <span class="flex flex-wrap items-center gap-2">
                   <span class="text-ink">{runKindLabel(run().kind)}</span>
                   <RunStateBadge state={run().state} />
-                  <Show when={run().stopReason}>
+                  {/* A reason that repeats the state says nothing new. */}
+                  <Show
+                    when={
+                      run().stopReason !== run().state ? run().stopReason : null
+                    }
+                  >
                     {(reason) => (
                       <span class="text-xs text-ink-3">
                         {stopReasonLabel(reason())}
@@ -60,7 +65,7 @@ export function RunList(props: { runs: RunRow[] }) {
                   </Show>
                   {dateTime(run().createdAt)}
                   <Show when={(run().findings ?? 0) > 0}>
-                    {` · ${count(run().findings ?? 0)} ${m.col_findings().toLowerCase()}`}
+                    {` · ${findingsCount(run().findings ?? 0)}`}
                   </Show>
                 </span>
               </span>
@@ -74,6 +79,3 @@ export function RunList(props: { runs: RunRow[] }) {
     </ul>
   );
 }
-
-const cost = (value: number, lower: boolean) =>
-  `${lower ? "≥ " : ""}${usd(value)}`;
