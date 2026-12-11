@@ -119,6 +119,13 @@ export const monthName = (month: string) =>
       }),
   ).format(new Date(`${month}-01T00:00:00Z`));
 
+/** "Dec 11, 2026". */
+export const date = (value: string | Date) =>
+  formatter(
+    "date",
+    (locale) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
+  ).format(new Date(value));
+
 /** "6:58 AM": a time on a day the reader already knows. */
 export const time = (value: string | Date) =>
   formatter(

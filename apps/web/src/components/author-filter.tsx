@@ -27,6 +27,8 @@ export function AuthorSelect(props: {
     ...authorsQuery({ since: props.since, until: props.until }),
     enabled: shown(),
   }));
+  // Read on the side, like the Project filter: the list never holds the page.
+  const known = () => (authors.isSuccess ? authors.data : undefined);
   return (
     <Show when={shown()}>
       <Select
@@ -40,13 +42,13 @@ export function AuthorSelect(props: {
           // The chosen author stays listed even outside the range.
           ...[
             ...new Set([
-              ...(authors.data?.authors ?? []),
+              ...(known()?.authors ?? []),
               ...(props.value && props.value !== unknownAuthor
                 ? [props.value]
                 : []),
             ]),
           ].map((name) => ({ value: name, label: `@${name}` })),
-          ...(authors.data?.unknown || props.value === unknownAuthor
+          ...(known()?.unknown || props.value === unknownAuthor
             ? [{ value: unknownAuthor, label: m.author_unknown() }]
             : []),
         ]}

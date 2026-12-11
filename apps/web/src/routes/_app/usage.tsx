@@ -652,10 +652,11 @@ function UsageTable(props: {
                     </td>
                   </Show>
                   <td class="py-2.5 pr-5 pl-3 text-right font-medium">
+                    {/* Below 1440px the share bar gives its room to the token parts. */}
                     <div class="flex items-center justify-end gap-3">
                       <div
                         class={cn(
-                          "h-1.5 w-24 rounded-full bg-raised max-lg:hidden",
+                          "h-1.5 w-24 rounded-full bg-raised max-[90rem]:hidden",
                           props.by === "day" && "hidden",
                         )}
                         aria-hidden="true"

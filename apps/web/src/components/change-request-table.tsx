@@ -197,11 +197,13 @@ export function ChangeRequestTable(
             <For each={rows()} keyed={(row) => row.id}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
-                  <td class="max-w-[28rem] py-2.5 pr-3 pl-5">
+                  {/* The title takes the room the other columns leave, and
+                      truncates in it, so the table never scrolls sideways. */}
+                  <td class="w-full max-w-0 min-w-44 py-2.5 pr-3 pl-5">
                     <Title row={row()} />
                   </td>
                   <Show when={props.showProject}>
-                    <td class="max-w-[14rem] px-3 py-2.5 max-xl:hidden">
+                    <td class="max-w-[12rem] px-3 py-2.5 max-xl:hidden 2xl:max-w-[16rem]">
                       <ProjectLink
                         id={row().projectId}
                         path={row().projectPath}

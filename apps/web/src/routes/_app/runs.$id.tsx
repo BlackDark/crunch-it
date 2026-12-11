@@ -13,7 +13,7 @@ import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { queueQuery, runQuery } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { cost, dateTime, duration, sameDay, time } from "../../lib/format.ts";
+import { cost, date, duration, sameDay, time } from "../../lib/format.ts";
 import {
   changeRequestName,
   runKindLabel,
@@ -107,13 +107,19 @@ function QueueReason(props: { id: number; state: string }) {
   );
 }
 
-/** A moment, with its date only where the moment before was another day. */
+/**
+ * A moment, with its date only where the moment before was another day.
+ * It wraps between date and time, never inside either.
+ */
 function Moment(props: { value: string; after?: string }) {
   return (
-    <time datetime={props.value} class="whitespace-nowrap">
-      {props.after !== undefined && sameDay(props.value, props.after)
-        ? time(props.value)
-        : dateTime(props.value)}
+    <time datetime={props.value}>
+      <Show
+        when={props.after === undefined || !sameDay(props.value, props.after)}
+      >
+        <span class="whitespace-nowrap">{date(props.value)}</span>,{" "}
+      </Show>
+      <span class="whitespace-nowrap">{time(props.value)}</span>
     </time>
   );
 }

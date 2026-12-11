@@ -78,7 +78,7 @@ function SignIn() {
                 <Button
                   size="lg"
                   variant="primary"
-                  class="w-full justify-start"
+                  class="h-auto w-full justify-start py-2.5"
                   disabled={leaving() !== undefined}
                   onClick={async () => {
                     setLeaving(provider.id);

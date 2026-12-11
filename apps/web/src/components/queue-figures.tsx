@@ -34,7 +34,7 @@ export function QueueFigures(props: {
         {(figure) => (
           <div
             class={[
-              "min-w-0 px-4 py-3 sm:px-5",
+              "min-w-0 px-3 py-3 sm:px-5",
               {
                 "flex flex-1 items-center justify-between gap-3":
                   props.layout === "column",
@@ -47,7 +47,9 @@ export function QueueFigures(props: {
             <dd
               class={[
                 "truncate font-semibold tracking-tight tabular text-ink",
-                props.layout === "row" ? "mt-1 text-xl" : "text-lg",
+                props.layout === "row"
+                  ? "mt-1 text-base sm:text-xl"
+                  : "text-lg",
               ]}
             >
               {figure().value}

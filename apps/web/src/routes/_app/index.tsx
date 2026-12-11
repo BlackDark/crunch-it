@@ -53,16 +53,16 @@ export const Route = createFileRoute("/_app/")({
 function OverviewSkeleton() {
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
-      <Skeleton class="h-[132px] rounded-card" />
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
+        <Skeleton class="h-64 rounded-card lg:col-span-8" />
+        <Skeleton class="h-64 rounded-card lg:col-span-4" />
+      </div>
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <For each={[1, 2, 3, 4]}>
           {() => <Skeleton class="h-[104px] rounded-card" />}
         </For>
       </div>
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
-        <Skeleton class="h-80 rounded-card lg:col-span-8" />
-        <Skeleton class="h-80 rounded-card lg:col-span-4" />
-      </div>
+      <Skeleton class="h-[360px] rounded-card" />
     </div>
   );
 }
