@@ -19,6 +19,8 @@
   --color-ink: #18181b;
   --color-ink-2: #5f5f66;
   --color-ink-3: #6b6b73;
+  /* Placeholder text: dimmer than ink-3 in dark mode, where that reads as filled in. */
+  --color-hint: #6b6b73;
   --color-accent: #257de0;
   --color-accent-ink: #1b64be;
   --color-accent-soft: rgb(37 125 224 / 0.1);
@@ -46,6 +48,7 @@
     --color-ink: #ededee;
     --color-ink-2: #a1a1a8;
     --color-ink-3: #8d8d96;
+    --color-hint: #74747c;
     --color-accent: #338ced;
     --color-accent-ink: #6aabf1;
     --color-accent-soft: rgb(51 140 237 / 0.14);

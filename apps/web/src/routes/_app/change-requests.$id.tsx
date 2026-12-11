@@ -79,7 +79,7 @@ function ChangeRequestPage() {
         </a>
       </PageHeader>
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
-        <Stats class="lg:grid-cols-3">
+        <Stats class="sm:grid-cols-3">
           <Stat
             label={m.cr_total_cost()}
             value={cost(
@@ -97,7 +97,7 @@ function ChangeRequestPage() {
                 detail.data.findings.dismissed,
             )}
             note={findingStates(detail.data.findings)}
-            class="max-lg:col-span-2"
+            class="max-sm:col-span-2"
           />
         </Stats>
         <Card>

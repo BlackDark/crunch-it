@@ -73,7 +73,11 @@ function PrecisionTable(props: { rows: PrecisionRow[] }) {
             >
               {m.col_fixed()}
             </th>
-            <th scope="col" class="px-3 py-2.5 text-right font-medium">
+            {/* Phones keep the share, which says the same at that width. */}
+            <th
+              scope="col"
+              class="px-3 py-2.5 text-right font-medium max-sm:hidden"
+            >
               {m.col_dismissed()}
             </th>
             <th scope="col" class="py-2.5 pr-5 pl-3 text-right font-medium">
@@ -95,7 +99,7 @@ function PrecisionTable(props: { rows: PrecisionRow[] }) {
                 <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
                   {count(row().fixed)}
                 </td>
-                <td class="px-3 py-2.5 text-right text-ink-2">
+                <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
                   {count(row().dismissed)}
                 </td>
                 <td class="py-2.5 pr-5 pl-3 text-right font-medium">

@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/solid-router";
-import { ArrowDown, ArrowUp } from "lucide";
 import { For, Show } from "solid-js";
 import type {
   ChangeRequestPage,
@@ -10,10 +9,10 @@ import { cost, count, relative } from "../lib/format.ts";
 import { runsCount } from "../lib/labels.ts";
 import { m } from "../paraglide/messages.js";
 import { ChangeRequestTitle } from "./change-request-title.tsx";
-import { Icon } from "./icon.tsx";
 import { Pager } from "./pager.tsx";
 import { ProjectLink, ProjectPath } from "./project-path.tsx";
 import { ChangeRequestStateBadge } from "./run-state.tsx";
+import { SortButton } from "./sort-button.tsx";
 
 type Sorting = {
   sort: ChangeRequestSort;
@@ -97,27 +96,17 @@ export function ChangeRequestTable(
           : "none"
       }
     >
-      <button
-        type="button"
-        class={[
-          "inline-flex items-center gap-1 hover:text-ink",
-          { "text-ink": props.sort === key },
-        ]}
+      <SortButton
+        label={label}
+        active={props.sort === key}
+        desc={props.dir === "desc"}
         onClick={() =>
           props.onSort(
             key,
             props.sort === key && props.dir === "desc" ? "asc" : "desc",
           )
         }
-      >
-        {label}
-        <Show when={props.sort === key}>
-          <Icon
-            icon={props.dir === "desc" ? ArrowDown : ArrowUp}
-            class="size-3"
-          />
-        </Show>
-      </button>
+      />
     </th>
   );
   // The title keeps room to read. Below 1024px the last Run and total cost

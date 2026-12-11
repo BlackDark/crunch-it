@@ -8,8 +8,15 @@ import { ProjectPath } from "./project-path.tsx";
 import { useQueueReason } from "./queue-reason.tsx";
 import { RunStateBadge } from "./run-state.tsx";
 
-/** A part of a Run's meta line: a note, or the Project's path. */
-export type RunMetaPart = { text: string; class?: string } | { path: string };
+/**
+ * A part of a Run's meta line: a note, or the Project's path. Its class can
+ * hide it together with its separator; a note that may `shrink` truncates
+ * before the parts after it.
+ */
+export type RunMetaPart = { class?: string } & (
+  | { text: string; shrink?: boolean }
+  | { path: string }
+);
 
 /**
  * A Run's two lines, the same in every list: its id and Change Request (its
@@ -52,18 +59,28 @@ export function RunHeading(props: {
       <span class="mt-0.5 flex min-w-0 items-baseline gap-1.5 overflow-hidden text-xs text-ink-3 tabular">
         <For each={parts()}>
           {(part, index) => (
-            <>
+            <span
+              class={cn(
+                "flex items-baseline gap-1.5",
+                "path" in part
+                  ? "min-w-[10ch]"
+                  : part.shrink
+                    ? "min-w-0"
+                    : "shrink-0 whitespace-nowrap",
+                part.class,
+              )}
+            >
               <Show when={index() > 0}>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" class="text-ink-3">
+                  ·
+                </span>
               </Show>
               {"path" in part ? (
-                <ProjectPath path={part.path} class="min-w-[4ch]" />
+                <ProjectPath path={part.path} />
               ) : (
-                <span class={cn("shrink-0 whitespace-nowrap", part.class)}>
-                  {part.text}
-                </span>
+                <span class="truncate">{part.text}</span>
               )}
-            </>
+            </span>
           )}
         </For>
       </span>
@@ -98,10 +115,14 @@ function RunListRow(props: { run: RunRow }) {
             {
               text: reason.text,
               class: reason.warn ? "text-warning-ink" : "text-ink-2",
+              shrink: true,
             },
           ]
         : []),
-      ...(props.run.project ? [{ path: props.run.project.path }] : []),
+      // Phones keep the title, notes and date; the path would crowd them out.
+      ...(props.run.project
+        ? [{ path: props.run.project.path, class: "max-sm:hidden" }]
+        : []),
       { text: dateTime(props.run.createdAt) },
       ...((props.run.findings ?? 0) > 0
         ? [{ text: findingsCount(props.run.findings ?? 0) }]

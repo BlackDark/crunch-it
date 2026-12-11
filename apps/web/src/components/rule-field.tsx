@@ -42,7 +42,7 @@ export function RuleField(props: {
             props.onSubmit?.();
           }
         }}
-        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-accent"
+        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-hint focus-visible:ring-2 focus-visible:ring-accent"
       />
       <Show when={left() <= nearLimit}>
         <span

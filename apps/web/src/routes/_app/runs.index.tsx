@@ -221,7 +221,13 @@ function RunningRow(props: { run: RunningRun }) {
         run={props.run}
         details={
           props.run.worker
-            ? [{ text: m.runs_worker({ worker: props.run.worker }) }]
+            ? [
+                {
+                  text: m.runs_worker({ worker: props.run.worker }),
+                  // Phones keep the path; the worker waits for wider screens.
+                  class: "max-sm:hidden",
+                },
+              ]
             : []
         }
       />

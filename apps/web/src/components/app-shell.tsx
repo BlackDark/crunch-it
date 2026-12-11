@@ -271,11 +271,10 @@ export function AppShell(props: ParentProps) {
   const pending = () =>
     overview.isSuccess ? overview.data.pendingLearnings : undefined;
   const location = useLocation();
-  // A Project's page belongs to Overview, where its spend is listed.
+  // A Project's page is reached from many pages and belongs to none.
   const active = (to: NavItem["to"]) =>
     to === "/"
-      ? location().pathname === "/" ||
-        location().pathname.startsWith("/projects/")
+      ? location().pathname === "/"
       : location().pathname.startsWith(to);
   const nav: NavItem[] = [
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },

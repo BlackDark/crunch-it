@@ -32,7 +32,7 @@ export function SearchInput(props: {
             }
           }}
           placeholder={props.label}
-          class="h-9 w-full rounded-lg bg-raised pr-9 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-search-cancel-button]:hidden"
+          class="h-9 w-full rounded-lg bg-raised pr-9 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-hint focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-search-cancel-button]:hidden"
         />
       </label>
       <Show when={props.value}>

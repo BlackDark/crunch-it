@@ -2,7 +2,6 @@ import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
-  ArrowLeft,
   Ban,
   Check,
   CircleAlert,
@@ -30,7 +29,7 @@ import {
 import { z } from "zod";
 import { Icon } from "../../components/icon.tsx";
 import { NewLearning } from "../../components/new-learning.tsx";
-import { Page, PageHeader } from "../../components/page.tsx";
+import { BackLink, Page, PageHeader } from "../../components/page.tsx";
 import { useProjectFilter } from "../../components/project-filter.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RuleField, ruleReady } from "../../components/rule-field.tsx";
@@ -203,6 +202,18 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
       <div class={{ "max-lg:hidden": selected() !== undefined }}>
         <LearningsHeader projects={props.projects} />
       </div>
+      {/* Phones show the list or one Learning; from it, back as elsewhere. */}
+      <Show when={selected()}>
+        <div class="mb-2 lg:hidden">
+          <BackLink
+            from="/learnings"
+            to="/learnings"
+            search={(prev) => ({ ...prev, id: undefined })}
+          >
+            {m.learnings_back()}
+          </BackLink>
+        </div>
+      </Show>
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
         {/* List */}
         <Card
@@ -248,7 +259,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
             <div
               role="tablist"
               aria-label={m.learnings_title()}
-              class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3"
+              class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
             >
               <For each={filters}>
                 {(filter) => (
@@ -301,7 +312,9 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                     icon={filtered() ? SearchX : NotebookPen}
                     title={
                       filtered()
-                        ? m.learnings_none()
+                        ? search().q && !project()
+                          ? m.learnings_none_search({ q: search().q ?? "" })
+                          : m.learnings_none()
                         : search().state === "pending"
                           ? m.pending_none()
                           : m.learnings_state_none()
@@ -404,22 +417,21 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
             "max-lg:hidden": selected() === undefined,
           })}
         >
-          {/* Nothing to select from an empty list: the pane stays blank. */}
           <Show
             when={selected()}
             fallback={
-              <Show when={visible().length > 0}>
-                <EmptyState
-                  icon={NotebookPen}
-                  title={m.learnings_select()}
-                  class="h-full"
-                />
-              </Show>
+              <EmptyState
+                icon={NotebookPen}
+                title={
+                  visible().length > 0
+                    ? m.learnings_select()
+                    : m.learnings_detail_none()
+                }
+                class="h-full"
+              />
             }
           >
-            {(learning) => (
-              <Detail learning={learning()} onBack={() => select(undefined)} />
-            )}
+            {(learning) => <Detail learning={learning()} />}
           </Show>
         </Card>
       </div>
@@ -427,7 +439,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
   );
 }
 
-function Detail(props: { learning: Learning; onBack: () => void }) {
+function Detail(props: { learning: Learning }) {
   const action = useLearningAction();
   const edit = useEditLearning();
   const learning = () => props.learning;
@@ -525,17 +537,6 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
 
   return (
     <article class="flex h-full flex-col">
-      <div class="flex items-center gap-2 border-b border-line px-5 py-3 lg:hidden">
-        <Button
-          variant="ghost"
-          size="sm"
-          class="-ml-2"
-          onClick={() => props.onBack()}
-        >
-          <Icon icon={ArrowLeft} />
-          {m.learnings_back()}
-        </Button>
-      </div>
       <div class="px-5 py-6 sm:px-8 sm:py-8">
         <div class="flex flex-wrap items-center gap-2">
           <Badge tone={stateTone[learning().state]}>

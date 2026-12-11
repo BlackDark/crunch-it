@@ -33,7 +33,7 @@ export function Select(props: {
       optionValue="value"
       optionTextValue="label"
       value={selected() ?? null}
-      placeholder={<span class="text-ink-3">{props.placeholder}</span>}
+      placeholder={<span class="text-hint">{props.placeholder}</span>}
       onChange={(option) => option && props.onChange(option.value)}
       gutter={6}
       sameWidth={false}

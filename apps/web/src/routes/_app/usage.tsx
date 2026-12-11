@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
-import { ArrowDown, ArrowUp, Download } from "lucide";
+import { Download } from "lucide";
 import {
   createMemo,
   createSignal,
@@ -33,6 +33,7 @@ import {
   ProjectSelect,
   useProjectFilter,
 } from "../../components/project-filter.tsx";
+import { SortButton } from "../../components/sort-button.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
 import {
   EmptyState,
@@ -486,24 +487,17 @@ function UsageTable(props: {
         sort().key === key ? (sort().desc ? "descending" : "ascending") : "none"
       }
     >
-      <button
-        type="button"
-        class={[
-          "inline-flex items-center gap-1 hover:text-ink",
-          { "text-ink": sort().key === key },
-        ]}
+      <SortButton
+        label={label}
+        active={sort().key === key}
+        desc={sort().desc}
         onClick={() =>
           setSort((s) => ({
             key,
             desc: s.key === key ? !s.desc : key !== "key",
           }))
         }
-      >
-        {label}
-        <Show when={sort().key === key}>
-          <Icon icon={sort().desc ? ArrowDown : ArrowUp} class="size-3" />
-        </Show>
-      </button>
+      />
     </th>
   );
 

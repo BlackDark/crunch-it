@@ -261,14 +261,13 @@ export function ModelCostView(props: {
 function CallsCell(props: { row: ModelRow }) {
   return (
     <td class="px-3 py-2.5 text-right max-sm:hidden">
-      <div class="flex items-center justify-end gap-2">
-        <Show when={props.row.fallbackCalls > 0}>
-          <Badge tone="warning">
-            {m.models_fallback({ count: props.row.fallbackCalls })}
-          </Badge>
-        </Show>
-        <span>{count(props.row.calls)}</span>
-      </div>
+      {/* The badge under the number it qualifies keeps the numbers aligned. */}
+      {count(props.row.calls)}
+      <Show when={props.row.fallbackCalls > 0}>
+        <Badge tone="warning" class="mt-1 ml-auto flex w-fit">
+          {m.models_fallback({ count: props.row.fallbackCalls })}
+        </Badge>
+      </Show>
     </td>
   );
 }

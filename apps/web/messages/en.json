@@ -263,7 +263,16 @@
   "settings_read_only": "Read-only",
   "settings_branch": "Read from {branch}. A Change Request into another protected branch reads that branch's project file.",
   "settings_no_branch": "The Project has no default branch, so only defaults, host and Group settings apply.",
-  "settings_notices": "Some settings were ignored",
+  "settings_notices": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "A setting was ignored",
+        "countPlural=*": "Some settings were ignored"
+      }
+    }
+  ],
   "settings_col_key": "Key",
   "settings_col_value": "Value",
   "settings_col_source": "Set by",
@@ -272,7 +281,7 @@
   "settings_models": "Models",
   "settings_prompts": "Prompts the host replaces",
   "settings_caveat": "Change a value in the file of its layer; the host config is changed by an admin.",
-  "settings_limited": "Limited by host key {key}",
+  "settings_limited": "Limited by the host ({key})",
   "settings_overridable": "A command can override",
   "settings_on": "On",
   "settings_off": "Off",
@@ -465,5 +474,7 @@
   "run_models_pending": "No model calls yet.",
   "finding_untitled": "Untitled {category} Finding",
   "reason_worker_resume": "Waiting for a worker to carry on",
-  "reason_place": "Place {n} in the queue"
+  "reason_place": "Place {n} in the queue",
+  "learnings_none_search": "No rules match “{q}”.",
+  "learnings_detail_none": "No Learning to show."
 }

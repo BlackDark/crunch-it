@@ -87,7 +87,7 @@ function SettingsBody(props: { settings: ProjectSettings }) {
         >
           <p class="flex items-center gap-1.5 font-medium">
             <Icon icon={TriangleAlert} class="size-3.5" />
-            {m.settings_notices()}
+            {m.settings_notices({ count: props.settings.notices.length })}
           </p>
           <ul class="mt-1 list-disc pl-5">
             <For each={props.settings.notices}>
@@ -258,10 +258,10 @@ function Value(props: { value: unknown }) {
       }
     >
       <Match when={props.value === true}>
-        <span class="text-ink">{m.settings_on()}</span>
+        <code class="font-mono text-xs text-ink">{m.settings_on()}</code>
       </Match>
       <Match when={props.value === false}>
-        <span class="text-ink-2">{m.settings_off()}</span>
+        <code class="font-mono text-xs text-ink-2">{m.settings_off()}</code>
       </Match>
       <Match
         when={

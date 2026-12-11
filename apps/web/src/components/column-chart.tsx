@@ -275,7 +275,7 @@ export function ColumnChart(props: {
         }
       />
       <Show when={partial() || cut()}>
-        <div class="flex flex-wrap gap-x-4 gap-y-1 pt-2 pl-14 text-[11px] text-ink-3">
+        <div class="flex flex-wrap gap-x-4 gap-y-1 pt-2 pl-2 text-[11px] sm:pl-14 text-ink-3">
           <Show when={partial()}>
             <span class="flex items-center gap-1.5">
               <span class="size-2.5 rounded-[3px] border border-dashed border-series-1 bg-series-1/40" />
