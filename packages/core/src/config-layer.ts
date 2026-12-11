@@ -67,7 +67,7 @@ export const configLayerShape = {
     .strictObject({
       ignoreAuthors: z
         .array(z.string().min(1))
-        .describe("Usernames whose merge requests get no automatic Review."),
+        .describe("Usernames whose Change Requests get no automatic Review."),
       ignoreLabels: z
         .array(z.string().min(1))
         .describe("Labels that stop automatic Reviews."),
@@ -114,7 +114,7 @@ export const configLayerShape = {
     .strictObject({
       effort: z
         .boolean()
-        .describe("Sets an effort label on the merge request."),
+        .describe("Sets an effort label on the Change Request."),
     })
     .partial(),
   /** Experimental. Layers merge with AND: any layer can turn Learnings off. */
