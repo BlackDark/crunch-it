@@ -7,7 +7,8 @@ import {
   QueryClientProvider,
 } from "@tanstack/solid-query";
 import { createRouter, RouterProvider } from "@tanstack/solid-router";
-import { SignedOut } from "./lib/api.ts";
+import { NotFoundPage } from "./components/states.tsx";
+import { isClientError, SignedOut } from "./lib/api.ts";
 import { routeTree } from "./routeTree.gen.ts";
 
 const queryClient: QueryClient = new QueryClient({
@@ -23,7 +24,9 @@ const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: (failures, error) => !(error instanceof SignedOut) && failures < 2,
+      // A missing or hidden record stays missing: show it at once.
+      retry: (failures, error) =>
+        !(error instanceof SignedOut) && !isClientError(error) && failures < 2,
     },
   },
 });
@@ -34,6 +37,7 @@ const router = createRouter({
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  defaultNotFoundComponent: NotFoundPage,
 });
 
 declare module "@tanstack/solid-router" {

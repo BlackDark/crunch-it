@@ -1,41 +1,31 @@
 import type { JSX } from "@solidjs/web";
-import { SearchX } from "lucide";
 import { For, Show } from "solid-js";
-import { ApiError } from "../lib/api.ts";
-import { m } from "../paraglide/messages.js";
-import { EmptyState, ErrorState } from "./states.tsx";
+import { ErrorState, isNotFound, NotFoundCard } from "./states.tsx";
 import { Card } from "./ui/card.tsx";
 
 /** A detail page's error: a 404 reads the same whether hidden or missing. */
 export function DetailError(props: { error: unknown; retry: () => void }) {
   return (
     <Show
-      when={
-        props.error instanceof ApiError && props.error.message === "not found"
-      }
+      when={isNotFound(props.error)}
       fallback={<ErrorState error={props.error} retry={props.retry} />}
     >
-      <Card>
-        <EmptyState
-          icon={SearchX}
-          title={m.not_found_title()}
-          body={m.not_found_body()}
-        />
-      </Card>
+      <NotFoundCard />
     </Show>
   );
 }
 
-/** Label and value pairs in a responsive grid. */
+/** Label and value pairs that wrap into as many columns as fit. */
 export function Facts(props: {
   items: { label: string; value: JSX.Element; note?: string }[];
 }) {
   return (
     <Card class="overflow-hidden">
-      <dl class="grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-4">
+      {/* Cells draw their top and left borders; the card clips the outer ones. */}
+      <dl class="-mt-px -ml-px flex flex-wrap">
         <For each={props.items} keyed={(item) => item.label}>
           {(item) => (
-            <div class="bg-surface px-4 py-3 sm:px-5">
+            <div class="min-w-0 flex-[1_1_10rem] border-t border-l border-line px-4 py-3 sm:px-5">
               <dt class="text-xs font-medium text-ink-2">{item().label}</dt>
               <dd class="mt-1 text-sm font-medium tabular text-ink">
                 {item().value}

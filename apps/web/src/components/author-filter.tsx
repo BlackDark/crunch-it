@@ -50,7 +50,7 @@ export function AuthorSelect(props: {
             ? [{ value: unknownAuthor, label: m.author_unknown() }]
             : []),
         ]}
-        class="w-44"
+        class="w-full sm:w-44"
       />
     </Show>
   );

@@ -3,10 +3,10 @@ import { ChevronRight } from "lucide";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { type ModelRow, modelsQuery } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
-import { compact, count, percent, usd } from "../lib/format.ts";
+import { compact, cost, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
-import { EmptyState } from "./states.tsx";
+import { EmptyLine, EmptyState } from "./states.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -40,7 +40,7 @@ export const unpriced = (row: ModelRow) =>
 export const costLabel = (row: ModelRow) =>
   unpriced(row)
     ? m.models_no_price()
-    : `${row.cost_is_lower_bound ? "≥ " : ""}${usd(row.cost_usd)}`;
+    : cost(row.cost_usd, row.cost_is_lower_bound);
 
 const keyOf = (row: ModelRow, by: ModelGrouping) =>
   (by === "model" ? row.model : row.purpose) ?? "";
@@ -81,6 +81,10 @@ export function ModelCostView(props: {
   by: ModelGrouping;
   rows: ModelRow[];
   pairs: ModelRow[];
+  /** One line instead of the range's empty state, for one record's calls. */
+  empty?: string;
+  /** The rows are one Run's: no Runs column, which would read 1 throughout. */
+  oneRun?: boolean;
 }) {
   const other = (): ModelGrouping =>
     props.by === "model" ? "purpose" : "model";
@@ -104,7 +108,15 @@ export function ModelCostView(props: {
   return (
     <Show
       when={props.rows.length > 0}
-      fallback={<EmptyState title={m.models_none()} />}
+      fallback={
+        <Show
+          when={props.empty}
+          fallback={<EmptyState title={m.models_none()} />}
+          keyed
+        >
+          {(text) => <EmptyLine>{text}</EmptyLine>}
+        </Show>
+      }
     >
       <div class="scrollbar-thin overflow-x-auto">
         <table class="w-full text-sm">
@@ -119,12 +131,14 @@ export function ModelCostView(props: {
               >
                 {m.col_calls()}
               </th>
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-sm:hidden"
-              >
-                {m.col_runs()}
-              </th>
+              <Show when={!props.oneRun}>
+                <th
+                  scope="col"
+                  class="px-3 py-2.5 text-right font-medium max-sm:hidden"
+                >
+                  {m.col_runs()}
+                </th>
+              </Show>
               <th
                 scope="col"
                 class="px-3 py-2.5 text-right font-medium max-md:hidden"
@@ -183,9 +197,11 @@ export function ModelCostView(props: {
                       </Show>
                     </td>
                     <CallsCell row={row()} />
-                    <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
-                      {count(row().runs)}
-                    </td>
+                    <Show when={!props.oneRun}>
+                      <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
+                        {count(row().runs)}
+                      </td>
+                    </Show>
                     <td class="px-3 py-2.5 text-right text-ink-2 max-md:hidden">
                       {compact(tokensOf(row()))}
                     </td>
@@ -214,9 +230,11 @@ export function ModelCostView(props: {
                             {name(pair(), other())}
                           </td>
                           <CallsCell row={pair()} />
-                          <td class="px-3 py-2 text-right max-sm:hidden">
-                            {count(pair().runs)}
-                          </td>
+                          <Show when={!props.oneRun}>
+                            <td class="px-3 py-2 text-right max-sm:hidden">
+                              {count(pair().runs)}
+                            </td>
+                          </Show>
                           <td class="px-3 py-2 text-right max-md:hidden">
                             {compact(tokensOf(pair()))}
                           </td>
@@ -236,9 +254,11 @@ export function ModelCostView(props: {
           </For>
         </table>
       </div>
-      <p class="border-t border-line px-5 py-3 text-xs text-ink-3">
-        {m.models_caveat()}
-      </p>
+      <Show when={!props.oneRun}>
+        <p class="border-t border-line px-5 py-3 text-xs text-ink-3">
+          {m.models_caveat()}
+        </p>
+      </Show>
     </Show>
   );
 }
@@ -262,7 +282,7 @@ export function ShareBar(props: { share: number | undefined }) {
   return (
     <Show
       when={props.share !== undefined}
-      fallback={<span class="text-ink-3">–</span>}
+      fallback={<span class="text-ink-3">{m.placeholder()}</span>}
     >
       <div class="flex items-center justify-end gap-3">
         <div class="h-1.5 w-20 rounded-full bg-raised" aria-hidden="true">

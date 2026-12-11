@@ -6,8 +6,8 @@
   "nav_learnings": "Learnings",
   "nav_main": "Main",
   "menu_account": "Account",
-  "menu_theme_dark": "Dark theme",
-  "menu_theme_light": "Light theme",
+  "menu_theme_dark": "Dark",
+  "menu_theme_light": "Light",
   "menu_sign_out": "Sign out",
   "menu_sign_out_failed": "Sign-out did not complete. Try again.",
   "menu_admin": "Admin: sees every Project",
@@ -20,14 +20,27 @@
   "overview_title": "Overview",
   "overview_subtitle": "{month} · {count} Projects",
   "stat_spend": "Spend this month",
-  "stat_spend_lower": "At least: some models have no price",
+  "stat_spend_lower": "A lower bound: some models have no price",
   "stat_runs": "Runs this month",
   "stat_findings": "Findings this month",
   "stat_pending": "Pending Learnings",
   "stat_pending_hint": "Need a Maintainer",
   "chart_cost_title": "Cost per day",
   "chart_cost_subtitle": "Last 30 days, UTC",
-  "chart_runs": "{count} Runs",
+  "chart_runs": [
+    {
+      "declarations": [
+        "input count",
+        "input n",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{n} Run",
+        "countPlural=*": "{n} Runs"
+      }
+    }
+  ],
   "caps_title": "Budget caps",
   "caps_subtitle": "Spend against each daily and monthly cap",
   "caps_none": "No caps apply to your Projects.",
@@ -35,7 +48,6 @@
   "caps_month": "This month",
   "caps_of": "{spent} of {cap}",
   "caps_tokens_of": "{spent} of {cap} unpriced tokens",
-  "caps_reached": "Cap reached",
   "caps_near": "Near the cap",
   "scope_group": "Group",
   "scope_project": "Project",
@@ -103,10 +115,10 @@
   "models_expand": "Show {name} by {by}",
   "models_caveat": "One Run can call several models, so Runs do not add up to the total.",
   "learnings_title": "Learnings",
-  "learnings_subtitle": "Conventions the Bot User applies in its reviews",
-  "learnings_search": "Search",
+  "learnings_subtitle": "Conventions the Bot User follows in its Reviews",
+  "learnings_search": "Search rules",
   "all_projects": "All Projects",
-  "learnings_none": "No Learnings match.",
+  "learnings_none": "No Learnings match these filters.",
   "learnings_select": "Select a Learning to see its details.",
   "learnings_keys": "Use ↑ and ↓ to move through the list.",
   "learnings_back": "All Learnings",
@@ -123,7 +135,6 @@
   "learning_confirmed": "Confirmed",
   "learning_confirmed_by": "{when} by {who}",
   "learning_applied": "Last applied",
-  "learning_never": "Never",
   "source_command": "Comment command",
   "source_finding": "From a Finding",
   "source_cli": "Command line",
@@ -151,7 +162,7 @@
   "action_reject": "Reject",
   "learnings_show_all": "Show all {count}",
   "learning_origin": "Proposed from",
-  "learning_origin_cr": "Merge request !{iid}",
+  "learning_origin_cr": "Change Request !{iid}",
   "learning_next_pending": "Accepting it makes every Review on {project} follow this rule. Rejecting it keeps it out. Left alone, it expires on {date}.",
   "learning_next_active": "Reviews on {project} follow this rule. Disabling it stops that from the next Review on; it can be enabled again.",
   "learning_next_disabled": "Reviews ignore this rule. Enabling it applies it again from the next Review on.",
@@ -180,11 +191,11 @@
   "learning_restored": "Restored: {restored}. Still disabled because they no longer fit the caps: {overCap}.",
   "learning_restored_all": "Restored: {restored}.",
   "learning_group_read_only_role": "Changing this Learning needs the Maintainer role on the group {group}.",
-  "learning_new_nowhere": "You are not a Maintainer of any Project or group here, so you cannot add Learnings. In a merge request, the learn command proposes one for a Maintainer to accept.",
+  "learning_new_nowhere": "You are not a Maintainer of any Project or group here, so you cannot add Learnings. In a Change Request, the learn command proposes one for a Maintainer to accept.",
   "learning_no_groups": "This Project is in no group.",
   "nav_changes": "Change Requests",
   "cr_title": "Change Requests",
-  "cr_subtitle": "Merge requests with a Run in the range, by cost",
+  "cr_subtitle": "Change Requests with a Run in the range, by cost",
   "cr_none": "No Change Requests with a Run in this range.",
   "cr_search": "Search titles",
   "col_change_request": "Change Request",
@@ -192,10 +203,6 @@
   "col_cost_range": "Cost in range",
   "col_total_cost": "Total cost",
   "col_last_run": "Last Run",
-  "col_kind": "Kind",
-  "col_when": "When",
-  "col_severity": "Severity",
-  "col_location": "Location",
   "cr_state_all": "All states",
   "cr_state_opened": "Open",
   "cr_state_merged": "Merged",
@@ -206,7 +213,7 @@
   "page_prev": "Previous page",
   "page_next": "Next page",
   "kind_review": "Review",
-  "kind_full_review": "Full review",
+  "kind_full_review": "Full Review",
   "kind_reply": "Reply",
   "kind_cleanup": "Cleanup",
   "run_state_queued": "Queued",
@@ -242,14 +249,14 @@
   "run_cost": "Cost",
   "run_error": "Error",
   "run_error_earlier": "From an earlier attempt: the Run went on after it.",
-  "run_findings_title": "Findings it raised first",
+  "run_findings_title": "Findings first raised in this Run",
   "run_findings_none": "This Run raised no Findings that were published.",
   "run_models_subtitle": "By model and Purpose",
   "project_spend_title": "Spend",
   "project_caps_none": "No caps apply to this Project.",
   "project_runs_title": "Recent Runs",
   "project_changes_title": "Change Requests",
-  "project_changes_subtitle": "With a Run in the last 30 days, by cost",
+  "project_changes_subtitle": "The 10 that cost most in the last 30 days",
   "not_found_title": "Not found",
   "not_found_body": "It does not exist, or you cannot see it.",
   "settings_title": "Effective settings",
@@ -264,21 +271,14 @@
   "settings_files": "Settings files",
   "settings_file_missing": "not found",
   "settings_models": "Models",
-  "settings_models_none": "Not configured",
   "settings_prompts": "Prompts the host replaces",
-  "settings_prompts_none": "None",
   "settings_caveat": "Change a value in the file of its layer; the host config is changed by an admin.",
   "settings_limited": "Limited by host key {key}",
   "settings_overridable": "A command can override",
-  "settings_appended": "Every layer adds",
   "settings_on": "On",
   "settings_off": "Off",
   "settings_allowed_enum": "One of {values}",
-  "settings_allowed_boolean": "true or false",
   "settings_allowed_integer": "A whole number from {min}",
-  "settings_allowed_list": "A list",
-  "settings_allowed_paths": "A list of path and instructions",
-  "settings_allowed_text": "Text",
   "settings_source_default": "Default",
   "settings_source_host": "Host",
   "settings_source_group": "Group {path}",
@@ -293,19 +293,31 @@
   "runs_subtitle": "What is running, waiting and finished",
   "runs_running": "Running",
   "runs_running_subtitle": "On a worker now",
-  "runs_running_none": "No Run of your Projects is running.",
+  "runs_running_none": "Nothing is running in your Projects.",
   "runs_waiting": "Waiting",
   "runs_waiting_subtitle": "In the order workers pick them",
-  "runs_waiting_none": "No Run of your Projects is waiting.",
+  "runs_waiting_none": "Nothing is waiting in your Projects.",
   "runs_elsewhere": "{count} more in other Projects",
-  "runs_hidden_ahead": "{count} Runs from other Projects ahead",
+  "runs_hidden_ahead": [
+    {
+      "declarations": [
+        "input count",
+        "input n",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{n} Run from other Projects ahead",
+        "countPlural=*": "{n} Runs from other Projects ahead"
+      }
+    }
+  ],
   "runs_finished": "Finished",
-  "runs_finished_none": "No finished Runs match.",
+  "runs_finished_none": "No Runs finished in this range.",
   "runs_refresh": "Refreshed every 5 seconds",
   "runs_worker": "on {worker}",
   "runs_so_far": "{cost} so far",
   "runs_due_in": "in {duration}",
-  "runs_error": "Last error",
   "runs_state_all": "All states",
   "runs_stop_all": "All stop reasons",
   "runs_attention": "Needs attention",
@@ -317,11 +329,75 @@
   "reason_blocked": "Blocked by Run #{id} on the same Change Request",
   "reason_leased": "A worker holds this Change Request",
   "queue_title": "Queue",
-  "queue_subtitle": "All Projects",
+  "queue_subtitle": "All Projects, including ones you cannot see",
   "queue_running": "Running",
   "queue_waiting": "Waiting",
   "queue_oldest": "Oldest wait",
   "attention_title": "Needs attention",
   "attention_subtitle": "Last 7 days: failed, over budget or refused by a cap",
-  "attention_all": "All {count}"
+  "attention_all": "All {count}",
+  "menu_theme": "Theme",
+  "menu_theme_system": "System",
+  "nav_changes_short": "Changes",
+  "skip_to_content": "Skip to content",
+  "not_found_home": "Go to Overview",
+  "filters_clear": "Clear filters",
+  "search_clear": "Clear search",
+  "error_body": "The server could not answer. Try again in a moment.",
+  "error_details": "Details",
+  "placeholder": "—",
+  "untitled": "Untitled",
+  "count_runs": [
+    {
+      "declarations": [
+        "input count",
+        "input n",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{n} Run",
+        "countPlural=*": "{n} Runs"
+      }
+    }
+  ],
+  "count_findings": [
+    {
+      "declarations": [
+        "input count",
+        "input n",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{n} Finding",
+        "countPlural=*": "{n} Findings"
+      }
+    }
+  ],
+  "count_tokens": [
+    {
+      "declarations": [
+        "input count",
+        "input n",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{n} token",
+        "countPlural=*": "{n} tokens"
+      }
+    }
+  ],
+  "cr_findings_states": "{open} open · {fixed} fixed · {dismissed} dismissed",
+  "cr_none_filtered": "No Change Requests match these filters.",
+  "cr_runs_none": "No Runs yet.",
+  "run_models_none": "This Run made no model calls.",
+  "runs_finished_none_filtered": "No finished Runs match these filters.",
+  "runs_waited": "waiting {duration}",
+  "learning_new_owner_placeholder": "Choose a Project or group",
+  "cr_models_none": "No model calls yet.",
+  "run_started_first": "Started",
+  "project_runs_none": "No Runs in the last 30 days.",
+  "learnings_state_none": "No Learnings in this state."
 }

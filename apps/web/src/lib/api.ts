@@ -13,7 +13,18 @@ const api = client.api;
 /** The session ended or never began. */
 export class SignedOut extends Error {}
 
-export class ApiError extends Error {}
+/** A refused request; `status` is the HTTP status. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** A client error such as 403 or 404: asking again gives the same answer. */
+export const isClientError = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500;
 
 async function read<T>(request: Promise<Response>): Promise<T> {
   const response = await request;
@@ -22,7 +33,7 @@ async function read<T>(request: Promise<Response>): Promise<T> {
     const body = (await response.json().catch(() => ({}))) as {
       error?: string;
     };
-    throw new ApiError(body.error ?? `${response.status}`);
+    throw new ApiError(body.error ?? `${response.status}`, response.status);
   }
   return (await response.json()) as T;
 }
@@ -322,5 +333,5 @@ export async function signIn(provider: string) {
 export async function signOut() {
   const response = await fetch("/api/auth/sign-out", { method: "POST" });
   if (!response.ok && response.status !== 401)
-    throw new ApiError(`${response.status}`);
+    throw new ApiError(`${response.status}`, response.status);
 }

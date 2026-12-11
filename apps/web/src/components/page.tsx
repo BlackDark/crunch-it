@@ -1,0 +1,128 @@
+import type { JSX } from "@solidjs/web";
+import { createLink } from "@tanstack/solid-router";
+import { ChevronLeft } from "lucide";
+import { omit, type ParentProps, Show } from "solid-js";
+import { cn } from "../lib/cn.ts";
+import type { Range } from "../lib/range.ts";
+import { m } from "../paraglide/messages.js";
+import { Icon } from "./icon.tsx";
+import { Segmented } from "./ui/segmented.tsx";
+
+/** Page width: fluid up to 1600px with gutters that grow with the screen. */
+export function Page(props: ParentProps<{ class?: string }>) {
+  return (
+    <div
+      class={cn(
+        "mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8",
+        props.class,
+      )}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/**
+ * The heading of every page: an optional way back, the title with a badge
+ * beside it, a subtitle, and the page's actions level with the title.
+ */
+export function PageHeader(
+  props: ParentProps<{
+    title: JSX.Element;
+    subtitle?: JSX.Element;
+    back?: JSX.Element;
+    badge?: JSX.Element;
+  }>,
+) {
+  return (
+    <header class="pb-6">
+      <Show when={props.back}>
+        <div class="mb-2 min-w-0">{props.back}</div>
+      </Show>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div class="min-w-0">
+          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h1 class="min-w-0 text-2xl leading-8 font-semibold tracking-tight break-words text-ink sm:text-[28px] sm:leading-9">
+              {props.title}
+            </h1>
+            {props.badge}
+          </div>
+          <Show when={props.subtitle}>
+            <p class="mt-1 text-sm text-ink-2">{props.subtitle}</p>
+          </Show>
+        </div>
+        <Show when={props.children}>
+          <div class="flex shrink-0 flex-wrap items-center gap-2 sm:min-h-9">
+            {props.children}
+          </div>
+        </Show>
+      </div>
+    </header>
+  );
+}
+
+function BackAnchor(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const rest = omit(props, "class", "children");
+  return (
+    <a
+      {...rest}
+      class={cn(
+        "-ml-1 inline-flex max-w-full items-center gap-1 rounded-md px-1 text-[13px] font-medium text-ink-2 hover:text-ink",
+        props.class,
+      )}
+    >
+      <Icon icon={ChevronLeft} class="size-3.5 shrink-0" />
+      <span class="truncate">{props.children}</span>
+    </a>
+  );
+}
+
+/** The link back to the page a detail page belongs to. */
+export const BackLink = createLink(BackAnchor);
+
+/**
+ * A page's filters: the range on the left, the rest on the right; on phones
+ * the range spans the width and the rest sit two to a row.
+ */
+export function FilterBar(props: {
+  range: JSX.Element;
+  children?: JSX.Element;
+  class?: string;
+}) {
+  return (
+    <div
+      class={cn(
+        "mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
+        props.class,
+      )}
+    >
+      <div class="min-w-0">{props.range}</div>
+      <Show when={props.children}>
+        <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 [&>*]:min-w-0">
+          {props.children}
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** The range of days a page covers. */
+export function RangeFilter(props: {
+  value: Range;
+  onChange: (range: Range) => void;
+}) {
+  return (
+    <Segmented
+      label={m.range_label()}
+      value={props.value}
+      onChange={props.onChange}
+      options={[
+        { value: "7", label: m.range_7() },
+        { value: "30", label: m.range_30() },
+        { value: "90", label: m.range_90() },
+        { value: "month", label: m.range_month() },
+      ]}
+      class="max-sm:flex max-sm:w-full max-sm:[&>*]:flex-1"
+    />
+  );
+}

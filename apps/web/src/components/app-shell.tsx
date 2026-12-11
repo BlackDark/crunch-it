@@ -1,30 +1,46 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { Tooltip } from "@kobalte/core/tooltip";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import { Link, useLocation, useNavigate } from "@tanstack/solid-router";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/solid-query";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/solid-router";
 import {
   ChartColumn,
+  Check,
   GitPullRequest,
   type IconNode,
   LayoutDashboard,
   ListOrdered,
   LogOut,
+  Monitor,
   Moon,
   NotebookPen,
   ShieldCheck,
   Sun,
 } from "lucide";
-import { createSignal, For, type ParentProps, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  For,
+  type ParentProps,
+  Show,
+} from "solid-js";
 import { meQuery, overviewQuery, signOut } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
-import { setTheme, theme } from "../lib/theme.ts";
+import { setTheme, type ThemeChoice, themeChoice } from "../lib/theme.ts";
 import { m } from "../paraglide/messages.js";
 import { BrandMark } from "./brand-mark.tsx";
 import { Icon } from "./icon.tsx";
+import { menuContentClass, menuItemClass } from "./ui/menu.tsx";
 
 type NavItem = {
   to: "/" | "/usage" | "/change-requests" | "/runs" | "/learnings";
   label: () => string;
+  /** For the phone tabs, where the full label would wrap. */
+  short?: () => string;
   icon: IconNode;
   badge?: () => number | undefined;
 };
@@ -79,6 +95,16 @@ function Avatar(props: { name: string; image: string | null; class?: string }) {
   );
 }
 
+const themeChoices: {
+  value: ThemeChoice;
+  label: () => string;
+  icon: IconNode;
+}[] = [
+  { value: "system", label: m.menu_theme_system, icon: Monitor },
+  { value: "dark", label: m.menu_theme_dark, icon: Moon },
+  { value: "light", label: m.menu_theme_light, icon: Sun },
+];
+
 function UserMenu(props: {
   placement: "top-start" | "bottom-end";
   compact?: boolean;
@@ -120,7 +146,7 @@ function UserMenu(props: {
         </Show>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="z-50 min-w-56 rounded-xl bg-surface p-1.5 text-sm shadow-xl ring-1 ring-line-strong outline-none">
+        <DropdownMenu.Content class={menuContentClass}>
           <div class="px-2.5 py-2">
             <div class="font-medium">{me.data.name}</div>
             <div class="truncate text-xs text-ink-2">
@@ -134,15 +160,34 @@ function UserMenu(props: {
             </Show>
           </div>
           <DropdownMenu.Separator class="my-1 border-line" />
+          <DropdownMenu.Group>
+            <DropdownMenu.GroupLabel class="px-2.5 pt-1.5 pb-1 text-xs font-medium text-ink-3">
+              {m.menu_theme()}
+            </DropdownMenu.GroupLabel>
+            <DropdownMenu.RadioGroup
+              value={themeChoice()}
+              onChange={(value) => setTheme(value as ThemeChoice)}
+            >
+              <For each={themeChoices}>
+                {(option) => (
+                  <DropdownMenu.RadioItem
+                    value={option.value}
+                    closeOnSelect={false}
+                    class={menuItemClass}
+                  >
+                    <Icon icon={option.icon} class="text-ink-2" />
+                    <span class="flex-1">{option.label()}</span>
+                    <DropdownMenu.ItemIndicator>
+                      <Icon icon={Check} class="size-3.5 text-accent-ink" />
+                    </DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                )}
+              </For>
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Group>
+          <DropdownMenu.Separator class="my-1 border-line" />
           <DropdownMenu.Item
-            class="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-raised"
-            onSelect={() => setTheme(theme() === "dark" ? "light" : "dark")}
-          >
-            <Icon icon={theme() === "dark" ? Sun : Moon} class="text-ink-2" />
-            {theme() === "dark" ? m.menu_theme_light() : m.menu_theme_dark()}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            class="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-raised"
+            class={menuItemClass}
             closeOnSelect={false}
             onSelect={leave}
           >
@@ -164,6 +209,40 @@ const linkBase =
   "group relative flex items-center gap-3 rounded-lg text-sm font-medium text-ink-2 transition-colors hover:bg-raised hover:text-ink";
 const linkActive =
   "bg-raised text-ink before:absolute before:top-2.5 before:bottom-2.5 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-accent";
+
+/**
+ * A thin bar along the top while the router changes page or a page reads
+ * its first data; it waits a moment so quick changes stay calm.
+ */
+function NavigationProgress() {
+  const routing = useRouterState({
+    select: (state) => state.status === "pending",
+  });
+  const loading = useIsFetching(() => ({
+    predicate: (query) => query.state.data === undefined,
+  }));
+  const busy = () => routing() || loading() > 0;
+  const [shown, setShown] = createSignal(false);
+  createEffect(busy, (now) => {
+    if (!now) {
+      setShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setShown(true), 150);
+    return () => clearTimeout(timer);
+  });
+  return (
+    <div
+      aria-hidden="true"
+      class={[
+        "pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden transition-opacity duration-200",
+        shown() ? "opacity-100" : "opacity-0",
+      ]}
+    >
+      <div class="h-full w-1/3 animate-[progress_1.1s_ease-in-out_infinite] bg-accent" />
+    </div>
+  );
+}
 
 function CountBadge(props: { value: number | undefined; class?: string }) {
   return (
@@ -192,14 +271,21 @@ export function AppShell(props: ParentProps) {
   const pending = () =>
     overview.isSuccess ? overview.data.pendingLearnings : undefined;
   const location = useLocation();
+  // A Project's page belongs to Overview, where its spend is listed.
   const active = (to: NavItem["to"]) =>
     to === "/"
-      ? location().pathname === "/"
+      ? location().pathname === "/" ||
+        location().pathname.startsWith("/projects/")
       : location().pathname.startsWith(to);
   const nav: NavItem[] = [
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },
     { to: "/usage", label: m.nav_usage, icon: ChartColumn },
-    { to: "/change-requests", label: m.nav_changes, icon: GitPullRequest },
+    {
+      to: "/change-requests",
+      label: m.nav_changes,
+      short: m.nav_changes_short,
+      icon: GitPullRequest,
+    },
     { to: "/runs", label: m.nav_runs, icon: ListOrdered },
     {
       to: "/learnings",
@@ -211,6 +297,13 @@ export function AppShell(props: ParentProps) {
 
   return (
     <div class="min-h-dvh md:flex">
+      <a
+        href="#main"
+        class="sr-only z-50 rounded-lg bg-surface px-3 py-2 text-sm font-medium text-ink shadow-lg ring-1 ring-line-strong focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        {m.skip_to_content()}
+      </a>
+      <NavigationProgress />
       {/* Sidebar (xl) and rail (md–xl) */}
       <aside class="hidden shrink-0 border-r border-line bg-surface md:block md:w-[72px] xl:w-60">
         <div class="sticky top-0 flex h-dvh flex-col">
@@ -274,7 +367,13 @@ export function AppShell(props: ParentProps) {
         </div>
       </header>
 
-      <main class="min-w-0 flex-1 pb-24 md:pb-0">{props.children}</main>
+      <main
+        id="main"
+        tabindex="-1"
+        class="min-w-0 flex-1 pb-24 outline-none md:pb-0"
+      >
+        {props.children}
+      </main>
 
       {/* Phone bottom tabs */}
       <nav
@@ -298,48 +397,11 @@ export function AppShell(props: ParentProps) {
                   class="absolute -top-1.5 -right-3 min-w-4 px-1 text-[10px] leading-4"
                 />
               </span>
-              {item.label()}
+              {(item.short ?? item.label)()}
             </Link>
           )}
         </For>
       </nav>
-    </div>
-  );
-}
-
-/** The heading row of a page, with room for its controls on the right. */
-export function PageHeader(
-  props: ParentProps<{ title: string; subtitle?: string }>,
-) {
-  return (
-    <div class="flex flex-col gap-4 pb-6 sm:flex-row sm:items-end sm:justify-between">
-      <div class="min-w-0">
-        <h1 class="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">
-          {props.title}
-        </h1>
-        <Show when={props.subtitle}>
-          <p class="mt-1 text-sm text-ink-2 max-sm:line-clamp-1">
-            {props.subtitle}
-          </p>
-        </Show>
-      </div>
-      <Show when={props.children}>
-        <div class="flex flex-wrap items-center gap-2">{props.children}</div>
-      </Show>
-    </div>
-  );
-}
-
-/** Page width: fluid up to 1600px with gutters that grow with the screen. */
-export function Page(props: ParentProps<{ class?: string }>) {
-  return (
-    <div
-      class={[
-        "mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8",
-        props.class,
-      ]}
-    >
-      {props.children}
     </div>
   );
 }

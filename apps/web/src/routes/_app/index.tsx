@@ -11,7 +11,6 @@ import {
   Wallet,
 } from "lucide";
 import { createSignal, Errored, For, Loading, Show } from "solid-js";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import {
   CapMeters,
   isReached,
@@ -21,16 +20,17 @@ import {
 import { ColumnChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ShareBar } from "../../components/model-costs.tsx";
+import { Page, PageHeader } from "../../components/page.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RunList } from "../../components/run-list.tsx";
-import { Stat } from "../../components/stat.tsx";
+import { Stat, Stats } from "../../components/stat.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { learningsQuery, overviewQuery } from "../../lib/api.ts";
 import {
-  compact,
+  cost,
   count,
   duration,
   monthName,
@@ -38,7 +38,9 @@ import {
   shortDay,
   usd,
   usdAxis,
+  usdHeadline,
 } from "../../lib/format.ts";
+import { tokensCount } from "../../lib/labels.ts";
 import { useLearningAction } from "../../lib/learning-actions.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
@@ -136,7 +138,7 @@ function OverviewBody() {
     overview.data.costByDay.map((day, i, all) => ({
       label: shortDay(day.day),
       value: day.costUsd,
-      details: [m.chart_runs({ count: day.runs })],
+      details: [m.chart_runs({ count: day.runs, n: count(day.runs) })],
       partial: i === all.length - 1,
     }));
   // Month-to-date spend run on at the same daily rate; quiet in the first days.
@@ -169,16 +171,16 @@ function OverviewBody() {
         </Show>
         <QueueCard wide={overview.data.attention.total === 0} />
       </div>
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <Stats>
         <Stat
           label={m.stat_spend()}
-          value={`${totals().lower ? "≥ " : ""}${usd(totals().cost)}`}
+          value={cost(totals().cost, totals().lower, usdHeadline)}
           note={
             totals().lower
               ? m.stat_spend_lower()
               : forecast() !== undefined
-                ? m.stat_forecast({ amount: usd(forecast() ?? 0) })
-                : `${compact(totals().tokens)} ${m.col_tokens().toLowerCase()}`
+                ? m.stat_forecast({ amount: usdHeadline(forecast() ?? 0) })
+                : tokensCount(totals().tokens)
           }
         />
         <Stat label={m.stat_runs()} value={count(totals().runs)} />
@@ -192,10 +194,9 @@ function OverviewBody() {
             label={m.stat_pending()}
             value={count(overview.data.pendingLearnings)}
             note={m.stat_pending_hint()}
-            accent={overview.data.pendingLearnings > 0}
           />
         </Link>
-      </div>
+      </Stats>
 
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
         <Card class="flex flex-col lg:col-span-12">
@@ -284,8 +285,7 @@ function OverviewBody() {
                       {count(row().findings)}
                     </span>
                     <span class="text-right text-sm font-medium tabular">
-                      {row().costIsLowerBound ? "≥ " : ""}
-                      {usd(row().costUsd)}
+                      {cost(row().costUsd, row().costIsLowerBound)}
                     </span>
                   </div>
                 )}
@@ -468,13 +468,11 @@ function ModelsThisMonth() {
                 >
                   {row().share === null
                     ? m.models_no_price()
-                    : `${row().costIsLowerBound ? "≥ " : ""}${usd(row().costUsd)}`}
+                    : cost(row().costUsd, row().costIsLowerBound)}
                 </span>
               </div>
               <div class="mt-1 flex items-center justify-between gap-3 text-xs text-ink-3 tabular">
-                <span>
-                  {compact(row().tokens)} {m.col_tokens().toLowerCase()}
-                </span>
+                <span>{tokensCount(row().tokens)}</span>
                 <ShareBar share={row().share ?? undefined} />
               </div>
             </div>

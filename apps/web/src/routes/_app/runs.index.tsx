@@ -3,21 +3,31 @@ import { createFileRoute, Link } from "@tanstack/solid-router";
 import { CircleAlert, X } from "lucide";
 import { Errored, For, Loading, Show } from "solid-js";
 import { z } from "zod";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import {
   AuthorNotice,
   AuthorSelect,
   useShowAuthors,
 } from "../../components/author-filter.tsx";
+import { ChangeRequestTitle } from "../../components/change-request-title.tsx";
 import { Icon } from "../../components/icon.tsx";
+import {
+  FilterBar,
+  Page,
+  PageHeader,
+  RangeFilter,
+} from "../../components/page.tsx";
 import { Pager } from "../../components/pager.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { RunStateBadge } from "../../components/run-state.tsx";
 import { Stat } from "../../components/stat.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import {
+  EmptyLine,
+  EmptyState,
+  ErrorState,
+  FilteredEmptyState,
+} from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
-import { Segmented } from "../../components/ui/segmented.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
@@ -29,9 +39,9 @@ import {
   type RunStopReason,
   type WaitingRun,
 } from "../../lib/api.ts";
-import { count, duration, usd } from "../../lib/format.ts";
+import { cn } from "../../lib/cn.ts";
+import { cost, count, duration } from "../../lib/format.ts";
 import {
-  changeRequestName,
   runKindLabel,
   runStateLabel,
   stopReasonLabel,
@@ -89,9 +99,6 @@ export const Route = createFileRoute("/_app/runs/")({
   component: RunsPage,
 });
 
-const cost = (value: number, lower: boolean) =>
-  `${lower ? "≥ " : ""}${usd(value)}`;
-
 function RunsPage() {
   const retry = useRetry();
   return (
@@ -141,7 +148,7 @@ function ActiveRuns() {
             label={m.queue_oldest()}
             value={
               summary().oldestWaitMs === null
-                ? "–"
+                ? m.placeholder()
                 : duration(summary().oldestWaitMs ?? 0)
             }
             note={m.runs_refresh()}
@@ -157,17 +164,16 @@ function ActiveRuns() {
               queue.data.runningElsewhere,
             )}
           />
-          <ul class="divide-y divide-line border-t border-line">
-            <For
-              each={queue.data.running}
-              keyed={(run) => run.id}
-              fallback={
-                <EmptyState title={m.runs_running_none()} class="py-8" />
-              }
-            >
-              {(run) => <RunningRow run={run()} />}
-            </For>
-          </ul>
+          <Show
+            when={queue.data.running.length > 0}
+            fallback={<EmptyLine>{m.runs_running_none()}</EmptyLine>}
+          >
+            <ul class="divide-y divide-line border-t border-line">
+              <For each={queue.data.running} keyed={(run) => run.id}>
+                {(run) => <RunningRow run={run()} />}
+              </For>
+            </ul>
+          </Show>
         </Card>
         <Card>
           <CardHeader
@@ -177,17 +183,16 @@ function ActiveRuns() {
               queue.data.waitingElsewhere,
             )}
           />
-          <ul class="divide-y divide-line border-t border-line">
-            <For
-              each={queue.data.waiting}
-              keyed={(run) => run.id}
-              fallback={
-                <EmptyState title={m.runs_waiting_none()} class="py-8" />
-              }
-            >
-              {(run) => <WaitingRow run={run()} />}
-            </For>
-          </ul>
+          <Show
+            when={queue.data.waiting.length > 0}
+            fallback={<EmptyLine>{m.runs_waiting_none()}</EmptyLine>}
+          >
+            <ul class="divide-y divide-line border-t border-line">
+              <For each={queue.data.waiting} keyed={(run) => run.id}>
+                {(run) => <WaitingRow run={run()} />}
+              </For>
+            </ul>
+          </Show>
         </Card>
       </div>
     </>
@@ -208,15 +213,17 @@ function RunHeading(props: {
     <Link
       to="/runs/$id"
       params={{ id: String(props.run.id) }}
-      class="group block min-w-0 flex-1"
+      class="group block min-w-0 flex-1 rounded-sm"
     >
       <span class="flex items-baseline gap-2">
         <span class="shrink-0 font-mono text-[13px] text-ink-3">
           #{props.run.id}
         </span>
-        <span class="truncate text-sm text-ink group-hover:text-accent-ink">
-          {changeRequestName(props.run.changeRequest)}
-        </span>
+        <ChangeRequestTitle
+          iid={props.run.changeRequest.iid}
+          title={props.run.changeRequest.title}
+          class="text-sm text-ink group-hover:text-accent-ink"
+        />
       </span>
       <span class="mt-0.5 block truncate text-xs text-ink-3">
         {[
@@ -256,12 +263,15 @@ function WaitingRow(props: { run: WaitingRun }) {
   const when = () =>
     props.run.dueInMs !== null
       ? m.runs_due_in({ duration: duration(props.run.dueInMs) })
-      : duration(props.run.waitedMs ?? 0);
+      : m.runs_waited({ duration: duration(props.run.waitedMs ?? 0) });
   return (
     <li>
       <Show when={props.run.hiddenAhead > 0}>
         <p class="bg-raised/40 px-5 py-1.5 text-xs text-ink-3">
-          {m.runs_hidden_ahead({ count: count(props.run.hiddenAhead) })}
+          {m.runs_hidden_ahead({
+            count: props.run.hiddenAhead,
+            n: count(props.run.hiddenAhead),
+          })}
         </p>
       </Show>
       <div class="flex items-center gap-3 px-5 py-2.5">
@@ -269,7 +279,7 @@ function WaitingRow(props: { run: WaitingRun }) {
           class="w-7 shrink-0 text-center text-sm font-semibold tabular text-ink-2"
           title={m.runs_waiting_subtitle()}
         >
-          {props.run.position ?? "–"}
+          {props.run.position ?? m.placeholder()}
         </span>
         <div class="min-w-0 flex-1">
           <RunHeading run={props.run} details={[]} />
@@ -325,6 +335,14 @@ function FinishedRuns() {
     page: search().page,
   });
   const list = useQuery(() => finishedQuery(query()));
+  const filtered = () =>
+    Boolean(
+      project() !== undefined ||
+        search().state ||
+        search().stopReason ||
+        search().attention ||
+        author(),
+    );
   // Every filter starts again on the first page.
   const filter = (change: Record<string, unknown>) =>
     navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
@@ -332,96 +350,87 @@ function FinishedRuns() {
   return (
     <Card>
       <CardHeader title={m.runs_finished()} />
-      <div class="flex flex-wrap items-center justify-between gap-3 px-5 pb-4">
-        <Segmented
-          label={m.range_label()}
-          value={search().range}
-          onChange={(range) => filter({ range })}
-          options={[
-            { value: "7", label: m.range_7() },
-            { value: "30", label: m.range_30() },
-            { value: "90", label: m.range_90() },
-            { value: "month", label: m.range_month() },
-          ]}
-        />
-        <div class="flex flex-wrap items-center gap-3">
-          <Show
-            when={search().attention}
-            fallback={
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => filter({ attention: true })}
-              >
-                <Icon icon={CircleAlert} class="size-3.5" />
-                {m.runs_attention()}
-              </Button>
-            }
-          >
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-pressed="true"
-              onClick={() => filter({ attention: undefined })}
-            >
-              <Icon icon={CircleAlert} class="size-3.5 text-critical-ink" />
-              {m.runs_attention()}
-              <Icon icon={X} class="size-3.5 text-ink-3" />
-            </Button>
+      <FilterBar
+        class="mb-0 px-5 pb-4"
+        range={
+          <RangeFilter
+            value={search().range}
+            onChange={(range) => filter({ range })}
+          />
+        }
+      >
+        <Button
+          variant="secondary"
+          aria-pressed={search().attention ? "true" : "false"}
+          class="col-span-2 aria-pressed:bg-critical/10 aria-pressed:ring-critical/30"
+          onClick={() =>
+            filter({ attention: search().attention ? undefined : true })
+          }
+        >
+          <Icon
+            icon={CircleAlert}
+            class={cn(
+              "size-3.5",
+              search().attention ? "text-critical-ink" : "text-ink-3",
+            )}
+          />
+          {m.runs_attention()}
+          <Show when={search().attention}>
+            <Icon icon={X} class="size-3.5 text-ink-3" />
           </Show>
-          <Select
-            label={m.col_state()}
-            value={search().state ?? "all"}
-            onChange={(value) =>
-              filter({ state: value === "all" ? undefined : value })
-            }
-            options={[
-              { value: "all", label: m.runs_state_all() },
-              ...states.map((state) => ({
-                value: state,
-                label: runStateLabel(state),
-              })),
-            ]}
-            class="w-40"
-          />
-          <Select
-            label={m.run_stop_reason()}
-            value={search().stopReason ?? "all"}
-            onChange={(value) =>
-              filter({ stopReason: value === "all" ? undefined : value })
-            }
-            options={[
-              { value: "all", label: m.runs_stop_all() },
-              ...stopReasons.map((reason) => ({
-                value: reason,
-                label: stopReasonLabel(reason),
-              })),
-            ]}
-            class="w-44"
-          />
-          <Select
-            label={m.col_project()}
-            value={String(project()?.id ?? "all")}
-            onChange={(value) =>
-              filter({ project: value === "all" ? undefined : Number(value) })
-            }
-            options={[
-              { value: "all", label: m.all_projects() },
-              ...(projects.data ?? []).map((p) => ({
-                value: String(p.id),
-                label: p.path,
-                mono: true,
-              })),
-            ]}
-            class="w-48"
-          />
-          <AuthorSelect
-            {...window(search().range)}
-            value={author()}
-            onChange={(value) => filter({ author: value })}
-          />
-        </div>
-      </div>
+        </Button>
+        <Select
+          label={m.col_state()}
+          value={search().state ?? "all"}
+          onChange={(value) =>
+            filter({ state: value === "all" ? undefined : value })
+          }
+          options={[
+            { value: "all", label: m.runs_state_all() },
+            ...states.map((state) => ({
+              value: state,
+              label: runStateLabel(state),
+            })),
+          ]}
+          class="w-full sm:w-40"
+        />
+        <Select
+          label={m.run_stop_reason()}
+          value={search().stopReason ?? "all"}
+          onChange={(value) =>
+            filter({ stopReason: value === "all" ? undefined : value })
+          }
+          options={[
+            { value: "all", label: m.runs_stop_all() },
+            ...stopReasons.map((reason) => ({
+              value: reason,
+              label: stopReasonLabel(reason),
+            })),
+          ]}
+          class="w-full sm:w-44"
+        />
+        <Select
+          label={m.col_project()}
+          value={String(project()?.id ?? "all")}
+          onChange={(value) =>
+            filter({ project: value === "all" ? undefined : Number(value) })
+          }
+          options={[
+            { value: "all", label: m.all_projects() },
+            ...(projects.data ?? []).map((p) => ({
+              value: String(p.id),
+              label: p.path,
+              mono: true,
+            })),
+          ]}
+          class="w-full sm:w-48"
+        />
+        <AuthorSelect
+          {...window(search().range)}
+          value={author()}
+          onChange={(value) => filter({ author: value })}
+        />
+      </FilterBar>
       <div class="px-5">
         <AuthorNotice author={author()} />
       </div>
@@ -439,7 +448,25 @@ function FinishedRuns() {
           >
             <Show
               when={list.data.rows.length > 0}
-              fallback={<EmptyState title={m.runs_finished_none()} />}
+              fallback={
+                <Show
+                  when={filtered()}
+                  fallback={<EmptyState title={m.runs_finished_none()} />}
+                >
+                  <FilteredEmptyState
+                    title={m.runs_finished_none_filtered()}
+                    onClear={() =>
+                      filter({
+                        project: undefined,
+                        state: undefined,
+                        stopReason: undefined,
+                        attention: undefined,
+                        author: undefined,
+                      })
+                    }
+                  />
+                </Show>
+              }
             >
               <RunList
                 runs={list.data.rows.map((run) => ({

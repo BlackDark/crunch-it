@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/solid-router";
 import { createMemo, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 
@@ -26,5 +27,22 @@ export function ProjectPath(props: { path: string; class?: string }) {
       </Show>
       <span class="max-w-full shrink-0 truncate">{parts().name}</span>
     </span>
+  );
+}
+
+/** A Project's path linking to its page. */
+export function ProjectLink(props: {
+  id: number;
+  path: string;
+  class?: string;
+}) {
+  return (
+    <Link
+      to="/projects/$id"
+      params={{ id: String(props.id) }}
+      class={cn("min-w-0 rounded-sm hover:text-accent-ink", props.class)}
+    >
+      <ProjectPath path={props.path} class="text-[0.93em]" />
+    </Link>
   );
 }

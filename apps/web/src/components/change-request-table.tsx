@@ -6,8 +6,10 @@ import type {
   ChangeRequestRow,
   ChangeRequestSort,
 } from "../lib/api.ts";
-import { count, relative, usd } from "../lib/format.ts";
+import { cost, count, relative } from "../lib/format.ts";
+import { runsCount } from "../lib/labels.ts";
 import { m } from "../paraglide/messages.js";
+import { ChangeRequestTitle } from "./change-request-title.tsx";
 import { Icon } from "./icon.tsx";
 import { Pager } from "./pager.tsx";
 import { ProjectPath } from "./project-path.tsx";
@@ -19,41 +21,41 @@ type Sorting = {
   onSort: (sort: ChangeRequestSort, dir: "asc" | "desc") => void;
 };
 
-const cost = (value: number, lower: boolean) =>
-  `${lower ? "≥ " : ""}${usd(value)}`;
-
-/** The title, or `!iid` when only comments were received. */
+/** The title, or "Untitled" when only comments were received. */
 function Title(props: { row: ChangeRequestRow }) {
   return (
     <Link
       to="/change-requests/$id"
       params={{ id: String(props.row.id) }}
-      class="group flex min-w-0 items-baseline gap-2"
+      class="block min-w-0 rounded-sm text-ink hover:text-accent-ink"
     >
-      <span class="shrink-0 font-mono text-[13px] text-ink-3">
-        !{props.row.iid}
-      </span>
-      <span class="truncate text-ink group-hover:text-accent-ink">
-        {props.row.title ?? ""}
-      </span>
+      <ChangeRequestTitle
+        iid={props.row.iid}
+        title={props.row.title}
+        iidClass="text-ink-3"
+      />
     </Link>
   );
 }
 
-/** `@name`; "unknown" without one; a dash where the viewer may not see it. */
+/** `@name`; the placeholder when unknown or hidden from the viewer. */
 function Author(props: { row: ChangeRequestRow }) {
   return (
     <Show
       when={"author" in props.row}
       fallback={
         <span class="text-ink-3" title={m.author_hidden()}>
-          —
+          {m.placeholder()}
         </span>
       }
     >
       <Show
         when={props.row.author}
-        fallback={<span class="text-ink-3">{m.author_unknown()}</span>}
+        fallback={
+          <span class="text-ink-3" title={m.author_unknown()}>
+            {m.placeholder()}
+          </span>
+        }
         keyed
       >
         {(name) => <span class="text-ink-2">@{name}</span>}
@@ -74,6 +76,8 @@ export function ChangeRequestTable(
     showProject?: boolean;
     /** An author column, with `showAuthors` on. */
     showAuthor?: boolean;
+    /** Show only the first rows, without paging. */
+    limit?: number;
   },
 ) {
   const header = (
@@ -116,17 +120,22 @@ export function ChangeRequestTable(
       </button>
     </th>
   );
-  // An author column takes the room of Findings, last Run and total cost on laptops.
+  // Below 1280px the Project and author make room for the sort columns; an
+  // author column also takes the room of Findings, last Run and total cost.
   const findingsHidden = () =>
     props.showAuthor ? "max-2xl:hidden" : "max-xl:hidden";
   const laterHidden = () =>
     props.showAuthor ? "max-2xl:hidden" : "max-lg:hidden";
+  const rows = () =>
+    props.limit === undefined
+      ? props.page.rows
+      : props.page.rows.slice(0, props.limit);
 
   return (
     <>
       {/* Phones: one card per Change Request */}
       <ul class="divide-y divide-line border-t border-line md:hidden">
-        <For each={props.page.rows} keyed={(row) => row.id}>
+        <For each={rows()} keyed={(row) => row.id}>
           {(row) => (
             <li class="px-5 py-3">
               <div class="flex items-baseline justify-between gap-3">
@@ -143,9 +152,7 @@ export function ChangeRequestTable(
                 <Show when={props.showProject}>
                   <ProjectPath path={row().projectPath} class="min-w-0" />
                 </Show>
-                <span>
-                  {count(row().runs)} {m.col_runs().toLowerCase()}
-                </span>
+                <span>{runsCount(row().runs)}</span>
                 <span>
                   {m.col_total_cost()}{" "}
                   {cost(row().totalCost, row().totalIsLowerBound)}
@@ -166,13 +173,13 @@ export function ChangeRequestTable(
               <Show when={props.showProject}>
                 <th
                   scope="col"
-                  class="px-3 py-2.5 text-left font-medium max-lg:hidden"
+                  class="px-3 py-2.5 text-left font-medium max-xl:hidden"
                 >
                   {m.col_project()}
                 </th>
               </Show>
               <Show when={props.showAuthor}>
-                {header("author", m.col_author(), "", "text-left")}
+                {header("author", m.col_author(), "max-xl:hidden", "text-left")}
               </Show>
               <th scope="col" class="px-3 py-2.5 text-left font-medium">
                 {m.col_state()}
@@ -185,14 +192,14 @@ export function ChangeRequestTable(
             </tr>
           </thead>
           <tbody class="divide-y divide-line tabular">
-            <For each={props.page.rows} keyed={(row) => row.id}>
+            <For each={rows()} keyed={(row) => row.id}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
                   <td class="max-w-[28rem] py-2.5 pr-3 pl-5">
                     <Title row={row()} />
                   </td>
                   <Show when={props.showProject}>
-                    <td class="max-w-[16rem] px-3 py-2.5 max-lg:hidden">
+                    <td class="max-w-[16rem] px-3 py-2.5 max-xl:hidden">
                       <Link
                         to="/projects/$id"
                         params={{ id: String(row().projectId) }}
@@ -206,7 +213,7 @@ export function ChangeRequestTable(
                     </td>
                   </Show>
                   <Show when={props.showAuthor}>
-                    <td class="max-w-[12rem] truncate px-3 py-2.5">
+                    <td class="max-w-[12rem] truncate px-3 py-2.5 max-xl:hidden">
                       <Author row={row()} />
                     </td>
                   </Show>
@@ -241,12 +248,14 @@ export function ChangeRequestTable(
           </tbody>
         </table>
       </div>
-      <Pager
-        total={props.page.total}
-        pageSize={props.page.pageSize}
-        page={props.pageNumber}
-        onPage={props.onPage}
-      />
+      <Show when={props.limit === undefined}>
+        <Pager
+          total={props.page.total}
+          pageSize={props.page.pageSize}
+          page={props.pageNumber}
+          onPage={props.onPage}
+        />
+      </Show>
     </>
   );
 }

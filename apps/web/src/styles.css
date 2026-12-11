@@ -143,3 +143,20 @@
 .u-legend {
   display: none;
 }
+
+@keyframes progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* A focus ring inside the element, for rows that fill a card's width. */
+@utility focus-inset {
+  &:focus-visible {
+    outline-offset: -2px;
+    border-radius: 0.5rem;
+  }
+}

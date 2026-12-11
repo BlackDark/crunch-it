@@ -11,11 +11,21 @@ export function RuleField(props: {
   onSubmit?: () => void;
   autofocus?: boolean;
   class?: string;
+  /** Show the "Rule" label, where nothing else names the field. */
+  labelled?: boolean;
 }) {
   const left = () => maxRuleLength - props.value.trim().length;
   return (
     <label class={cn("block", props.class)}>
-      <span class="sr-only">{m.learning_rule()}</span>
+      <span
+        class={
+          props.labelled
+            ? "mb-1.5 block text-xs font-medium text-ink-2"
+            : "sr-only"
+        }
+      >
+        {m.learning_rule()}
+      </span>
       <textarea
         value={props.value}
         rows={4}
@@ -29,7 +39,7 @@ export function RuleField(props: {
             props.onSubmit?.();
           }
         }}
-        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus:ring-2 focus:ring-accent"
+        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-accent"
       />
       <span
         class={cn(

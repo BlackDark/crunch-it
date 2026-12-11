@@ -34,6 +34,7 @@ export function NewLearning(props: {
       <Loading fallback={<Skeleton class="h-48 rounded-lg" />}>
         <Form
           projects={props.projects}
+          onCancel={() => setOpen(false)}
           onCreated={(id) => {
             setOpen(false);
             props.onCreated(id);
@@ -44,7 +45,11 @@ export function NewLearning(props: {
   );
 }
 
-function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
+function Form(props: {
+  projects: Project[];
+  onCreated: (id: number) => void;
+  onCancel: () => void;
+}) {
   // Group roles are read from the Forge, so only once the dialog opens.
   const groups = useQuery(() => groupsQuery());
   const create = useCreateLearning();
@@ -62,8 +67,10 @@ function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
         label: m.learning_owner_group({ path: g.path }),
       })),
   ];
+  // A single place to add it to is picked already; among several, the user picks.
   const [owner, setOwner] = createSignal<string>();
-  const chosen = () => owner() ?? owners()[0]?.value;
+  const chosen = () =>
+    owner() ?? (owners().length === 1 ? owners()[0]?.value : undefined);
   const [text, setText] = createSignal("");
   const submit = () => {
     const value = chosen();
@@ -97,7 +104,7 @@ function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
         }}
       >
         <div class="grid gap-1.5">
-          <span class="text-xs font-medium text-ink-2">
+          <span class="text-xs font-medium text-ink-2" aria-hidden="true">
             {m.learning_new_owner()}
           </span>
           <Select
@@ -105,6 +112,7 @@ function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
             value={chosen() ?? ""}
             options={owners()}
             onChange={setOwner}
+            placeholder={m.learning_new_owner_placeholder()}
             class="w-full"
             inline
           />
@@ -113,7 +121,7 @@ function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
           value={text()}
           onInput={setText}
           onSubmit={submit}
-          autofocus
+          labelled
         />
         <Show when={create.isError && create.error}>
           {(error) => (
@@ -127,10 +135,11 @@ function Form(props: { projects: Project[]; onCreated: (id: number) => void }) {
           )}
         </Show>
         <div class="flex justify-end gap-2">
+          <Button onClick={() => props.onCancel()}>{m.action_cancel()}</Button>
           <Button
             type="submit"
             variant="primary"
-            disabled={!ruleReady(text()) || create.isPending}
+            disabled={!chosen() || !ruleReady(text()) || create.isPending}
           >
             {create.isPending ? m.action_working() : m.learning_new_create()}
           </Button>

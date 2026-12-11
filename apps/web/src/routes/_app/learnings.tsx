@@ -15,7 +15,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
-  Search,
+  SearchX,
   Users,
   X,
 } from "lucide";
@@ -28,15 +28,17 @@ import {
   Show,
 } from "solid-js";
 import { z } from "zod";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { NewLearning } from "../../components/new-learning.tsx";
+import { Page, PageHeader } from "../../components/page.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RuleField, ruleReady } from "../../components/rule-field.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button, buttonVariants } from "../../components/ui/button.tsx";
 import { Card } from "../../components/ui/card.tsx";
+import { menuContentClass, menuItemClass } from "../../components/ui/menu.tsx";
+import { SearchInput } from "../../components/ui/search-input.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
@@ -155,6 +157,8 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
     }
     return out;
   });
+  /** A search or Project filter, which the state tabs' counts already reflect. */
+  const filtered = () => Boolean(search().q || project());
   const visible = createMemo(() =>
     scoped().filter(
       (l) => search().state === "all" || l.state === search().state,
@@ -200,28 +204,17 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
         >
           <div class="grid gap-3 border-b border-line p-3">
             <div class="flex gap-2">
-              <label class="relative min-w-0 flex-1">
-                <span class="sr-only">{m.learnings_search()}</span>
-                <Icon
-                  icon={Search}
-                  class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
-                />
-                <input
-                  type="search"
-                  placeholder={m.learnings_search()}
-                  value={search().q ?? ""}
-                  onInput={(e) =>
-                    navigate({
-                      search: (prev) => ({
-                        ...prev,
-                        q: e.currentTarget.value || undefined,
-                      }),
-                      replace: true,
-                    })
-                  }
-                  class="h-9 w-full rounded-lg bg-raised pr-3 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus:ring-2 focus:ring-accent"
-                />
-              </label>
+              <SearchInput
+                label={m.learnings_search()}
+                value={search().q ?? ""}
+                onInput={(value) =>
+                  navigate({
+                    search: (prev) => ({ ...prev, q: value || undefined }),
+                    replace: true,
+                  })
+                }
+                class="min-w-0 flex-1"
+              />
               <Select
                 label={m.col_project()}
                 value={String(project()?.id ?? "all")}
@@ -297,14 +290,39 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
               fallback={
                 <li>
                   <EmptyState
-                    icon={NotebookPen}
+                    icon={filtered() ? SearchX : NotebookPen}
                     title={
-                      search().state === "pending"
-                        ? m.pending_none()
-                        : m.learnings_none()
+                      filtered()
+                        ? m.learnings_none()
+                        : search().state === "pending"
+                          ? m.pending_none()
+                          : m.learnings_state_none()
                     }
                   >
-                    <Show when={search().state !== "all" && counts().all > 0}>
+                    <Show when={filtered()}>
+                      <Button
+                        size="sm"
+                        class="mt-4"
+                        onClick={() =>
+                          navigate({
+                            search: (prev) => ({
+                              ...prev,
+                              q: undefined,
+                              project: undefined,
+                            }),
+                          })
+                        }
+                      >
+                        {m.filters_clear()}
+                      </Button>
+                    </Show>
+                    <Show
+                      when={
+                        !filtered() &&
+                        search().state !== "all" &&
+                        counts().all > 0
+                      }
+                    >
                       <Button
                         size="sm"
                         variant="secondary"
@@ -333,7 +351,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                       search().id === learning().id ? "true" : undefined
                     }
                     class={cn(
-                      "relative block px-4 py-3 outline-none transition-colors hover:bg-raised/60 focus-visible:bg-raised",
+                      "focus-inset relative block px-4 py-3 transition-colors hover:bg-raised/60",
                       search().id === learning().id &&
                         "bg-accent-soft/60 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent hover:bg-accent-soft/80",
                     )}
@@ -465,14 +483,14 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
               who: `@${learning().confirmedBy}`,
             })
           : dateTime(learning().confirmedAt as string)
-        : "—",
+        : m.placeholder(),
       mono: false,
     },
     {
       label: m.learning_applied(),
       value: learning().lastAppliedAt
         ? dateTime(learning().lastAppliedAt as string)
-        : m.learning_never(),
+        : m.placeholder(),
       mono: false,
     },
   ];
@@ -584,7 +602,10 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
               </p>
             }
           >
-            <Show when={learning().state === "pending"}>
+            {/* While editing, Save is the one primary action. */}
+            <Show
+              when={learning().state === "pending" && draft() === undefined}
+            >
               <Button
                 variant="primary"
                 disabled={action.isPending}
@@ -596,7 +617,9 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
             </Show>
             <Show
               when={
-                learning().state === "pending" || learning().state === "active"
+                draft() === undefined &&
+                (learning().state === "pending" ||
+                  learning().state === "active")
               }
             >
               <Button
@@ -614,8 +637,9 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
             </Show>
             <Show
               when={
-                learning().state === "disabled" ||
-                learning().state === "expired"
+                draft() === undefined &&
+                (learning().state === "disabled" ||
+                  learning().state === "expired")
               }
             >
               <Button
@@ -758,7 +782,7 @@ function Detail(props: { learning: Learning; onBack: () => void }) {
           )}
         </Show>
 
-        <dl class="mt-8 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6">
+        <dl class="mt-8 grid max-w-3xl grid-cols-1 gap-x-6 gap-y-4 border-t border-line pt-6 sm:grid-cols-2">
           <For each={meta()} keyed={(item) => item.label}>
             {(item) => (
               <div class="min-w-0">
@@ -792,7 +816,7 @@ function PromoteMenu(props: { learning: Learning }) {
         {promote.isPending ? m.action_working() : m.action_promote()}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="z-50 min-w-64 rounded-xl bg-surface p-1.5 text-sm shadow-xl ring-1 ring-line-strong outline-none">
+        <DropdownMenu.Content class={cn(menuContentClass, "min-w-64")}>
           <p class="px-2.5 pt-1.5 pb-2 text-xs text-ink-2">
             {m.action_promote_hint()}
           </p>
@@ -841,7 +865,7 @@ function PromoteTargets(props: {
         <DropdownMenu.Item
           disabled={!group().canEdit}
           onSelect={() => props.onPick(group().path)}
-          class="flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 font-mono text-[13px] outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-raised"
+          class={cn(menuItemClass, "font-mono text-[13px]")}
         >
           <Icon icon={Users} class="text-ink-3" />
           <span class="flex-1 truncate">{group().path}</span>

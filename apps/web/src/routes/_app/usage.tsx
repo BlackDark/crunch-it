@@ -11,7 +11,6 @@ import {
   Show,
 } from "solid-js";
 import { z } from "zod";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
 import {
   AuthorNotice,
   AuthorSelect,
@@ -24,7 +23,18 @@ import {
   ModelBreakdown,
   ModelCostTable,
 } from "../../components/model-costs.tsx";
-import { EmptyState, ErrorState } from "../../components/states.tsx";
+import {
+  FilterBar,
+  Page,
+  PageHeader,
+  RangeFilter,
+} from "../../components/page.tsx";
+import { Stat, Stats } from "../../components/stat.tsx";
+import {
+  EmptyState,
+  ErrorState,
+  FilteredEmptyState,
+} from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Segmented } from "../../components/ui/segmented.tsx";
@@ -39,7 +49,16 @@ import {
   usageQuery,
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { compact, count, shortDay, usd, usdAxis } from "../../lib/format.ts";
+import {
+  compact,
+  cost,
+  count,
+  shortDay,
+  usd,
+  usdAxis,
+  usdHeadline,
+} from "../../lib/format.ts";
+import { findingsCount, runsCount, tokensCount } from "../../lib/labels.ts";
 import { dayMs, isoDay, ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
@@ -143,63 +162,58 @@ function UsagePage() {
   return (
     <Page>
       <PageHeader title={m.usage_title()} subtitle={m.usage_subtitle()} />
-      <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          label={m.range_label()}
-          value={search().range}
-          onChange={(range) =>
-            navigate({ search: (prev) => ({ ...prev, range }) })
+      <FilterBar
+        range={
+          <RangeFilter
+            value={search().range}
+            onChange={(range) =>
+              navigate({ search: (prev) => ({ ...prev, range }) })
+            }
+          />
+        }
+      >
+        <Select
+          label={m.col_project()}
+          value={String(project()?.id ?? "all")}
+          onChange={(value) =>
+            navigate({
+              search: (prev) => ({
+                ...prev,
+                project: value === "all" ? undefined : Number(value),
+              }),
+            })
           }
           options={[
-            { value: "7", label: m.range_7() },
-            { value: "30", label: m.range_30() },
-            { value: "90", label: m.range_90() },
-            { value: "month", label: m.range_month() },
+            { value: "all", label: m.all_projects() },
+            ...(projects.data ?? []).map((p) => ({
+              value: String(p.id),
+              label: p.path,
+              mono: true,
+            })),
           ]}
+          class="w-full sm:w-48"
         />
-        <div class="flex flex-wrap items-center gap-3">
-          <Select
-            label={m.col_project()}
-            value={String(project()?.id ?? "all")}
-            onChange={(value) =>
-              navigate({
-                search: (prev) => ({
-                  ...prev,
-                  project: value === "all" ? undefined : Number(value),
-                }),
-              })
-            }
-            options={[
-              { value: "all", label: m.all_projects() },
-              ...(projects.data ?? []).map((p) => ({
-                value: String(p.id),
-                label: p.path,
-                mono: true,
-              })),
-            ]}
-            class="w-48"
-          />
-          <AuthorSelect
-            {...window(search().range)}
-            value={author()}
-            onChange={(value) =>
-              navigate({ search: (prev) => ({ ...prev, author: value }) })
-            }
-          />
-          <Segmented
-            label={m.by_label()}
-            value={search().by}
-            onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
-            options={[
-              { value: "project", label: m.by_project() },
-              { value: "group", label: m.by_group() },
-              { value: "day", label: m.by_day() },
-              { value: "model", label: m.by_model() },
-              { value: "purpose", label: m.by_purpose() },
-            ]}
-          />
-        </div>
-      </div>
+        <AuthorSelect
+          {...window(search().range)}
+          value={author()}
+          onChange={(value) =>
+            navigate({ search: (prev) => ({ ...prev, author: value }) })
+          }
+        />
+        <Segmented
+          label={m.by_label()}
+          value={search().by}
+          onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
+          options={[
+            { value: "project", label: m.by_project() },
+            { value: "group", label: m.by_group() },
+            { value: "day", label: m.by_day() },
+            { value: "model", label: m.by_model() },
+            { value: "purpose", label: m.by_purpose() },
+          ]}
+          class="col-span-2 max-sm:flex max-sm:[&>*]:flex-1 max-sm:[&>*]:px-1"
+        />
+      </FilterBar>
       <AuthorNotice author={author()} />
       <Errored
         fallback={(error, reset) => (
@@ -226,7 +240,23 @@ function UsagePage() {
               when={usage.data.length > 0}
               fallback={
                 <Card>
-                  <EmptyState title={m.usage_none()} />
+                  <Show
+                    when={project() || author()}
+                    fallback={<EmptyState title={m.usage_none()} />}
+                  >
+                    <FilteredEmptyState
+                      title={m.usage_none()}
+                      onClear={() =>
+                        navigate({
+                          search: (prev) => ({
+                            ...prev,
+                            project: undefined,
+                            author: undefined,
+                          }),
+                        })
+                      }
+                    />
+                  </Show>
                 </Card>
               }
             >
@@ -310,27 +340,22 @@ function Totals(props: { rows: UsageRow[] }) {
   const items = () => [
     {
       label: m.usage_total_cost(),
-      value: `${lower() ? "≥ " : ""}${usd(sum((r) => r.cost_usd))}`,
+      value: cost(
+        sum((r) => r.cost_usd),
+        lower(),
+        usdHeadline,
+      ),
     },
     { label: m.usage_total_runs(), value: count(sum(runsOf)) },
     { label: m.usage_total_tokens(), value: compact(sum(tokensOf)) },
     { label: m.usage_total_findings(), value: count(sum(findingsOf)) },
   ];
   return (
-    <Card class="grid grid-cols-2 divide-line max-lg:[&>*:nth-child(n+3)]:border-t lg:grid-cols-4 lg:divide-x">
+    <Stats>
       <For each={items()} keyed={(item) => item.label}>
-        {(item) => (
-          <div class="border-line px-4 py-3 max-lg:odd:border-r sm:px-5 sm:py-4">
-            <div class="text-xs font-medium text-ink-2 sm:text-[13px]">
-              {item().label}
-            </div>
-            <div class="mt-0.5 text-xl font-semibold tracking-tight tabular sm:mt-1 sm:text-2xl">
-              {item().value}
-            </div>
-          </div>
-        )}
+        {(item) => <Stat label={item().label} value={item().value} />}
       </For>
-    </Card>
+    </Stats>
   );
 }
 
@@ -355,8 +380,8 @@ function DailyColumns(props: {
         partial: day === props.until,
         details: row
           ? [
-              m.chart_runs({ count: runsOf(row) }),
-              `${compact(tokensOf(row))} ${m.col_tokens().toLowerCase()}`,
+              m.chart_runs({ count: runsOf(row), n: count(runsOf(row)) }),
+              tokensCount(tokensOf(row)),
             ]
           : [],
       });
@@ -503,8 +528,7 @@ function UsageTable(props: {
                   </KeyLink>
                 </span>
                 <span class="text-sm font-semibold tabular">
-                  {row().cost_is_lower_bound ? "≥ " : ""}
-                  {usd(row().cost_usd)}
+                  {cost(row().cost_usd, row().cost_is_lower_bound)}
                 </span>
               </div>
               <Show when={props.by !== "day"}>
@@ -516,15 +540,9 @@ function UsageTable(props: {
                 </div>
               </Show>
               <div class="mt-2 flex gap-4 text-xs text-ink-2 tabular">
-                <span>
-                  {count(runsOf(row()))} {m.col_runs().toLowerCase()}
-                </span>
-                <span>
-                  {compact(tokensOf(row()))} {m.col_tokens().toLowerCase()}
-                </span>
-                <span>
-                  {count(findingsOf(row()))} {m.col_findings().toLowerCase()}
-                </span>
+                <span>{runsCount(runsOf(row()))}</span>
+                <span>{tokensCount(tokensOf(row()))}</span>
+                <span>{findingsCount(findingsOf(row()))}</span>
               </div>
             </li>
           )}
@@ -642,9 +660,8 @@ function UsageTable(props: {
                           style={{ width: `${share(row())}%` }}
                         />
                       </div>
-                      <span class="w-20">
-                        {row().cost_is_lower_bound ? "≥ " : ""}
-                        {usd(row().cost_usd)}
+                      <span class="w-24">
+                        {cost(row().cost_usd, row().cost_is_lower_bound)}
                       </span>
                     </div>
                   </td>

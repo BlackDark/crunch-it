@@ -1,20 +1,21 @@
 import { useQuery } from "@tanstack/solid-query";
-import { createFileRoute, Link } from "@tanstack/solid-router";
-import { ChevronLeft, ExternalLink } from "lucide";
+import { createFileRoute } from "@tanstack/solid-router";
+import { ExternalLink } from "lucide";
 import { Errored, Loading, Show } from "solid-js";
-import { Page, PageHeader } from "../../components/app-shell.tsx";
+import { useShowAuthors } from "../../components/author-filter.tsx";
 import { DetailError, Facts } from "../../components/detail.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
-import { ProjectPath } from "../../components/project-path.tsx";
+import { BackLink, Page, PageHeader } from "../../components/page.tsx";
+import { ProjectLink } from "../../components/project-path.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { ChangeRequestStateBadge } from "../../components/run-state.tsx";
-import { EmptyState } from "../../components/states.tsx";
+import { EmptyLine } from "../../components/states.tsx";
+import { buttonVariants } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { changeRequestQuery } from "../../lib/api.ts";
-import { count, usd } from "../../lib/format.ts";
-import { changeRequestName } from "../../lib/labels.ts";
+import { cost, count } from "../../lib/format.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
@@ -22,25 +23,25 @@ export const Route = createFileRoute("/_app/change-requests/$id")({
   component: ChangeRequestPage,
 });
 
-const cost = (value: number, lower: boolean) =>
-  `${lower ? "≥ " : ""}${usd(value)}`;
-
 function ChangeRequestPage() {
   const retry = useRetry();
   const params = Route.useParams();
   const detail = useQuery(() => changeRequestQuery(Number(params().id)));
+  const showAuthors = useShowAuthors();
+  const author = () =>
+    showAuthors() && "author" in detail.data
+      ? (detail.data.author ?? null)
+      : undefined;
   return (
     <Page>
-      <Link
-        to="/change-requests"
-        class="mb-3 inline-flex items-center gap-1 text-[13px] font-medium text-ink-2 hover:text-ink"
-      >
-        <Icon icon={ChevronLeft} class="size-3.5" />
-        {m.cr_title()}
-      </Link>
       <Errored
         fallback={(error, reset) => (
-          <DetailError error={error()} retry={() => retry(reset)} />
+          <>
+            <BackLink to="/change-requests" class="mb-4">
+              {m.cr_title()}
+            </BackLink>
+            <DetailError error={error()} retry={() => retry(reset)} />
+          </>
         )}
       >
         <Loading
@@ -53,14 +54,43 @@ function ChangeRequestPage() {
           }
         >
           <PageHeader
-            title={changeRequestName(detail.data)}
-            subtitle={detail.data.project.path}
+            back={<BackLink to="/change-requests">{m.cr_title()}</BackLink>}
+            title={
+              <>
+                <span class="mr-2 font-mono font-medium text-ink-3">
+                  !{detail.data.iid}
+                </span>
+                <Show
+                  when={detail.data.title}
+                  fallback={
+                    <span class="font-normal italic text-ink-3">
+                      {m.untitled()}
+                    </span>
+                  }
+                >
+                  {detail.data.title}
+                </Show>
+              </>
+            }
+            badge={<ChangeRequestStateBadge state={detail.data.state} />}
+            subtitle={
+              <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <ProjectLink
+                  id={detail.data.project.id}
+                  path={detail.data.project.path}
+                />
+                <Show when={author() !== undefined}>
+                  <span aria-hidden="true">·</span>
+                  <span>{author() ? `@${author()}` : m.author_unknown()}</span>
+                </Show>
+              </span>
+            }
           >
             <a
               href={detail.data.forgeUrl}
               target="_blank"
               rel="noreferrer"
-              class="flex items-center gap-1.5 text-[13px] font-medium text-accent-ink hover:underline"
+              class={buttonVariants({ variant: "secondary", size: "sm" })}
             >
               {m.forge_open()}
               <Icon icon={ExternalLink} class="size-3.5" />
@@ -70,45 +100,33 @@ function ChangeRequestPage() {
             <Facts
               items={[
                 {
-                  label: m.col_state(),
-                  value: <ChangeRequestStateBadge state={detail.data.state} />,
-                },
-                {
-                  label: m.col_project(),
-                  value: (
-                    <Link
-                      to="/projects/$id"
-                      params={{ id: String(detail.data.project.id) }}
-                      class="hover:text-accent-ink"
-                    >
-                      <ProjectPath
-                        path={detail.data.project.path}
-                        class="text-[13px]"
-                      />
-                    </Link>
-                  ),
-                },
-                {
                   label: m.cr_total_cost(),
                   value: cost(
                     detail.data.totalCost,
                     detail.data.totalIsLowerBound,
                   ),
                 },
+                { label: m.col_runs(), value: count(detail.data.runs.length) },
                 {
                   label: m.cr_findings(),
-                  value: `${count(detail.data.findings.open)} ${m.col_open().toLowerCase()} · ${count(detail.data.findings.fixed)} ${m.col_fixed().toLowerCase()} · ${count(detail.data.findings.dismissed)} ${m.col_dismissed().toLowerCase()}`,
+                  value: m.cr_findings_states({
+                    open: count(detail.data.findings.open),
+                    fixed: count(detail.data.findings.fixed),
+                    dismissed: count(detail.data.findings.dismissed),
+                  }),
                 },
               ]}
             />
             <Card>
               <CardHeader
                 title={m.cr_runs_title()}
-                subtitle={m.cr_runs_subtitle()}
+                subtitle={
+                  detail.data.runs.length > 0 ? m.cr_runs_subtitle() : undefined
+                }
               />
               <Show
                 when={detail.data.runs.length > 0}
-                fallback={<EmptyState title={m.usage_none()} />}
+                fallback={<EmptyLine>{m.cr_runs_none()}</EmptyLine>}
               >
                 <RunList runs={detail.data.runs} />
               </Show>
@@ -116,12 +134,17 @@ function ChangeRequestPage() {
             <Card>
               <CardHeader
                 title={m.models_title()}
-                subtitle={m.cr_models_subtitle()}
+                subtitle={
+                  detail.data.models.length > 0
+                    ? m.cr_models_subtitle()
+                    : undefined
+                }
               />
               <ModelCostView
                 by="model"
                 rows={detail.data.models}
                 pairs={detail.data.pairs}
+                empty={m.cr_models_none()}
               />
             </Card>
           </div>

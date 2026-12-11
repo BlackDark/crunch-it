@@ -1,4 +1,5 @@
 import { m } from "../paraglide/messages.js";
+import { compact, count } from "./format.ts";
 
 const pick = (labels: Record<string, () => string>, key: string | null) =>
   (key !== null && labels[key]?.()) || (key ?? "");
@@ -56,9 +57,9 @@ export const triggerLabel = (kind: string) =>
 /** Stop reasons are codes the docs list; shown as words. */
 export const stopReasonLabel = (reason: string) => reason.replaceAll("_", " ");
 
-/** "!12 Fix totals", or "!12" without a stored title. */
+/** "!12 Fix totals", or "!12 Untitled" without a stored title. */
 export const changeRequestName = (cr: { iid: number; title: string | null }) =>
-  cr.title ? `!${cr.iid} ${cr.title}` : `!${cr.iid}`;
+  `!${cr.iid} ${cr.title || m.untitled()}`;
 
 /** Why a Run waits, in words. */
 export const waitingReasonLabel = (run: {
@@ -77,3 +78,15 @@ export const waitingReasonLabel = (run: {
     },
     run.reason,
   );
+
+/** "1 Run", "12 Runs". */
+export const runsCount = (value: number) =>
+  m.count_runs({ count: value, n: count(value) });
+
+/** "1 Finding", "12 Findings". */
+export const findingsCount = (value: number) =>
+  m.count_findings({ count: value, n: count(value) });
+
+/** "1 token", "751.2K tokens". */
+export const tokensCount = (value: number) =>
+  m.count_tokens({ count: value, n: compact(value) });
