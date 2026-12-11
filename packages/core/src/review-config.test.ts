@@ -172,6 +172,10 @@ describe("readConfigLayer", () => {
     expect(notice("unknownKey: 1\n")).toContain(
       "`unknownKey` is not a setting",
     );
+    for (const value of ["42", '""'])
+      expect(notice(`language: ${value}\n`)).toContain(
+        "`language` must be non-empty text",
+      );
   });
 
   it("treats an empty file as an empty layer", () => {

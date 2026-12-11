@@ -187,7 +187,7 @@ function accepted(schema: KeySchema) {
     return `must be a whole number from ${schema.minimum ?? (schema.exclusiveMinimum ?? -1) + 1}`;
   if (schema.type === "boolean") return "must be true or false";
   if (schema.type === "string")
-    return schema.minLength ? "must not be empty" : "must be text";
+    return schema.minLength ? "must be non-empty text" : "must be text";
   if (schema.type === "array") return "must be a list";
   return undefined;
 }
