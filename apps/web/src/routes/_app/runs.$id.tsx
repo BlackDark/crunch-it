@@ -76,17 +76,22 @@ function QueueReason(props: { id: number; state: string }) {
   }));
   const reason = () => {
     if (!active() || !queue.isSuccess) return undefined;
-    const waiting = queue.data.waiting.find((run) => run.id === props.id);
+    // The two queries refresh apart: show only a reason that matches the
+    // state beside it.
+    const running = props.state === "running" || props.state === "publishing";
+    const waiting =
+      !running && queue.data.waiting.find((run) => run.id === props.id);
     if (waiting)
       return {
         text: waitingReasonLabel(waiting),
         warn: waiting.reason === "worker_lost",
       };
-    const running = queue.data.running.find((run) => run.id === props.id);
-    return running
+    const onWorker =
+      running && queue.data.running.find((run) => run.id === props.id);
+    return onWorker
       ? {
-          text: running.worker
-            ? m.run_on_worker({ worker: running.worker })
+          text: onWorker.worker
+            ? m.run_on_worker({ worker: onWorker.worker })
             : m.runs_running_subtitle(),
           warn: false,
         }

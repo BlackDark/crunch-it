@@ -257,6 +257,7 @@
   "project_runs_title": "Recent Runs",
   "project_changes_title": "Change Requests",
   "project_changes_subtitle": "The 10 that cost most in the last 30 days",
+  "project_changes_subtitle_sorted": "The first 10 in this order, last 30 days",
   "not_found_title": "Not found",
   "not_found_body": "It does not exist, or you cannot see it.",
   "settings_title": "Effective settings",

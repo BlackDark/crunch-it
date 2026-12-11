@@ -231,11 +231,18 @@ export const finishedQuery = (
       ),
   });
 
+/** Refreshed every 5 seconds while the Run is queued or running, like the queue. */
 export const runQuery = (id: number) =>
   queryOptions({
     queryKey: ["run", id],
     queryFn: () =>
       read<RunDetail>(api.runs[":id"].$get({ param: { id: String(id) } })),
+    refetchInterval: (query) =>
+      ["queued", "retry_wait", "running", "publishing"].includes(
+        query.state.data?.state ?? "",
+      )
+        ? 5_000
+        : false,
   });
 
 export const projectQuery = (id: number) =>

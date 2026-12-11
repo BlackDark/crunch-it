@@ -42,14 +42,14 @@ export function usdHeadline(value: number) {
 }
 
 /**
- * A cost that may miss unpriced model calls: "≥ $1.20". Zero stays plain,
- * since nothing priced was spent.
+ * A cost that may miss unpriced model calls: "≥ $1.20". "≥ $0.00" means
+ * only unpriced calls, so the cost is unknown.
  */
 export const cost = (
   value: number,
   lowerBound: boolean,
   format: (value: number) => string = usd,
-) => `${lowerBound && value > 0 ? "≥ " : ""}${format(value)}`;
+) => `${lowerBound ? "≥ " : ""}${format(value)}`;
 
 /** Axis ticks: "$40", "$1.5K"; cents only below a dollar. */
 export const usdAxis = (value: number) =>

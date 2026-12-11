@@ -186,7 +186,11 @@ function ProjectBody(props: { id: number }) {
       <Card>
         <CardHeader
           title={m.project_changes_title()}
-          subtitle={m.project_changes_subtitle()}
+          subtitle={
+            sort().sort === "cost" && sort().dir === "desc"
+              ? m.project_changes_subtitle()
+              : m.project_changes_subtitle_sorted()
+          }
           actions={
             <Link
               to="/change-requests"
