@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.0](https://github.com/BlackDark/crunch-it/compare/v0.5.0...v0.6.0) (2026-12-11)
+
+
+### Features
+
+* cost per model and Purpose on Overview, Usage and the CLI ([#101](https://github.com/BlackDark/crunch-it/issues/101)) ([cfb240f](https://github.com/BlackDark/crunch-it/commit/cfb240fbbaac0178597e0ffaa48c4ddb28bc06cb)), closes [#84](https://github.com/BlackDark/crunch-it/issues/84)
+* **notes:** answer pause and resume, and box a paused merge request ([#94](https://github.com/BlackDark/crunch-it/issues/94)) ([fa40fb5](https://github.com/BlackDark/crunch-it/commit/fa40fb5aa7c2875d23c82873478a767dbafc1c8e)), closes [#80](https://github.com/BlackDark/crunch-it/issues/80)
+* **onboarding:** explain a hook set up with a secret token ([#95](https://github.com/BlackDark/crunch-it/issues/95)) ([9155ac1](https://github.com/BlackDark/crunch-it/commit/9155ac16cbd2faad47fae676b36f83f505cbf6ea))
+* optional Change Request author column and filter in the web app ([#104](https://github.com/BlackDark/crunch-it/issues/104)) ([2647447](https://github.com/BlackDark/crunch-it/commit/26474472e519191e504b09a46d8ca1d5c90095da))
+* Runs page with the queue, and queue and attention cards on Overview ([#105](https://github.com/BlackDark/crunch-it/issues/105)) ([49cf926](https://github.com/BlackDark/crunch-it/commit/49cf926d95ee5836c1ed134938d48bf95bc22350)), closes [#86](https://github.com/BlackDark/crunch-it/issues/86)
+* show a Project's effective settings and where each comes from ([#103](https://github.com/BlackDark/crunch-it/issues/103)) ([000ee73](https://github.com/BlackDark/crunch-it/commit/000ee7372f7b3ac063283d29e7b27b67c3e73620)), closes [#88](https://github.com/BlackDark/crunch-it/issues/88)
+* store the Purpose of model calls and Change Request titles ([#98](https://github.com/BlackDark/crunch-it/issues/98)) ([64faa13](https://github.com/BlackDark/crunch-it/commit/64faa13d5e0286dce8a879235e7ba5b290c8ec95)), closes [#83](https://github.com/BlackDark/crunch-it/issues/83)
+* **web:** add Change Request, Run and Project pages ([#102](https://github.com/BlackDark/crunch-it/issues/102)) ([be671a7](https://github.com/BlackDark/crunch-it/commit/be671a7f1ac4b359d669e4cb03c0705c29f6e1c8)), closes [#85](https://github.com/BlackDark/crunch-it/issues/85)
+
+
+### Bug Fixes
+
+* **engine:** fail fast on a model request the endpoint rejects ([#93](https://github.com/BlackDark/crunch-it/issues/93)) ([1847ef0](https://github.com/BlackDark/crunch-it/commit/1847ef04ebddece5e98b8f869c214a85256b4d1f))
+* **engine:** post only the reply handed to submit_reply ([a26856c](https://github.com/BlackDark/crunch-it/commit/a26856c6113cf3d91dcc7578f428fe80ea60e90b)), closes [#78](https://github.com/BlackDark/crunch-it/issues/78)
+* **publishing:** send the reviewer state only when it changes ([#91](https://github.com/BlackDark/crunch-it/issues/91)) ([0a3a6f0](https://github.com/BlackDark/crunch-it/commit/0a3a6f00848cd254575153b34d12284f1c8187d0))
+* **web:** polish every screen of the web app ([#107](https://github.com/BlackDark/crunch-it/issues/107)) ([1642a48](https://github.com/BlackDark/crunch-it/commit/1642a48d39bfe6dd5d8ee529f66cd02e208691cf))
+* **web:** second UI review pass on every screen ([#108](https://github.com/BlackDark/crunch-it/issues/108)) ([3e106ea](https://github.com/BlackDark/crunch-it/commit/3e106eaba8f447c59fefda150fa7601b511fb85d))
+
+
+### Documentation
+
+* define Purpose and defer web app follow-ups ([#89](https://github.com/BlackDark/crunch-it/issues/89)) ([74a9fdc](https://github.com/BlackDark/crunch-it/commit/74a9fdcebdb2eeda2c46680907fe4fb56546c99b))
+* run slow suites only when needed and compact the testing guide ([#100](https://github.com/BlackDark/crunch-it/issues/100)) ([c3b493a](https://github.com/BlackDark/crunch-it/commit/c3b493aac2ed276d0cf711f6b1ff0d636fb164be))
+
 ## [0.5.0](https://github.com/BlackDark/crunch-it/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
