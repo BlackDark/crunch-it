@@ -74,20 +74,31 @@ function QueueReason(props: { id: number; state: string }) {
     enabled: active(),
     throwOnError: false,
   }));
-  const waiting = () =>
-    active() && queue.isSuccess
-      ? queue.data.waiting.find((run) => run.id === props.id)
+  const reason = () => {
+    if (!active() || !queue.isSuccess) return undefined;
+    const waiting = queue.data.waiting.find((run) => run.id === props.id);
+    if (waiting)
+      return {
+        text: waitingReasonLabel(waiting),
+        warn: waiting.reason === "worker_lost",
+      };
+    const running = queue.data.running.find((run) => run.id === props.id);
+    return running
+      ? {
+          text: running.worker
+            ? m.run_on_worker({ worker: running.worker })
+            : m.runs_running_subtitle(),
+          warn: false,
+        }
       : undefined;
+  };
   return (
-    <Show when={waiting()}>
-      {(run) => (
+    <Show when={reason()}>
+      {(found) => (
         <span
-          class={[
-            "text-sm",
-            run().reason === "worker_lost" ? "text-warning-ink" : "text-ink-2",
-          ]}
+          class={["text-sm", found().warn ? "text-warning-ink" : "text-ink-2"]}
         >
-          {waitingReasonLabel(run())}
+          {found().text}
         </span>
       )}
     </Show>

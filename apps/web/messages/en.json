@@ -20,7 +20,7 @@
   "overview_title": "Overview",
   "overview_subtitle": "{month} · {count} Projects",
   "stat_spend": "Spend this month",
-  "stat_spend_lower": "A lower bound: some models have no price",
+  "stat_spend_lower": "Some models have no price",
   "stat_runs": "Runs this month",
   "stat_findings": "Findings this month",
   "stat_pending": "Pending Learnings",
@@ -293,10 +293,10 @@
   "runs_subtitle": "What is running, waiting and finished",
   "runs_running": "Running",
   "runs_running_subtitle": "On a worker now",
-  "runs_running_none": "Nothing is running in your Projects.",
+  "runs_running_none": "Nothing is running in the Projects you can see.",
   "runs_waiting": "Waiting",
   "runs_waiting_subtitle": "In the order workers pick them",
-  "runs_waiting_none": "Nothing is waiting in your Projects.",
+  "runs_waiting_none": "Nothing is waiting in the Projects you can see.",
   "runs_elsewhere": "{count} more in other Projects",
   "runs_hidden_ahead": [
     {
@@ -329,7 +329,7 @@
   "reason_blocked": "Blocked by Run #{id} on the same Change Request",
   "reason_leased": "A worker holds this Change Request",
   "queue_title": "Queue",
-  "queue_subtitle": "All Projects, including ones you cannot see",
+  "queue_subtitle": "Across all Projects",
   "queue_running": "Running",
   "queue_waiting": "Waiting",
   "queue_oldest": "Oldest wait",
@@ -399,5 +399,6 @@
   "cr_models_none": "No model calls yet.",
   "run_started_first": "Started",
   "project_runs_none": "No Runs in the last 30 days.",
-  "learnings_state_none": "No Learnings in this state."
+  "learnings_state_none": "No Learnings in this state.",
+  "run_on_worker": "On {worker}"
 }

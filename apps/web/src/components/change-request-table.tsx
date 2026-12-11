@@ -125,7 +125,7 @@ export function ChangeRequestTable(
   const findingsHidden = () =>
     props.showAuthor ? "max-2xl:hidden" : "max-xl:hidden";
   const laterHidden = () =>
-    props.showAuthor ? "max-2xl:hidden" : "max-lg:hidden";
+    props.showAuthor ? "max-lg:hidden xl:max-2xl:hidden" : "max-lg:hidden";
   const rows = () =>
     props.limit === undefined
       ? props.page.rows

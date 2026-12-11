@@ -223,6 +223,7 @@ function RunHeading(props: {
           iid={props.run.changeRequest.iid}
           title={props.run.changeRequest.title}
           class="text-sm text-ink group-hover:text-accent-ink"
+          iidClass="text-ink-3"
         />
       </span>
       <span class="mt-0.5 block truncate text-xs text-ink-3">
@@ -295,6 +296,8 @@ function WaitingRow(props: { run: WaitingRun }) {
             {props.run.state === "publishing"
               ? ` · ${runStateLabel(props.run.state)}`
               : ""}
+            {/* Phones: the time joins this line, leaving the title room. */}
+            <span class="text-ink-3 tabular sm:hidden"> · {when()}</span>
           </p>
           <Show when={props.run.error}>
             {(error) => (
@@ -311,7 +314,9 @@ function WaitingRow(props: { run: WaitingRun }) {
             )}
           </Show>
         </div>
-        <span class="shrink-0 text-xs text-ink-2 tabular">{when()}</span>
+        <span class="shrink-0 text-xs text-ink-2 tabular max-sm:hidden">
+          {when()}
+        </span>
       </div>
     </li>
   );

@@ -118,7 +118,7 @@ function ChangeRequestsPage() {
           label={m.cr_search()}
           value={typed()}
           onInput={onSearch}
-          class="col-span-2 sm:w-52"
+          class="sm:w-52"
         />
         <Select
           label={m.col_state()}

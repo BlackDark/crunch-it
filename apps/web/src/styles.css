@@ -74,6 +74,11 @@
     min-height: 100dvh;
   }
 
+  /* Accent before focus too, so a colour transition never flashes the text colour. */
+  * {
+    outline-color: var(--color-accent);
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
