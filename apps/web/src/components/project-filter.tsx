@@ -22,15 +22,20 @@ export function useProjectFilter(id: () => number | undefined) {
   };
 }
 
-/** Picks one Project, or all of them. */
+/**
+ * Picks one Project, or all of them. Disabled until the list has loaded, so a
+ * failed read cannot strand the viewer on all Projects with no way back.
+ */
 export function ProjectSelect(props: {
   projects: Project[];
   value: number | undefined;
   onChange: (id: number | undefined) => void;
   class?: string;
 }) {
+  const list = useQuery(() => projectsQuery());
   return (
     <Select
+      disabled={!list.isSuccess}
       label={m.col_project()}
       value={String(props.value ?? "all")}
       onChange={(value) =>
