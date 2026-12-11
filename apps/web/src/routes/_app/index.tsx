@@ -208,114 +208,121 @@ function OverviewBody() {
         </Card>
       </div>
 
+      {/* Two columns stacked on their own, so neither leaves a gap per row. */}
       <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
-        <Card class="lg:col-span-8">
-          <CardHeader
-            title={m.spend_title()}
-            subtitle={m.spend_subtitle()}
-            actions={<ArrowLink to="/usage">{m.nav_usage()}</ArrowLink>}
-          />
-          <Show
-            when={overview.data.monthByProject.length > 0}
-            fallback={<EmptyState title={m.spend_none()} class="py-10" />}
-          >
-            <div class="px-5 pb-4">
-              <div class="grid grid-cols-[minmax(0,1fr)_5rem] gap-x-4 border-b border-line pb-2 text-xs font-medium text-ink-3 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
-                <span>{m.col_project()}</span>
-                <span class="text-right max-sm:hidden">{m.col_runs()}</span>
-                <span class="text-right max-sm:hidden">{m.col_findings()}</span>
-                <span class="text-right">{m.col_cost()}</span>
-              </div>
-              <For
-                each={overview.data.monthByProject.slice(0, 8)}
-                keyed={(row) => row.path}
-              >
-                {(row) => (
-                  <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 border-b border-line py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
-                    <div class="min-w-0">
-                      <Show
-                        when={row().id}
-                        fallback={
-                          <ProjectPath path={row().path} class="text-[13px]" />
-                        }
-                      >
-                        {(id) => (
-                          <Link
-                            to="/projects/$id"
-                            params={{ id: String(id()) }}
-                            class="hover:text-accent-ink"
-                          >
+        <div class="grid grid-cols-1 gap-4 lg:col-span-8 lg:gap-6">
+          <Card>
+            <CardHeader
+              title={m.spend_title()}
+              subtitle={m.spend_subtitle()}
+              actions={<ArrowLink to="/usage">{m.nav_usage()}</ArrowLink>}
+            />
+            <Show
+              when={overview.data.monthByProject.length > 0}
+              fallback={<EmptyState title={m.spend_none()} class="py-10" />}
+            >
+              <div class="px-5 pb-4">
+                <div class="grid grid-cols-[minmax(0,1fr)_5rem] gap-x-4 border-b border-line pb-2 text-xs font-medium text-ink-3 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
+                  <span>{m.col_project()}</span>
+                  <span class="text-right max-sm:hidden">{m.col_runs()}</span>
+                  <span class="text-right max-sm:hidden">
+                    {m.col_findings()}
+                  </span>
+                  <span class="text-right">{m.col_cost()}</span>
+                </div>
+                <For
+                  each={overview.data.monthByProject.slice(0, 8)}
+                  keyed={(row) => row.path}
+                >
+                  {(row) => (
+                    <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 border-b border-line py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
+                      <div class="min-w-0">
+                        <Show
+                          when={row().id}
+                          fallback={
                             <ProjectPath
                               path={row().path}
                               class="text-[13px]"
                             />
-                          </Link>
-                        )}
-                      </Show>
-                      <div class="mt-1.5 h-1 rounded-full bg-raised">
-                        <div
-                          class="h-full rounded-full bg-series-1"
-                          style={{
-                            width: `${maxProject() > 0 ? Math.max(1, (row().costUsd / maxProject()) * 100) : 0}%`,
-                          }}
-                        />
+                          }
+                        >
+                          {(id) => (
+                            <Link
+                              to="/projects/$id"
+                              params={{ id: String(id()) }}
+                              class="hover:text-accent-ink"
+                            >
+                              <ProjectPath
+                                path={row().path}
+                                class="text-[13px]"
+                              />
+                            </Link>
+                          )}
+                        </Show>
+                        <div class="mt-1.5 h-1 rounded-full bg-raised">
+                          <div
+                            class="h-full rounded-full bg-series-1"
+                            style={{
+                              width: `${maxProject() > 0 ? Math.max(1, (row().costUsd / maxProject()) * 100) : 0}%`,
+                            }}
+                          />
+                        </div>
                       </div>
+                      <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
+                        {count(row().runs)}
+                      </span>
+                      <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
+                        {count(row().findings)}
+                      </span>
+                      <span class="text-right text-sm font-medium tabular">
+                        {cost(row().costUsd, row().costIsLowerBound)}
+                      </span>
                     </div>
-                    <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                      {count(row().runs)}
-                    </span>
-                    <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                      {count(row().findings)}
-                    </span>
-                    <span class="text-right text-sm font-medium tabular">
-                      {cost(row().costUsd, row().costIsLowerBound)}
-                    </span>
-                  </div>
-                )}
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Card>
+          <Card class="flex flex-col">
+            <CardHeader
+              title={m.caps_title()}
+              subtitle={caps().length > 0 ? capsSubtitle() : m.caps_subtitle()}
+            />
+            <div class="flex-1 divide-y divide-line px-5">
+              <For
+                each={showAllCaps() ? caps() : caps().slice(0, 3)}
+                keyed={(status) => `${status.scope}:${status.name}`}
+                fallback={
+                  <EmptyState
+                    icon={Wallet}
+                    title={m.caps_none()}
+                    class="py-8"
+                  />
+                }
+              >
+                {(status) => <CapMeters status={status()} />}
               </For>
             </div>
-          </Show>
-        </Card>
-        <div class="lg:col-span-4">
-          <ModelsThisMonth />
+            <Show when={caps().length > 3}>
+              <button
+                type="button"
+                class="flex items-center justify-center gap-1.5 border-t border-line px-5 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised/60 hover:text-ink"
+                aria-expanded={showAllCaps() ? "true" : "false"}
+                onClick={() => setShowAllCaps((v) => !v)}
+              >
+                {showAllCaps()
+                  ? m.caps_fewer()
+                  : m.caps_more({ count: caps().length - 3 })}
+                <Icon
+                  icon={showAllCaps() ? ChevronUp : ChevronDown}
+                  class="size-3.5"
+                />
+              </button>
+            </Show>
+          </Card>
         </div>
-      </div>
-
-      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
-        <Card class="flex flex-col lg:col-span-8">
-          <CardHeader
-            title={m.caps_title()}
-            subtitle={caps().length > 0 ? capsSubtitle() : m.caps_subtitle()}
-          />
-          <div class="flex-1 divide-y divide-line px-5">
-            <For
-              each={showAllCaps() ? caps() : caps().slice(0, 3)}
-              keyed={(status) => `${status.scope}:${status.name}`}
-              fallback={
-                <EmptyState icon={Wallet} title={m.caps_none()} class="py-8" />
-              }
-            >
-              {(status) => <CapMeters status={status()} />}
-            </For>
-          </div>
-          <Show when={caps().length > 3}>
-            <button
-              type="button"
-              class="flex items-center justify-center gap-1.5 border-t border-line px-5 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised/60 hover:text-ink"
-              aria-expanded={showAllCaps() ? "true" : "false"}
-              onClick={() => setShowAllCaps((v) => !v)}
-            >
-              {showAllCaps()
-                ? m.caps_fewer()
-                : m.caps_more({ count: caps().length - 3 })}
-              <Icon
-                icon={showAllCaps() ? ChevronUp : ChevronDown}
-                class="size-3.5"
-              />
-            </button>
-          </Show>
-        </Card>
-        <div class="lg:col-span-4">
+        <div class="grid grid-cols-1 gap-4 lg:col-span-4 lg:gap-6">
+          <ModelsThisMonth />
           <PendingLearnings />
         </div>
       </div>

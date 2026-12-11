@@ -137,15 +137,24 @@ export const time = (value: string | Date) =>
 export const sameDay = (a: string | Date, b: string | Date) =>
   new Date(a).toDateString() === new Date(b).toDateString();
 
-export const dateTime = (value: string | Date) =>
-  formatter(
-    "dateTime",
-    (locale) =>
-      new Intl.DateTimeFormat(locale, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }),
-  ).format(new Date(value));
+/** "Dec 11, 6:58 AM", with the year only when it is not this one. */
+export const dateTime = (value: string | Date, now = new Date()) => {
+  const moment = new Date(value);
+  const thisYear = moment.getFullYear() === now.getFullYear();
+  return formatter(thisYear ? "dateTimeThisYear" : "dateTime", (locale) =>
+    thisYear
+      ? new Intl.DateTimeFormat(locale, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : new Intl.DateTimeFormat(locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+  ).format(moment);
+};
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 86_400],

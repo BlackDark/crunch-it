@@ -34,11 +34,11 @@ export function QueueFigures(props: {
         {(figure) => (
           <div
             class={[
-              "min-w-0 px-3 py-3 sm:px-5",
-              {
-                "flex flex-1 items-center justify-between gap-3":
-                  props.layout === "column",
-              },
+              "min-w-0 py-3",
+              // On phones a row's inner cells narrow; its edges keep the card's padding.
+              props.layout === "row"
+                ? "px-3 first:pl-5 last:pr-5 sm:px-5"
+                : "flex flex-1 items-center justify-between gap-3 px-5",
             ]}
           >
             <dt class="truncate text-xs font-medium text-ink-2">

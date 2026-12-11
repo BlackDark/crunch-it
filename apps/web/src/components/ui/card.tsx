@@ -3,9 +3,10 @@ import type { ParentProps } from "solid-js";
 import { Show } from "solid-js";
 import { cn } from "../../lib/cn.ts";
 
-export function Card(props: ParentProps<{ class?: string }>) {
+export function Card(props: ParentProps<{ class?: string; id?: string }>) {
   return (
     <section
+      id={props.id}
       class={cn(
         "rounded-card bg-surface shadow-card ring-1 ring-line",
         props.class,

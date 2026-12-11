@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cost, relative } from "./format.ts";
+import { cost, dateTime, relative } from "./format.ts";
 
 describe("cost", () => {
   it("marks a cost that misses unpriced calls as a lower bound", () => {
@@ -23,5 +23,17 @@ describe("relative", () => {
 
   it("never puts a moment in the future", () => {
     expect(relative("2026-12-11T14:00:00Z", now)).toBe("just now");
+  });
+});
+
+describe("dateTime", () => {
+  const now = new Date(2026, 11, 11, 12);
+
+  it("leaves out the year of a moment this year", () => {
+    expect(dateTime(new Date(2026, 2, 3, 9, 5), now)).not.toContain("2026");
+  });
+
+  it("names the year of a moment in another year", () => {
+    expect(dateTime(new Date(2025, 2, 3, 9, 5), now)).toContain("2025");
   });
 });

@@ -8,7 +8,6 @@ import {
   AuthorSelect,
   useShowAuthors,
 } from "../../components/author-filter.tsx";
-import { ChangeRequestTitle } from "../../components/change-request-title.tsx";
 import { Icon } from "../../components/icon.tsx";
 import {
   FilterBar,
@@ -22,7 +21,11 @@ import {
   useProjectFilter,
 } from "../../components/project-filter.tsx";
 import { QueueFigures } from "../../components/queue-figures.tsx";
-import { RunList } from "../../components/run-list.tsx";
+import {
+  RunHeading,
+  RunList,
+  type RunMetaPart,
+} from "../../components/run-list.tsx";
 import { RunStateBadge } from "../../components/run-state.tsx";
 import {
   EmptyLine,
@@ -46,7 +49,6 @@ import {
 import { cn } from "../../lib/cn.ts";
 import { cost, count, duration } from "../../lib/format.ts";
 import {
-  runKindLabel,
   runStateLabel,
   stopReasonLabel,
   waitingReasonLabel,
@@ -191,10 +193,10 @@ const elsewhere = (subtitle: string, others: number) =>
     ? `${subtitle} · ${m.runs_elsewhere({ count: count(others) })}`
     : subtitle;
 
-/** The Run's id, its Change Request and what it is, linking to its page. */
-function RunHeading(props: {
+/** The Run's heading, linking to its page. */
+function RunLink(props: {
   run: RunningRun | WaitingRun;
-  details: string[];
+  details: RunMetaPart[];
 }) {
   return (
     <Link
@@ -202,24 +204,12 @@ function RunHeading(props: {
       params={{ id: String(props.run.id) }}
       class="group block min-w-0 flex-1 rounded-sm"
     >
-      <span class="flex items-baseline gap-2">
-        <span class="shrink-0 font-mono text-[13px] text-ink-3">
-          #{props.run.id}
-        </span>
-        <ChangeRequestTitle
-          iid={props.run.changeRequest.iid}
-          title={props.run.changeRequest.title}
-          class="text-sm text-ink group-hover:text-accent-ink"
-          iidClass="text-ink-3"
-        />
-      </span>
-      <span class="mt-0.5 block truncate text-xs text-ink-3">
-        {[
-          runKindLabel(props.run.kind),
-          props.run.project.path,
-          ...props.details,
-        ].join(" · ")}
-      </span>
+      <RunHeading
+        id={props.run.id}
+        kind={props.run.kind}
+        changeRequest={props.run.changeRequest}
+        meta={[{ path: props.run.project.path }, ...props.details]}
+      />
     </Link>
   );
 }
@@ -227,10 +217,12 @@ function RunHeading(props: {
 function RunningRow(props: { run: RunningRun }) {
   return (
     <li class="flex items-center gap-3 px-5 py-2.5">
-      <RunHeading
+      <RunLink
         run={props.run}
         details={
-          props.run.worker ? [m.runs_worker({ worker: props.run.worker })] : []
+          props.run.worker
+            ? [{ text: m.runs_worker({ worker: props.run.worker }) }]
+            : []
         }
       />
       <div class="shrink-0 text-right">
@@ -270,7 +262,7 @@ function WaitingRow(props: { run: WaitingRun }) {
           {props.run.position ?? m.placeholder()}
         </span>
         <div class="min-w-0 flex-1">
-          <RunHeading run={props.run} details={[]} />
+          <RunLink run={props.run} details={[]} />
           <p
             class={[
               "mt-1 text-xs",

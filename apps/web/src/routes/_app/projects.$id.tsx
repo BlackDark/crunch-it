@@ -133,7 +133,7 @@ function ProjectBody(props: { id: number }) {
           />
         </Stats>
       </Loading>
-      <Card>
+      <Card id="caps" class="scroll-mt-6">
         <CardHeader title={m.caps_title()} />
         {/* From 1024px the Project's and its groups' caps sit side by side. */}
         <div class="grid divide-y divide-line px-5 pb-2 lg:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] lg:gap-x-10 lg:divide-y-0">
