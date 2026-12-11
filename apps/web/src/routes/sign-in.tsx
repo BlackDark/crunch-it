@@ -101,11 +101,11 @@ function SignIn() {
                             : provider.label,
                       })}
                     </span>
-                    <span class="truncate text-xs font-normal text-white/75">
+                    <span class="truncate text-xs font-normal text-white">
                       {provider.label}
                     </span>
                   </span>
-                  <Icon icon={ArrowRight} class="text-white/80" />
+                  <Icon icon={ArrowRight} />
                 </Button>
               )}
             </For>

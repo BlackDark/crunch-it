@@ -463,11 +463,11 @@
   "why_monthly_cap": "The Project reached its monthly cap. Reviews start again on the 1st at 00:00 UTC.",
   "why_group_daily_cap": "A group above the Project reached its daily cap. Reviews start again at 00:00 UTC.",
   "why_group_monthly_cap": "A group above the Project reached its monthly cap. Reviews start again on the 1st at 00:00 UTC.",
-  "why_hourly_cap": "This Change Request reached its cap on Runs or cost per hour, so no Run starts for the rest of the hour.",
+  "why_hourly_cap": "This Change Request reached its cap on Runs or cost over the last hour. No Run starts while its last hour is over the cap.",
   "why_budget_exceeded": "The Review went over its cap on tokens or cost and stopped. Its partial Findings were dropped and nothing was published.",
   "why_head_not_in_merge_request": "The commit it reviewed is no longer part of the Change Request.",
-  "why_head_moved_before_drafts": "New commits arrived before it published, so a newer Run reviews them.",
-  "why_head_moved_before_bulk_publish": "New commits arrived before it published, so a newer Run reviews them.",
+  "why_head_moved_before_drafts": "New commits arrived before it published its Findings, so it stopped.",
+  "why_head_moved_before_bulk_publish": "New commits arrived before it published its Findings, so it stopped.",
   "why_caps_link": "Budget caps of {project}",
   "run_error_last": "Last attempt failed",
   "run_error_earlier_title": "An earlier attempt failed",
@@ -476,5 +476,6 @@
   "reason_worker_resume": "Waiting for a worker to carry on",
   "reason_place": "Place {n} in the queue",
   "learnings_none_search": "No rules match “{q}”.",
-  "learnings_detail_none": "No Learning to show."
+  "learnings_detail_none": "No Learning to show.",
+  "project_by_id": "Project {id}"
 }

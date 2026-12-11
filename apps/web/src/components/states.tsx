@@ -1,10 +1,11 @@
-import { Link } from "@tanstack/solid-router";
+import { useQueryClient } from "@tanstack/solid-query";
+import { Link, useRouter } from "@tanstack/solid-router";
 import type { IconNode } from "lucide";
 import { CircleAlert, FolderSearch, SearchX } from "lucide";
 import type { ParentProps } from "solid-js";
 import { Show } from "solid-js";
 import { ApiError } from "../lib/api.ts";
-import { useRetry } from "../lib/retry.ts";
+import { retryPage } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { Page } from "./page.tsx";
@@ -125,10 +126,14 @@ export function NotFoundPage() {
 
 /** A page that failed beyond its own error states; the app's frame stays. */
 export function PageError(props: { error: unknown; reset: () => void }) {
-  const retry = useRetry();
+  const client = useQueryClient();
+  const router = useRouter();
   return (
     <Page>
-      <ErrorCard error={props.error} retry={() => retry(props.reset)} />
+      <ErrorCard
+        error={props.error}
+        retry={() => void retryPage(client, router, props.reset)}
+      />
     </Page>
   );
 }

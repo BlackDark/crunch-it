@@ -6,9 +6,9 @@ import { Select } from "./ui/select.tsx";
 /**
  * The Projects the viewer sees, for a page's Project filter, and the one the
  * address picks. The list never holds the page: while it loads or after it
- * fails, the filter offers only all Projects and the address's Project
- * applies as it is; once it loads, a Project the viewer no longer sees falls
- * back to all of them.
+ * fails, the address's Project applies as it is and the filter names it by
+ * its id; once it loads, a Project the viewer no longer sees falls back to
+ * all of them.
  */
 export function useProjectFilter(id: () => number | undefined) {
   const list = useQuery(() => projectsQuery());
@@ -43,6 +43,17 @@ export function ProjectSelect(props: {
           label: p.path,
           mono: true,
         })),
+        // While the list loads or after it fails, the address's Project
+        // still applies: name it by id rather than show all Projects.
+        ...(props.value !== undefined &&
+        !props.projects.some((p) => p.id === props.value)
+          ? [
+              {
+                value: String(props.value),
+                label: m.project_by_id({ id: String(props.value) }),
+              },
+            ]
+          : []),
       ]}
       class={props.class ?? "w-full sm:w-48"}
     />

@@ -249,7 +249,7 @@ function CountBadge(props: { value: number | undefined; class?: string }) {
     <Show when={(props.value ?? 0) > 0}>
       <span
         class={[
-          "min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular",
+          "min-w-5 rounded-full bg-accent-fill px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular",
           props.class,
         ]}
       >

@@ -9,7 +9,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-accent text-white shadow-sm hover:bg-accent/90 active:bg-accent/80",
+          "bg-accent-fill text-white shadow-sm hover:bg-accent-fill-hover active:bg-accent-fill-hover",
         secondary:
           "bg-raised text-ink ring-1 ring-line-strong ring-inset hover:bg-line-strong/40",
         ghost: "text-ink-2 hover:bg-raised hover:text-ink",
