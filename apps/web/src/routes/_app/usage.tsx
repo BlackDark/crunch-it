@@ -16,7 +16,7 @@ import {
   AuthorSelect,
   useShowAuthors,
 } from "../../components/author-filter.tsx";
-import { ColumnChart } from "../../components/column-chart.tsx";
+import { CostChart } from "../../components/column-chart.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import {
@@ -29,6 +29,10 @@ import {
   PageHeader,
   RangeFilter,
 } from "../../components/page.tsx";
+import {
+  ProjectSelect,
+  useProjectFilter,
+} from "../../components/project-filter.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
 import {
   EmptyState,
@@ -38,12 +42,10 @@ import {
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Segmented } from "../../components/ui/segmented.tsx";
-import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
   type ModelRow,
   modelsQuery,
-  projectsQuery,
   type UsageBy,
   type UsageRow,
   usageQuery,
@@ -54,8 +56,6 @@ import {
   cost,
   count,
   shortDay,
-  usd,
-  usdAxis,
   usdHeadline,
 } from "../../lib/format.ts";
 import { findingsCount, runsCount, tokensCount } from "../../lib/labels.ts";
@@ -112,15 +112,14 @@ function UsagePage() {
   const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const projects = useQuery(() => projectsQuery());
-  // A Project the user no longer sees falls back to all of them.
-  const project = () => projects.data?.find((p) => p.id === search().project);
+  const projects = useProjectFilter(() => search().project);
+  const project = projects.project;
   const byModel = () => search().by === "model" || search().by === "purpose";
   const showAuthors = useShowAuthors();
   const author = () => (showAuthors() ? search().author : undefined);
   const query = () => ({
     ...window(search().range),
-    project: project()?.id,
+    project: projects.id(),
     author: author(),
     // Runs and Findings cannot be split by model: the totals stay per Project.
     by: (byModel() ? "project" : search().by) as UsageBy,
@@ -135,13 +134,13 @@ function UsagePage() {
   }));
   // The chart always shows days; the table follows the grouping.
   const daily = useQuery(() => usageQuery({ ...query(), by: "day" }));
-  const byLabel = () =>
+  const tableTitle = () =>
     ({
-      project: m.by_project(),
-      group: m.by_group(),
-      day: m.by_day(),
-      model: m.by_model(),
-      purpose: m.by_purpose(),
+      project: m.usage_by_project(),
+      group: m.usage_by_group(),
+      day: m.usage_by_day(),
+      model: m.usage_by_model(),
+      purpose: m.usage_by_purpose(),
     })[search().by];
 
   const exportCsv = () => {
@@ -172,26 +171,12 @@ function UsagePage() {
           />
         }
       >
-        <Select
-          label={m.col_project()}
-          value={String(project()?.id ?? "all")}
-          onChange={(value) =>
-            navigate({
-              search: (prev) => ({
-                ...prev,
-                project: value === "all" ? undefined : Number(value),
-              }),
-            })
+        <ProjectSelect
+          projects={projects.projects()}
+          value={projects.id()}
+          onChange={(project) =>
+            navigate({ search: (prev) => ({ ...prev, project }) })
           }
-          options={[
-            { value: "all", label: m.all_projects() },
-            ...(projects.data ?? []).map((p) => ({
-              value: String(p.id),
-              label: p.path,
-              mono: true,
-            })),
-          ]}
-          class="w-full sm:w-48"
         />
         <AuthorSelect
           {...window(search().range)}
@@ -200,19 +185,27 @@ function UsagePage() {
             navigate({ search: (prev) => ({ ...prev, author: value }) })
           }
         />
-        <Segmented
-          label={m.by_label()}
-          value={search().by}
-          onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
-          options={[
-            { value: "project", label: m.by_project() },
-            { value: "group", label: m.by_group() },
-            { value: "day", label: m.by_day() },
-            { value: "model", label: m.by_model() },
-            { value: "purpose", label: m.by_purpose() },
-          ]}
-          class="col-span-2 max-sm:flex max-sm:[&>*]:flex-1 max-sm:[&>*]:px-1"
-        />
+        <div class="col-span-2 flex items-center gap-2">
+          <span
+            class="shrink-0 text-xs font-medium text-ink-3"
+            aria-hidden="true"
+          >
+            {m.by_label()}
+          </span>
+          <Segmented
+            label={m.by_label()}
+            value={search().by}
+            onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
+            options={[
+              { value: "project", label: m.by_project() },
+              { value: "group", label: m.by_group() },
+              { value: "day", label: m.by_day() },
+              { value: "model", label: m.by_model() },
+              { value: "purpose", label: m.by_purpose() },
+            ]}
+            class="max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:[&>*]:flex-1 max-sm:[&>*]:px-1"
+          />
+        </div>
       </FilterBar>
       <AuthorNotice author={author()} />
       <Errored
@@ -265,17 +258,15 @@ function UsagePage() {
                   title={m.chart_cost_title()}
                   subtitle={`${shortDay(query().since)} – ${shortDay(query().until)}`}
                 />
-                <div class="px-3 pb-4 sm:px-4">
-                  <DailyColumns
-                    rows={daily.data}
-                    since={query().since}
-                    until={query().until}
-                  />
-                </div>
+                <DailyColumns
+                  rows={daily.data}
+                  since={query().since}
+                  until={query().until}
+                />
               </Card>
               <Card>
                 <CardHeader
-                  title={byLabel()}
+                  title={tableTitle()}
                   subtitle={`${shortDay(query().since)} – ${shortDay(query().until)}`}
                   actions={
                     <Button size="sm" onClick={exportCsv}>
@@ -293,7 +284,7 @@ function UsagePage() {
                       projectIds={
                         query().by === "project"
                           ? new Map(
-                              (projects.data ?? []).map((p) => [p.path, p.id]),
+                              projects.projects().map((p) => [p.path, p.id]),
                             )
                           : undefined
                       }
@@ -388,17 +379,7 @@ function DailyColumns(props: {
     }
     return out;
   });
-  return (
-    <div class="relative h-[180px] sm:h-[280px]">
-      <ColumnChart
-        columns={columns()}
-        format={usd}
-        formatAxis={usdAxis}
-        label={m.chart_cost_title()}
-        fill
-      />
-    </div>
-  );
+  return <CostChart columns={columns()} />;
 }
 
 /** A Project key links to its page; other keys stay text. */
@@ -415,6 +396,38 @@ function KeyLink(props: { id: number | undefined; children: JSX.Element }) {
         </Link>
       )}
     </Show>
+  );
+}
+
+/** A group of columns, such as Tokens over its parts and their total. */
+function GroupHeader(props: {
+  span: number;
+  hidden: string;
+  children: JSX.Element;
+}) {
+  return (
+    <th
+      scope="colgroup"
+      colspan={props.span}
+      class={cn(
+        "border-b border-line px-3 pt-2.5 pb-1.5 text-center font-medium",
+        props.hidden,
+      )}
+    >
+      {props.children}
+    </th>
+  );
+}
+
+/** A part of a group, which cannot be sorted by on its own. */
+function PartHeader(props: { hidden: string; children: JSX.Element }) {
+  return (
+    <th
+      scope="col"
+      class={cn("px-3 py-2.5 text-right font-medium", props.hidden)}
+    >
+      {props.children}
+    </th>
   );
 }
 
@@ -458,11 +471,15 @@ function UsageTable(props: {
     key: SortKey,
     label: string,
     align: "left" | "right" = "right",
+    rowSpan = 1,
   ) => (
     <th
       scope="col"
+      rowspan={rowSpan}
       class={[
-        "px-3 py-2.5 font-medium first:pl-5 last:pr-5",
+        "px-3 py-2.5 font-medium",
+        { "pl-5": key === "key", "pr-5": key === "cost" },
+        { "align-bottom": rowSpan > 1 },
         align === "right" ? "text-right" : "text-left",
       ]}
       aria-sort={
@@ -551,52 +568,40 @@ function UsageTable(props: {
       {/* Wider screens: every column */}
       <div class="scrollbar-thin overflow-x-auto max-md:hidden">
         <table class="w-full text-sm">
+          {/* Tokens and Findings head their parts; below 1280px and 1024px
+              the parts hide and each group heads only its total. */}
           <thead class="border-y border-line bg-raised/40 text-xs text-ink-3">
             <tr>
-              {header("key", keyLabel(), "left")}
-              {header("runs", m.col_runs())}
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-xl:hidden"
-              >
-                {m.col_input()}
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-xl:hidden"
-              >
-                {m.col_output()}
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-xl:hidden"
-              >
-                {m.col_cache()}
-              </th>
-              {header("tokens", m.col_tokens())}
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-lg:hidden"
-              >
-                {m.col_open()}
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-lg:hidden"
-              >
-                {m.col_fixed()}
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2.5 text-right font-medium max-lg:hidden"
-              >
-                {m.col_dismissed()}
-              </th>
-              {header("findings", m.col_findings())}
+              {header("key", keyLabel(), "left", 2)}
+              {header("runs", m.col_runs(), "right", 2)}
+              <GroupHeader span={4} hidden="max-xl:hidden">
+                {m.col_tokens()}
+              </GroupHeader>
+              <GroupHeader span={1} hidden="xl:hidden">
+                {m.col_tokens()}
+              </GroupHeader>
+              <GroupHeader span={4} hidden="max-lg:hidden">
+                {m.col_findings()}
+              </GroupHeader>
+              <GroupHeader span={1} hidden="lg:hidden">
+                {m.col_findings()}
+              </GroupHeader>
               <Show when={hasCommands()}>
-                {header("commands", m.col_commands())}
+                {header("commands", m.col_commands(), "right", 2)}
               </Show>
-              {header("cost", m.col_cost())}
+              {header("cost", m.col_cost(), "right", 2)}
+            </tr>
+            <tr>
+              <PartHeader hidden="max-xl:hidden">{m.col_input()}</PartHeader>
+              <PartHeader hidden="max-xl:hidden">{m.col_output()}</PartHeader>
+              <PartHeader hidden="max-xl:hidden">{m.col_cache()}</PartHeader>
+              {header("tokens", m.col_total())}
+              <PartHeader hidden="max-lg:hidden">{m.col_open()}</PartHeader>
+              <PartHeader hidden="max-lg:hidden">{m.col_fixed()}</PartHeader>
+              <PartHeader hidden="max-lg:hidden">
+                {m.col_dismissed()}
+              </PartHeader>
+              {header("findings", m.col_total())}
             </tr>
           </thead>
           <tbody class="divide-y divide-line tabular">

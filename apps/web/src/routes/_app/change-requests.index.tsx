@@ -15,6 +15,10 @@ import {
   RangeFilter,
 } from "../../components/page.tsx";
 import {
+  ProjectSelect,
+  useProjectFilter,
+} from "../../components/project-filter.tsx";
+import {
   EmptyState,
   ErrorState,
   FilteredEmptyState,
@@ -23,7 +27,7 @@ import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { SearchInput } from "../../components/ui/search-input.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
-import { changeRequestsQuery, projectsQuery } from "../../lib/api.ts";
+import { changeRequestsQuery } from "../../lib/api.ts";
 import { shortDay } from "../../lib/format.ts";
 import { ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
@@ -50,13 +54,12 @@ function ChangeRequestsPage() {
   const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const projects = useQuery(() => projectsQuery());
-  const project = () => projects.data?.find((p) => p.id === search().project);
+  const projects = useProjectFilter(() => search().project);
   const showAuthors = useShowAuthors();
   const author = () => (showAuthors() ? search().author : undefined);
   const query = () => ({
     ...window(search().range),
-    project: project()?.id,
+    project: projects.id(),
     author: author(),
     state: search().state,
     q: search().q,
@@ -90,8 +93,13 @@ function ChangeRequestsPage() {
 
   const filtered = () =>
     Boolean(
-      search().q || search().state || project() !== undefined || author(),
+      search().q || search().state || projects.id() !== undefined || author(),
     );
+  const onlySearch = () =>
+    Boolean(search().q) &&
+    !search().state &&
+    projects.id() === undefined &&
+    !author();
   const clearFilters = () => {
     setTyped("");
     clearTimeout(timer);
@@ -136,21 +144,10 @@ function ChangeRequestsPage() {
           ]}
           class="w-full sm:w-36"
         />
-        <Select
-          label={m.col_project()}
-          value={String(project()?.id ?? "all")}
-          onChange={(value) =>
-            filter({ project: value === "all" ? undefined : Number(value) })
-          }
-          options={[
-            { value: "all", label: m.all_projects() },
-            ...(projects.data ?? []).map((p) => ({
-              value: String(p.id),
-              label: p.path,
-              mono: true,
-            })),
-          ]}
-          class="w-full sm:w-48"
+        <ProjectSelect
+          projects={projects.projects()}
+          value={projects.id()}
+          onChange={(project) => filter({ project })}
         />
         <AuthorSelect
           {...window(search().range)}
@@ -166,8 +163,7 @@ function ChangeRequestsPage() {
       >
         <Card>
           <CardHeader
-            title={m.cr_title()}
-            subtitle={`${shortDay(query().since)} – ${shortDay(query().until)}`}
+            title={`${shortDay(query().since)} – ${shortDay(query().until)}`}
           />
           <Loading fallback={<Skeleton class="mx-5 mb-5 h-96 rounded-lg" />}>
             <div
@@ -184,7 +180,11 @@ function ChangeRequestsPage() {
                     fallback={<EmptyState title={m.cr_none()} />}
                   >
                     <FilteredEmptyState
-                      title={m.cr_none_filtered()}
+                      title={
+                        onlySearch()
+                          ? m.cr_none_search({ q: search().q ?? "" })
+                          : m.cr_none_filtered()
+                      }
                       onClear={clearFilters}
                     />
                   </Show>
@@ -199,7 +199,7 @@ function ChangeRequestsPage() {
                   sort={query().sort}
                   dir={search().dir}
                   onSort={(sort, dir) => filter({ sort, dir })}
-                  showProject={project() === undefined}
+                  showProject={projects.id() === undefined}
                   showAuthor={showAuthors()}
                 />
               </Show>

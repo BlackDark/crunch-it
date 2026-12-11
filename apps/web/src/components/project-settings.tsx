@@ -51,6 +51,23 @@ export function ProjectSettingsCard(props: { id: number }) {
   );
 }
 
+/** A notice from the server, whose `keys` are code. */
+function Notice(props: { text: string }) {
+  return (
+    <For each={props.text.split("`")} keyed={false}>
+      {(part, index) =>
+        index % 2 === 1 ? (
+          <code class="rounded bg-warning/15 px-1 font-mono text-[12px]">
+            {part()}
+          </code>
+        ) : (
+          part()
+        )
+      }
+    </For>
+  );
+}
+
 function SettingsBody(props: { settings: ProjectSettings }) {
   return (
     <>
@@ -74,7 +91,11 @@ function SettingsBody(props: { settings: ProjectSettings }) {
           </p>
           <ul class="mt-1 list-disc pl-5">
             <For each={props.settings.notices}>
-              {(notice) => <li>{notice}</li>}
+              {(notice) => (
+                <li>
+                  <Notice text={notice} />
+                </li>
+              )}
             </For>
           </ul>
         </div>

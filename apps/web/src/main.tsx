@@ -7,7 +7,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/solid-query";
 import { createRouter, RouterProvider } from "@tanstack/solid-router";
-import { NotFoundPage } from "./components/states.tsx";
+import { NotFoundPage, PageError } from "./components/states.tsx";
 import { isClientError, SignedOut } from "./lib/api.ts";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -38,6 +38,7 @@ const router = createRouter({
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
   defaultNotFoundComponent: NotFoundPage,
+  defaultErrorComponent: PageError,
 });
 
 declare module "@tanstack/solid-router" {

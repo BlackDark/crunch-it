@@ -7,17 +7,17 @@ import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
 import { BackLink, Page, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
-import { RunStateBadge } from "../../components/run-state.tsx";
+import { RunStateBadge, SeverityBadge } from "../../components/run-state.tsx";
 import { EmptyLine } from "../../components/states.tsx";
-import { Badge } from "../../components/ui/badge.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { queueQuery, runQuery } from "../../lib/api.ts";
-import { cost, dateTime, duration } from "../../lib/format.ts";
+import { cn } from "../../lib/cn.ts";
+import { cost, dateTime, duration, sameDay, time } from "../../lib/format.ts";
 import {
   changeRequestName,
   runKindLabel,
-  stopReasonLabel,
+  stopReasonNote,
   triggerLabel,
   waitingReasonLabel,
 } from "../../lib/labels.ts";
@@ -28,12 +28,6 @@ export const Route = createFileRoute("/_app/runs/$id")({
   component: RunPage,
 });
 
-const severityTones = {
-  critical: "critical",
-  high: "critical",
-  medium: "warning",
-} as const;
-
 const activeStates = ["queued", "retry_wait", "running", "publishing"];
 
 const findingStateLabel = (state: string) =>
@@ -43,11 +37,16 @@ const findingStateLabel = (state: string) =>
 
 function RunPage() {
   const retry = useRetry();
+  const params = Route.useParams();
   return (
     <Page>
       <Errored
         fallback={(error, reset) => (
-          <DetailError error={error()} retry={() => retry(reset)} />
+          <DetailError
+            error={error()}
+            retry={() => retry(reset)}
+            notFound={m.run_not_found({ id: params().id })}
+          />
         )}
       >
         <Loading
@@ -66,7 +65,11 @@ function RunPage() {
   );
 }
 
-/** Why an active Run waits, as the Runs page says it; nothing once it ran. */
+/**
+ * Why an active Run waits, or where it runs, as the Runs page says it;
+ * nothing once it ran. A Run whose worker was lost keeps its state but waits
+ * in the queue, so both lists are searched whatever the state.
+ */
 function QueueReason(props: { id: number; state: string }) {
   const active = () => activeStates.includes(props.state);
   const queue = useQuery(() => ({
@@ -76,26 +79,20 @@ function QueueReason(props: { id: number; state: string }) {
   }));
   const reason = () => {
     if (!active() || !queue.isSuccess) return undefined;
-    // The two queries refresh apart: show only a reason that matches the
-    // state beside it.
-    const running = props.state === "running" || props.state === "publishing";
-    const waiting =
-      !running && queue.data.waiting.find((run) => run.id === props.id);
+    const waiting = queue.data.waiting.find((run) => run.id === props.id);
     if (waiting)
       return {
         text: waitingReasonLabel(waiting),
         warn: waiting.reason === "worker_lost",
       };
-    const onWorker =
-      running && queue.data.running.find((run) => run.id === props.id);
-    return onWorker
-      ? {
-          text: onWorker.worker
-            ? m.run_on_worker({ worker: onWorker.worker })
-            : m.runs_running_subtitle(),
-          warn: false,
-        }
-      : undefined;
+    const running = queue.data.running.find((run) => run.id === props.id);
+    if (!running) return undefined;
+    return {
+      text: running.worker
+        ? m.run_on_worker({ worker: running.worker })
+        : m.runs_running_subtitle(),
+      warn: false,
+    };
   };
   return (
     <Show when={reason()}>
@@ -107,6 +104,17 @@ function QueueReason(props: { id: number; state: string }) {
         </span>
       )}
     </Show>
+  );
+}
+
+/** A moment, with its date only where the moment before was another day. */
+function Moment(props: { value: string; after?: string }) {
+  return (
+    <time datetime={props.value} class="whitespace-nowrap">
+      {props.after !== undefined && sameDay(props.value, props.after)
+        ? time(props.value)
+        : dateTime(props.value)}
+    </time>
   );
 }
 
@@ -124,16 +132,10 @@ function RunBody() {
   const retried = () => run.data.attempt > 1;
   // Only what applies: a skipped Run never started, so it has no attempts,
   // start or duration to show.
+  const stopNote = () => stopReasonNote(run.data.state, run.data.stopReason);
   const facts = () => [
     { label: m.run_trigger(), value: triggers() },
-    ...(run.data.stopReason
-      ? [
-          {
-            label: m.run_stop_reason(),
-            value: stopReasonLabel(run.data.stopReason),
-          },
-        ]
-      : []),
+    ...(stopNote() ? [{ label: m.run_stop_reason(), value: stopNote() }] : []),
     ...(retried() || run.data.state === "retry_wait"
       ? [
           {
@@ -146,17 +148,29 @@ function RunBody() {
       label: m.run_cost(),
       value: cost(run.data.totalCost, run.data.totalIsLowerBound),
     },
-    { label: m.run_created(), value: dateTime(run.data.createdAt) },
+    { label: m.run_created(), value: <Moment value={run.data.createdAt} /> },
     ...(run.data.startedAt
       ? [
           {
             label: retried() ? m.run_started() : m.run_started_first(),
-            value: dateTime(run.data.startedAt),
+            value: (
+              <Moment value={run.data.startedAt} after={run.data.createdAt} />
+            ),
           },
         ]
       : []),
     ...(run.data.finishedAt
-      ? [{ label: m.run_finished(), value: dateTime(run.data.finishedAt) }]
+      ? [
+          {
+            label: m.run_finished(),
+            value: (
+              <Moment
+                value={run.data.finishedAt}
+                after={run.data.startedAt ?? run.data.createdAt}
+              />
+            ),
+          },
+        ]
       : []),
     ...(run.data.durationMs !== null
       ? [
@@ -199,49 +213,32 @@ function RunBody() {
         }
       />
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
-        <Facts items={facts()} />
         <Show when={run.data.error}>
           {(error) => (
-            <Card>
-              <CardHeader
-                title={m.run_error()}
-                subtitle={
-                  run.data.errorFromEarlierAttempt
-                    ? m.run_error_earlier()
-                    : undefined
-                }
-              />
-              <pre class="scrollbar-thin mx-5 mb-5 overflow-x-auto rounded-lg bg-raised p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-ink-2 ring-1 ring-line">
-                <Show when={!run.data.errorFromEarlierAttempt}>
-                  <Icon
-                    icon={CircleAlert}
-                    class="mr-1.5 inline size-3.5 text-critical-ink"
-                  />
-                </Show>
-                {error()}
-              </pre>
-            </Card>
+            <RunError
+              error={error()}
+              earlier={run.data.errorFromEarlierAttempt}
+            />
           )}
         </Show>
+        <Facts items={facts()} />
         <Card>
           <CardHeader title={m.run_findings_title()} />
           <Show
             when={run.data.findings.length > 0}
-            fallback={<EmptyLine>{m.run_findings_none()}</EmptyLine>}
+            fallback={
+              <EmptyLine>
+                {activeStates.includes(run.data.state)
+                  ? m.run_findings_pending()
+                  : m.run_findings_none()}
+              </EmptyLine>
+            }
           >
             <ul class="divide-y divide-line border-t border-line">
               <For each={run.data.findings} keyed={(f) => f.id}>
                 {(finding) => (
                   <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-2.5 text-sm">
-                    <Badge
-                      tone={
-                        severityTones[
-                          finding().severity as keyof typeof severityTones
-                        ] ?? "neutral"
-                      }
-                    >
-                      {finding().severity}
-                    </Badge>
+                    <SeverityBadge severity={finding().severity} />
                     <span class="min-w-0 flex-1 truncate text-ink">
                       {finding().title ?? finding().category}
                     </span>
@@ -274,5 +271,38 @@ function RunBody() {
         </Card>
       </div>
     </>
+  );
+}
+
+/**
+ * Why the Run failed, above everything else. An error from an earlier
+ * attempt the Run went on after is only a quiet note.
+ */
+function RunError(props: { error: string; earlier: boolean }) {
+  return (
+    <section
+      class={cn(
+        "rounded-card px-4 py-3 ring-1 ring-inset sm:px-5",
+        props.earlier
+          ? "bg-raised ring-line"
+          : "bg-critical/10 ring-critical/30",
+      )}
+    >
+      <h2
+        class={cn(
+          "flex items-center gap-2 text-sm font-semibold",
+          props.earlier ? "text-ink-2" : "text-critical-ink",
+        )}
+      >
+        <Icon icon={CircleAlert} class="size-4 shrink-0" />
+        {m.run_error()}
+        <Show when={props.earlier}>
+          <span class="font-normal text-ink-3">{m.run_error_earlier()}</span>
+        </Show>
+      </h2>
+      <pre class="scrollbar-thin mt-2 overflow-x-auto font-mono text-xs leading-5 whitespace-pre-wrap text-ink">
+        {props.error}
+      </pre>
+    </section>
   );
 }

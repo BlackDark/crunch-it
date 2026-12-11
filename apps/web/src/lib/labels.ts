@@ -54,8 +54,56 @@ export const triggerLabel = (kind: string) =>
     kind,
   );
 
-/** Stop reasons are codes the docs list; shown as words. */
-export const stopReasonLabel = (reason: string) => reason.replaceAll("_", " ");
+/** Why a Run stopped, in words; an unknown code as it is. */
+export const stopReasonLabel = (reason: string) =>
+  pick(
+    {
+      draft: m.stop_draft,
+      paused: m.stop_paused,
+      fork: m.stop_fork,
+      authorised_head_moved: m.stop_authorised_head_moved,
+      ignored_author: m.stop_ignored_author,
+      ignored_label: m.stop_ignored_label,
+      low_role_author: m.stop_low_role_author,
+      size_cap: m.stop_size_cap,
+      diff_too_large: m.stop_diff_too_large,
+      daily_cap: m.stop_daily_cap,
+      monthly_cap: m.stop_monthly_cap,
+      group_daily_cap: m.stop_group_daily_cap,
+      group_monthly_cap: m.stop_group_monthly_cap,
+      hourly_cap: m.stop_hourly_cap,
+      budget_exceeded: m.stop_budget_exceeded,
+      cancelled: m.stop_cancelled,
+      error: m.stop_error,
+      head_not_in_merge_request: m.stop_head_not_in_merge_request,
+      head_moved_before_drafts: m.stop_head_moved_before_drafts,
+      head_moved_before_bulk_publish: m.stop_head_moved_before_bulk_publish,
+    },
+    reason,
+  );
+
+/**
+ * The stop reason beside a Run's state, or undefined where it only repeats
+ * the state: a Run that failed with an error, or one over its budget.
+ */
+export const stopReasonNote = (state: string, reason: string | null) =>
+  reason === null ||
+  reason === state ||
+  (state === "failed" && reason === "error")
+    ? undefined
+    : stopReasonLabel(reason);
+
+export const severityLabel = (severity: string) =>
+  pick(
+    {
+      critical: m.severity_critical,
+      high: m.severity_high,
+      medium: m.severity_medium,
+      low: m.severity_low,
+      nit: m.severity_nit,
+    },
+    severity,
+  );
 
 /** "!12 Fix totals", or "!12 Untitled" without a stored title. */
 export const changeRequestName = (cr: { iid: number; title: string | null }) =>

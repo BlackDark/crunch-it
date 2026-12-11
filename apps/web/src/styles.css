@@ -98,6 +98,11 @@
   scrollbar-color: var(--color-line-strong) transparent;
 }
 
+/* A row that scrolls sideways on a touch screen, without a bar. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+}
+
 /* uPlot's own layout rules, trimmed to what the charts use. */
 .uplot {
   font-family: var(--font-sans);

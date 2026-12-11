@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
-import { createFileRoute, Link } from "@tanstack/solid-router";
-import { ArrowRight, ExternalLink } from "lucide";
+import { createFileRoute } from "@tanstack/solid-router";
+import { ExternalLink } from "lucide";
 import { createSignal, Errored, For, Loading, Show } from "solid-js";
 import { CapMeters } from "../../components/cap-meter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
@@ -8,7 +8,12 @@ import { DetailError } from "../../components/detail.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelBreakdown } from "../../components/model-costs.tsx";
-import { BackLink, Page, PageHeader } from "../../components/page.tsx";
+import {
+  ArrowLink,
+  BackLink,
+  Page,
+  PageHeader,
+} from "../../components/page.tsx";
 import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
@@ -44,7 +49,11 @@ function ProjectPage() {
             <BackLink to="/" class="mb-4">
               {m.nav_overview()}
             </BackLink>
-            <DetailError error={error()} retry={() => retry(reset)} />
+            <DetailError
+              error={error()}
+              retry={() => retry(reset)}
+              notFound={m.project_not_found()}
+            />
           </>
         )}
       >
@@ -60,7 +69,7 @@ function ProjectPage() {
           <PageHeader
             back={<BackLink to="/">{m.nav_overview()}</BackLink>}
             title={<span class="font-mono">{project.data.path}</span>}
-            subtitle={m.range_30()}
+            subtitle={m.project_subtitle()}
           >
             <a
               href={project.data.forgeUrl}
@@ -153,36 +162,35 @@ function ProjectBody(props: { id: number }) {
           />
         </Stats>
       </Loading>
-      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-6">
-        <Card>
-          <CardHeader title={m.caps_title()} />
-          <div class="divide-y divide-line px-5">
-            <For
-              each={project.data.caps}
-              keyed={(status) => `${status.scope}:${status.name}`}
-              fallback={
-                <p class="py-3 text-sm text-ink-3">{m.project_caps_none()}</p>
-              }
-            >
-              {(status) => <CapMeters status={status()} />}
-            </For>
-          </div>
-        </Card>
-        <Card>
-          <CardHeader title={m.project_runs_title()} />
-          <Show
-            when={project.data.runs.length > 0}
-            fallback={<EmptyLine>{m.project_runs_none()}</EmptyLine>}
+      <Card>
+        <CardHeader title={m.caps_title()} />
+        {/* From 1024px the Project's and its groups' caps sit side by side. */}
+        <div class="grid divide-y divide-line px-5 pb-2 lg:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] lg:gap-x-10 lg:divide-y-0">
+          <For
+            each={project.data.caps}
+            keyed={(status) => `${status.scope}:${status.name}`}
+            fallback={
+              <p class="py-3 text-sm text-ink-3">{m.project_caps_none()}</p>
+            }
           >
-            <RunList
-              runs={project.data.runs.map((run) => ({
-                ...run,
-                changeRequest: { iid: run.iid, title: run.title },
-              }))}
-            />
-          </Show>
-        </Card>
-      </div>
+            {(status) => <CapMeters status={status()} />}
+          </For>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title={m.project_runs_title()} />
+        <Show
+          when={project.data.runs.length > 0}
+          fallback={<EmptyLine>{m.project_runs_none()}</EmptyLine>}
+        >
+          <RunList
+            runs={project.data.runs.map((run) => ({
+              ...run,
+              changeRequest: { iid: run.iid, title: run.title },
+            }))}
+          />
+        </Show>
+      </Card>
       <Card>
         <CardHeader
           title={m.project_changes_title()}
@@ -192,13 +200,9 @@ function ProjectBody(props: { id: number }) {
               : m.project_changes_subtitle_sorted()
           }
           actions={
-            <Link
-              to="/change-requests"
-              search={{ project: props.id }}
-              class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-            >
-              {m.nav_changes()} <Icon icon={ArrowRight} class="size-3.5" />
-            </Link>
+            <ArrowLink to="/change-requests" search={{ project: props.id }}>
+              {m.nav_changes()}
+            </ArrowLink>
           }
         />
         <Loading fallback={<Skeleton class="mx-5 mb-5 h-64 rounded-lg" />}>

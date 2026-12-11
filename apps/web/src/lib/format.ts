@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
@@ -42,14 +43,17 @@ export function usdHeadline(value: number) {
 }
 
 /**
- * A cost that may miss unpriced model calls: "≥ $1.20". "≥ $0.00" means
- * only unpriced calls, so the cost is unknown.
+ * A cost that may miss unpriced model calls: "≥ $1.20". Nothing but unpriced
+ * calls leaves the cost unknown: "No price". A known zero stays "$0.00".
  */
-export const cost = (
+export function cost(
   value: number,
   lowerBound: boolean,
   format: (value: number) => string = usd,
-) => `${lowerBound ? "≥ " : ""}${format(value)}`;
+) {
+  if (!lowerBound) return format(value);
+  return value === 0 ? m.no_price() : `≥ ${format(value)}`;
+}
 
 /** Axis ticks: "$40", "$1.5K"; cents only below a dollar. */
 export const usdAxis = (value: number) =>
@@ -115,6 +119,17 @@ export const monthName = (month: string) =>
       }),
   ).format(new Date(`${month}-01T00:00:00Z`));
 
+/** "6:58 AM": a time on a day the reader already knows. */
+export const time = (value: string | Date) =>
+  formatter(
+    "time",
+    (locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short" }),
+  ).format(new Date(value));
+
+/** Whether two moments fall on the same local day. */
+export const sameDay = (a: string | Date, b: string | Date) =>
+  new Date(a).toDateString() === new Date(b).toDateString();
+
 export const dateTime = (value: string | Date) =>
   formatter(
     "dateTime",
@@ -134,14 +149,16 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60],
 ];
 
-/** "3 days ago", or undefined under a minute. */
+/**
+ * "3 days ago"; "just now" under a minute, and for a moment ahead of this
+ * clock, which only a skewed clock can give.
+ */
 export function relative(value: string | Date, now = new Date()) {
-  const seconds = (new Date(value).getTime() - now.getTime()) / 1000;
+  const seconds = (now.getTime() - new Date(value).getTime()) / 1000;
   const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
   for (const [unit, size] of units)
-    if (Math.abs(seconds) >= size)
-      return rtf.format(Math.round(seconds / size), unit);
-  return undefined;
+    if (seconds >= size) return rtf.format(-Math.round(seconds / size), unit);
+  return m.relative_just_now();
 }
 
 /** "42 s", "3 min 5 s", "1 h 4 min". */

@@ -77,8 +77,8 @@ function SignIn() {
               {(provider) => (
                 <Button
                   size="lg"
-                  variant="secondary"
-                  class="w-full justify-start bg-surface"
+                  variant="primary"
+                  class="w-full justify-start"
                   disabled={leaving() !== undefined}
                   onClick={async () => {
                     setLeaving(provider.id);
@@ -89,7 +89,9 @@ function SignIn() {
                     });
                   }}
                 >
-                  <GitlabMark />
+                  <span class="grid size-7 shrink-0 place-items-center rounded-md bg-white">
+                    <GitlabMark />
+                  </span>
                   <span class="flex min-w-0 flex-1 flex-col text-left">
                     <span>
                       {m.signin_with({
@@ -99,11 +101,11 @@ function SignIn() {
                             : provider.label,
                       })}
                     </span>
-                    <span class="truncate text-xs font-normal text-ink-3">
+                    <span class="truncate text-xs font-normal text-white/75">
                       {provider.label}
                     </span>
                   </span>
-                  <Icon icon={ArrowRight} class="text-ink-3" />
+                  <Icon icon={ArrowRight} class="text-white/80" />
                 </Button>
               )}
             </For>

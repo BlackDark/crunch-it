@@ -5,7 +5,7 @@ import {
   changeRequestName,
   findingsCount,
   runKindLabel,
-  stopReasonLabel,
+  stopReasonNote,
 } from "../lib/labels.ts";
 import { RunStateBadge } from "./run-state.tsx";
 
@@ -43,17 +43,8 @@ export function RunList(props: { runs: RunRow[] }) {
                 <span class="flex flex-wrap items-center gap-2">
                   <span class="text-ink">{runKindLabel(run().kind)}</span>
                   <RunStateBadge state={run().state} />
-                  {/* A reason that repeats the state says nothing new. */}
-                  <Show
-                    when={
-                      run().stopReason !== run().state ? run().stopReason : null
-                    }
-                  >
-                    {(reason) => (
-                      <span class="text-xs text-ink-3">
-                        {stopReasonLabel(reason())}
-                      </span>
-                    )}
+                  <Show when={stopReasonNote(run().state, run().stopReason)}>
+                    {(note) => <span class="text-xs text-ink-2">{note()}</span>}
                   </Show>
                 </span>
                 <span class="mt-0.5 block truncate text-xs text-ink-3 tabular">

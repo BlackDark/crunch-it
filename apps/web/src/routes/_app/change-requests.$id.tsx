@@ -3,19 +3,20 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { ExternalLink } from "lucide";
 import { Errored, Loading, Show } from "solid-js";
 import { useShowAuthors } from "../../components/author-filter.tsx";
-import { DetailError, Facts } from "../../components/detail.tsx";
+import { DetailError } from "../../components/detail.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
 import { BackLink, Page, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { ChangeRequestStateBadge } from "../../components/run-state.tsx";
+import { Stat, Stats } from "../../components/stat.tsx";
 import { EmptyLine } from "../../components/states.tsx";
 import { buttonVariants } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { changeRequestQuery } from "../../lib/api.ts";
-import { cost, count } from "../../lib/format.ts";
+import { cost, count, usdHeadline } from "../../lib/format.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
@@ -40,7 +41,11 @@ function ChangeRequestPage() {
             <BackLink to="/change-requests" class="mb-4">
               {m.cr_title()}
             </BackLink>
-            <DetailError error={error()} retry={() => retry(reset)} />
+            <DetailError
+              error={error()}
+              retry={() => retry(reset)}
+              notFound={m.cr_not_found()}
+            />
           </>
         )}
       >
@@ -97,26 +102,30 @@ function ChangeRequestPage() {
             </a>
           </PageHeader>
           <div class="grid grid-cols-1 gap-4 lg:gap-6">
-            <Facts
-              items={[
-                {
-                  label: m.cr_total_cost(),
-                  value: cost(
-                    detail.data.totalCost,
-                    detail.data.totalIsLowerBound,
-                  ),
-                },
-                { label: m.col_runs(), value: count(detail.data.runs.length) },
-                {
-                  label: m.cr_findings(),
-                  value: m.cr_findings_states({
-                    open: count(detail.data.findings.open),
-                    fixed: count(detail.data.findings.fixed),
-                    dismissed: count(detail.data.findings.dismissed),
-                  }),
-                },
-              ]}
-            />
+            <Stats class="lg:grid-cols-3">
+              <Stat
+                label={m.cr_total_cost()}
+                value={cost(
+                  detail.data.totalCost,
+                  detail.data.totalIsLowerBound,
+                  usdHeadline,
+                )}
+              />
+              <Stat
+                label={m.col_runs()}
+                value={count(detail.data.runs.length)}
+              />
+              <Stat
+                label={m.cr_findings()}
+                value={count(
+                  detail.data.findings.open +
+                    detail.data.findings.fixed +
+                    detail.data.findings.dismissed,
+                )}
+                note={findingStates(detail.data.findings)}
+                class="max-lg:col-span-2"
+              />
+            </Stats>
             <Card>
               <CardHeader
                 title={m.cr_runs_title()}
@@ -153,3 +162,18 @@ function ChangeRequestPage() {
     </Page>
   );
 }
+
+/** "2 open · 1 dismissed": only the states some Finding is in. */
+const findingStates = (findings: {
+  open: number;
+  fixed: number;
+  dismissed: number;
+}) =>
+  [
+    findings.open > 0 && m.findings_open({ n: count(findings.open) }),
+    findings.fixed > 0 && m.findings_fixed({ n: count(findings.fixed) }),
+    findings.dismissed > 0 &&
+      m.findings_dismissed({ n: count(findings.dismissed) }),
+  ]
+    .filter(Boolean)
+    .join(" · ") || undefined;

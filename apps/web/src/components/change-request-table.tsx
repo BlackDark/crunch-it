@@ -12,7 +12,7 @@ import { m } from "../paraglide/messages.js";
 import { ChangeRequestTitle } from "./change-request-title.tsx";
 import { Icon } from "./icon.tsx";
 import { Pager } from "./pager.tsx";
-import { ProjectPath } from "./project-path.tsx";
+import { ProjectLink, ProjectPath } from "./project-path.tsx";
 import { ChangeRequestStateBadge } from "./run-state.tsx";
 
 type Sorting = {
@@ -120,11 +120,12 @@ export function ChangeRequestTable(
       </button>
     </th>
   );
-  // Below 1280px the Project and author make room for the sort columns; an
-  // author column also takes the room of Findings, last Run and total cost.
-  const findingsHidden = () =>
-    props.showAuthor ? "max-2xl:hidden" : "max-xl:hidden";
-  const laterHidden = () =>
+  // Below 1280px the Project and author make room for the sort columns, and
+  // Findings hide; below 1024px the last Run and total cost hide too. Between
+  // 1280 and 1536px an author column takes the room of the total cost.
+  const findingsHidden = "max-xl:hidden";
+  const lastHidden = "max-lg:hidden";
+  const totalHidden = () =>
     props.showAuthor ? "max-lg:hidden xl:max-2xl:hidden" : "max-lg:hidden";
   const rows = () =>
     props.limit === undefined
@@ -185,13 +186,14 @@ export function ChangeRequestTable(
                 {m.col_state()}
               </th>
               {header("runs", m.col_runs())}
-              {header("findings", m.col_findings(), findingsHidden())}
-              {header("last", m.col_last_run(), laterHidden())}
-              {header("total", m.col_total_cost(), laterHidden())}
+              {header("findings", m.col_findings(), findingsHidden)}
+              {header("last", m.col_last_run(), lastHidden)}
+              {header("total", m.col_total_cost(), totalHidden())}
               {header("cost", m.col_cost_range())}
             </tr>
           </thead>
-          <tbody class="divide-y divide-line tabular">
+          {/* Baselines line up the mono Project path with the text beside it. */}
+          <tbody class="divide-y divide-line tabular [&_td]:align-baseline">
             <For each={rows()} keyed={(row) => row.id}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
@@ -199,17 +201,12 @@ export function ChangeRequestTable(
                     <Title row={row()} />
                   </td>
                   <Show when={props.showProject}>
-                    <td class="max-w-[16rem] px-3 py-2.5 max-xl:hidden">
-                      <Link
-                        to="/projects/$id"
-                        params={{ id: String(row().projectId) }}
-                        class="hover:text-accent-ink"
-                      >
-                        <ProjectPath
-                          path={row().projectPath}
-                          class="text-[13px]"
-                        />
-                      </Link>
+                    <td class="max-w-[14rem] px-3 py-2.5 max-xl:hidden">
+                      <ProjectLink
+                        id={row().projectId}
+                        path={row().projectPath}
+                        class="block"
+                      />
                     </td>
                   </Show>
                   <Show when={props.showAuthor}>
@@ -224,18 +221,16 @@ export function ChangeRequestTable(
                   <td
                     class={[
                       "px-3 py-2.5 text-right text-ink-2",
-                      findingsHidden(),
+                      findingsHidden,
                     ]}
                   >
                     {count(row().findings)}
                   </td>
-                  <td
-                    class={["px-3 py-2.5 text-right text-ink-2", laterHidden()]}
-                  >
-                    {relative(row().lastRunAt) ?? m.relative_just_now()}
+                  <td class={["px-3 py-2.5 text-right text-ink-2", lastHidden]}>
+                    {relative(row().lastRunAt)}
                   </td>
                   <td
-                    class={["px-3 py-2.5 text-right text-ink-2", laterHidden()]}
+                    class={["px-3 py-2.5 text-right text-ink-2", totalHidden()]}
                   >
                     {cost(row().totalCost, row().totalIsLowerBound)}
                   </td>

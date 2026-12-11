@@ -37,11 +37,6 @@ export const tokensOf = (row: ModelRow) =>
 export const unpriced = (row: ModelRow) =>
   row.cost_usd === 0 && row.cost_is_lower_bound;
 
-export const costLabel = (row: ModelRow) =>
-  unpriced(row)
-    ? m.models_no_price()
-    : cost(row.cost_usd, row.cost_is_lower_bound);
-
 const keyOf = (row: ModelRow, by: ModelGrouping) =>
   (by === "model" ? row.model : row.purpose) ?? "";
 
@@ -210,7 +205,7 @@ export function ModelCostView(props: {
                     </td>
                     <td class="py-2.5 pr-5 pl-3 text-right font-medium">
                       <span class={cn(unpriced(row()) && "text-ink-3")}>
-                        {costLabel(row())}
+                        {cost(row().cost_usd, row().cost_is_lower_bound)}
                       </span>
                     </td>
                   </tr>
@@ -242,7 +237,7 @@ export function ModelCostView(props: {
                             <ShareBar share={share(pair())} />
                           </td>
                           <td class="py-2 pr-5 pl-3 text-right">
-                            {costLabel(pair())}
+                            {cost(pair().cost_usd, pair().cost_is_lower_bound)}
                           </td>
                         </tr>
                       )}

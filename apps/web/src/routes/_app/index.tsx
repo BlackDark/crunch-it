@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -17,11 +16,12 @@ import {
   metersOf,
   ratioOf,
 } from "../../components/cap-meter.tsx";
-import { ColumnChart } from "../../components/column-chart.tsx";
+import { CostChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ShareBar } from "../../components/model-costs.tsx";
-import { Page, PageHeader } from "../../components/page.tsx";
+import { ArrowLink, Page, PageHeader } from "../../components/page.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
+import { QueueFigures } from "../../components/queue-figures.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
 import { EmptyState, ErrorState } from "../../components/states.tsx";
@@ -32,12 +32,9 @@ import { learningsQuery, overviewQuery } from "../../lib/api.ts";
 import {
   cost,
   count,
-  duration,
   monthName,
   relative,
   shortDay,
-  usd,
-  usdAxis,
   usdHeadline,
 } from "../../lib/format.ts";
 import { tokensCount } from "../../lib/labels.ts";
@@ -77,7 +74,12 @@ function OverviewPage() {
     <Page>
       <Errored
         fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
+          <>
+            <PageHeader title={m.overview_title()} />
+            <Card>
+              <ErrorState error={error()} retry={() => retry(reset)} />
+            </Card>
+          </>
         )}
       >
         <Loading
@@ -165,7 +167,7 @@ function OverviewBody() {
 
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
-      <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-6">
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
         <Show when={overview.data.attention.total > 0}>
           <NeedsAttention />
         </Show>
@@ -199,22 +201,12 @@ function OverviewBody() {
       </Stats>
 
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
-        <Card class="flex flex-col lg:col-span-12">
+        <Card class="lg:col-span-12">
           <CardHeader
             title={m.chart_cost_title()}
             subtitle={m.chart_cost_subtitle()}
           />
-          <div class="flex flex-1 flex-col px-3 pb-4 sm:px-4">
-            <div class="relative h-[180px] sm:h-[260px] lg:h-auto lg:min-h-[260px] lg:flex-1">
-              <ColumnChart
-                columns={columns()}
-                format={usd}
-                formatAxis={usdAxis}
-                label={m.chart_cost_title()}
-                fill
-              />
-            </div>
-          </div>
+          <CostChart columns={columns()} />
         </Card>
       </div>
 
@@ -223,14 +215,7 @@ function OverviewBody() {
           <CardHeader
             title={m.spend_title()}
             subtitle={m.spend_subtitle()}
-            actions={
-              <Link
-                to="/usage"
-                class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-              >
-                {m.nav_usage()} <Icon icon={ArrowRight} class="size-3.5" />
-              </Link>
-            }
+            actions={<ArrowLink to="/usage">{m.nav_usage()}</ArrowLink>}
           />
           <Show
             when={overview.data.monthByProject.length > 0}
@@ -340,66 +325,26 @@ function OverviewBody() {
   );
 }
 
-/** The whole queue, hidden Projects included, as the metrics count it. */
+/** The whole queue; beside Needs attention, it fills that card's height. */
 function QueueCard(props: { wide: boolean }) {
   const overview = useQuery(() => overviewQuery());
-  const queue = () => overview.data.queue;
-  const figures = () => [
-    { label: m.queue_running(), value: count(queue().running) },
-    { label: m.queue_waiting(), value: count(queue().waiting) },
-    {
-      label: m.queue_oldest(),
-      value:
-        queue().oldestWaitMs === null
-          ? "–"
-          : duration(queue().oldestWaitMs ?? 0),
-    },
-  ];
   return (
-    <Card class={props.wide ? "lg:col-span-12" : "lg:col-span-4"}>
+    <Card
+      class={
+        props.wide
+          ? "flex flex-col lg:col-span-12"
+          : "flex flex-col lg:col-span-4"
+      }
+    >
       <CardHeader
         title={m.queue_title()}
         subtitle={m.queue_subtitle()}
-        actions={
-          <Link
-            to="/runs"
-            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-          >
-            {m.nav_runs()} <Icon icon={ArrowRight} class="size-3.5" />
-          </Link>
-        }
+        actions={<ArrowLink to="/runs">{m.nav_runs()}</ArrowLink>}
       />
-      <dl
-        class={[
-          "border-t border-line",
-          props.wide
-            ? "grid grid-cols-3 divide-x divide-line"
-            : "divide-y divide-line",
-        ]}
-      >
-        <For each={figures()} keyed={(figure) => figure.label}>
-          {(figure) => (
-            <div
-              class={[
-                "min-w-0 px-5 py-3",
-                { "flex items-baseline justify-between gap-3": !props.wide },
-              ]}
-            >
-              <dt class="truncate text-xs font-medium text-ink-2">
-                {figure().label}
-              </dt>
-              <dd
-                class={[
-                  "truncate font-semibold tracking-tight tabular text-ink",
-                  props.wide ? "mt-1 text-xl" : "text-lg",
-                ]}
-              >
-                {figure().value}
-              </dd>
-            </div>
-          )}
-        </For>
-      </dl>
+      <QueueFigures
+        summary={overview.data.queue}
+        layout={props.wide ? "row" : "column"}
+      />
     </Card>
   );
 }
@@ -408,19 +353,14 @@ function QueueCard(props: { wide: boolean }) {
 function NeedsAttention() {
   const overview = useQuery(() => overviewQuery());
   return (
-    <Card class="lg:col-span-8">
+    <Card class="self-start lg:col-span-8">
       <CardHeader
         title={m.attention_title()}
         subtitle={m.attention_subtitle()}
         actions={
-          <Link
-            to="/runs"
-            search={{ attention: true }}
-            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-          >
+          <ArrowLink to="/runs" search={{ attention: true }}>
             {m.attention_all({ count: count(overview.data.attention.total) })}
-            <Icon icon={ArrowRight} class="size-3.5" />
-          </Link>
+          </ArrowLink>
         }
       />
       <RunList runs={overview.data.attention.runs} />
@@ -436,13 +376,9 @@ function ModelsThisMonth() {
         title={m.models_month_title()}
         subtitle={m.models_month_subtitle()}
         actions={
-          <Link
-            to="/usage"
-            search={{ by: "model", range: "month" }}
-            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-          >
-            {m.nav_usage()} <Icon icon={ArrowRight} class="size-3.5" />
-          </Link>
+          <ArrowLink to="/usage" search={{ by: "model", range: "month" }}>
+            {m.nav_usage()}
+          </ArrowLink>
         }
       />
       <div class="divide-y divide-line px-5 pb-2">
@@ -466,9 +402,7 @@ function ModelsThisMonth() {
                     { "text-ink-3": row().share === null },
                   ]}
                 >
-                  {row().share === null
-                    ? m.models_no_price()
-                    : cost(row().costUsd, row().costIsLowerBound)}
+                  {cost(row().costUsd, row().costIsLowerBound)}
                 </span>
               </div>
               <div class="mt-1 flex items-center justify-between gap-3 text-xs text-ink-3 tabular">
@@ -492,13 +426,9 @@ function PendingLearnings() {
       <CardHeader
         title={m.pending_title()}
         actions={
-          <Link
-            to="/learnings"
-            search={{ state: "pending" }}
-            class="flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline"
-          >
-            {m.pending_all()} <Icon icon={ArrowRight} class="size-3.5" />
-          </Link>
+          <ArrowLink to="/learnings" search={{ state: "pending" }}>
+            {m.pending_all()}
+          </ArrowLink>
         }
       />
       <Loading
@@ -546,7 +476,7 @@ function PendingLearnings() {
                   />
                   <span class="lg:max-xl:hidden">·</span>
                   <span class="shrink-0 lg:max-xl:hidden">
-                    {relative(learning().createdAt) ?? m.relative_just_now()}
+                    {relative(learning().createdAt)}
                   </span>
                   <Show
                     when={learning().canEdit}

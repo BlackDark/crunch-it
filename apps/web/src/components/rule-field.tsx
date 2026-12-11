@@ -1,8 +1,11 @@
+import { Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import { m } from "../paraglide/messages.js";
 
 /** As long as a rule may be; the server checks the same. */
 export const maxRuleLength = 500;
+/** How much room is left when the field starts counting it down. */
+const nearLimit = 50;
 
 /** The text of a Learning, with how much room is left. */
 export function RuleField(props: {
@@ -41,14 +44,16 @@ export function RuleField(props: {
         }}
         class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-ink-3 focus-visible:ring-2 focus-visible:ring-accent"
       />
-      <span
-        class={cn(
-          "mt-1.5 block text-right text-xs tabular",
-          left() < 0 ? "text-critical-ink" : "text-ink-3",
-        )}
-      >
-        {m.learning_rule_left({ count: left() })}
-      </span>
+      <Show when={left() <= nearLimit}>
+        <span
+          class={cn(
+            "mt-1.5 block text-right text-xs tabular",
+            left() < 0 ? "text-critical-ink" : "text-ink-3",
+          )}
+        >
+          {m.learning_rule_left({ count: left() })}
+        </span>
+      </Show>
     </label>
   );
 }

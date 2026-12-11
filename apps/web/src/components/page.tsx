@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createLink } from "@tanstack/solid-router";
-import { ChevronLeft } from "lucide";
+import { ArrowRight, ChevronLeft } from "lucide";
 import { omit, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import type { Range } from "../lib/range.ts";
@@ -79,6 +79,25 @@ function BackAnchor(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) {
 
 /** The link back to the page a detail page belongs to. */
 export const BackLink = createLink(BackAnchor);
+
+function ArrowAnchor(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement>) {
+  const rest = omit(props, "class", "children");
+  return (
+    <a
+      {...rest}
+      class={cn(
+        "flex items-center gap-1 rounded-md text-[13px] font-medium text-accent-ink hover:underline",
+        props.class,
+      )}
+    >
+      {props.children}
+      <Icon icon={ArrowRight} class="size-3.5" />
+    </a>
+  );
+}
+
+/** A card's link to the page with all of what it shows. */
+export const ArrowLink = createLink(ArrowAnchor);
 
 /**
  * A page's filters: the range on the left, the rest on the right; on phones
