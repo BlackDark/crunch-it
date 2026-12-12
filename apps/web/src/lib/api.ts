@@ -38,7 +38,7 @@ async function read<T>(request: Promise<Response>): Promise<T> {
   return (await response.json()) as T;
 }
 
-export type Me = InferResponseType<typeof api.me.$get, 200>;
+type Me = InferResponseType<typeof api.me.$get, 200>;
 export type Overview = InferResponseType<typeof api.overview.$get, 200>;
 export type Project = InferResponseType<typeof api.projects.$get, 200>[number];
 export type UsageRow = InferResponseType<typeof api.usage.$get, 200>[number];
@@ -47,20 +47,16 @@ export type ChangeRequestPage = InferResponseType<
   200
 >;
 export type ChangeRequestRow = ChangeRequestPage["rows"][number];
-export type ChangeRequestDetail = InferResponseType<
+type ChangeRequestDetail = InferResponseType<
   (typeof api)["change-requests"][":id"]["$get"],
   200
 >;
-export type RunDetail = InferResponseType<
-  (typeof api.runs)[":id"]["$get"],
-  200
->;
+type RunDetail = InferResponseType<(typeof api.runs)[":id"]["$get"], 200>;
 export type ActiveRuns = InferResponseType<typeof api.queue.$get, 200>;
 export type RunningRun = ActiveRuns["running"][number];
 export type WaitingRun = ActiveRuns["waiting"][number];
-export type FinishedPage = InferResponseType<typeof api.runs.$get, 200>;
-export type FinishedRun = FinishedPage["rows"][number];
-export type ProjectDetail = InferResponseType<
+type FinishedPage = InferResponseType<typeof api.runs.$get, 200>;
+type ProjectDetail = InferResponseType<
   (typeof api.projects)[":id"]["$get"],
   200
 >;
@@ -70,7 +66,7 @@ export type ProjectSettings = InferResponseType<
 >;
 export type EffectiveSetting = ProjectSettings["settings"][number];
 export type LayerSource = NonNullable<EffectiveSetting["source"]>;
-export type Authors = InferResponseType<typeof api.authors.$get, 200>;
+type Authors = InferResponseType<typeof api.authors.$get, 200>;
 export type ChangeRequestSort =
   | "cost"
   | "total"
@@ -85,7 +81,7 @@ export type ChangeRequestState =
   | "locked"
   | "unknown";
 export type ModelRow = InferResponseType<typeof api.models.$get, 200>[number];
-export type ModelBy = "model" | "purpose" | "model_purpose";
+type ModelBy = "model" | "purpose" | "model_purpose";
 export type PrecisionRow = InferResponseType<
   typeof api.precision.$get,
   200
@@ -94,8 +90,8 @@ export type Learning = InferResponseType<
   typeof api.learnings.$get,
   200
 >[number];
-export type Provider = InferResponseType<typeof api.providers.$get>[number];
-export type Group = InferResponseType<typeof api.groups.$get, 200>[number];
+type Provider = InferResponseType<typeof api.providers.$get>[number];
+type Group = InferResponseType<typeof api.groups.$get, 200>[number];
 export type LearningState = Learning["state"];
 export type UsageBy = "project" | "group" | "day";
 export type { FinishedState, LearningAction, RunStopReason };
@@ -126,13 +122,39 @@ export const projectsQuery = () =>
     queryFn: () => read<Project[]>(api.projects.$get()),
   });
 
-type UsageWindow = {
+export type UsageWindow = {
   since: string;
   until: string;
   project?: number;
   /** A Change Request author, or {@link unknownAuthor}; needs `showAuthors`. */
   author?: string;
 };
+
+/** Run states that are still queued or in flight. */
+export const activeRunStates = [
+  "queued",
+  "retry_wait",
+  "running",
+  "publishing",
+];
+
+/** Sum of input, output, and cache tokens on a usage or model row. */
+export const tokensOf = (row: {
+  tokens_input: number;
+  tokens_output: number;
+  tokens_cache_read: number;
+  tokens_cache_write: number;
+}) =>
+  row.tokens_input +
+  row.tokens_output +
+  row.tokens_cache_read +
+  row.tokens_cache_write;
+
+export const runsOf = (row: UsageRow) =>
+  row.runs_review + row.runs_full_review + row.runs_reply + row.runs_cleanup;
+
+export const findingsOf = (row: UsageRow) =>
+  row.findings_open + row.findings_fixed + row.findings_dismissed;
 
 /** The author filter's value for Change Requests with no known author. */
 export const unknownAuthor = "(unknown)";
@@ -238,11 +260,7 @@ export const runQuery = (id: number) =>
     queryFn: () =>
       read<RunDetail>(api.runs[":id"].$get({ param: { id: String(id) } })),
     refetchInterval: (query) =>
-      ["queued", "retry_wait", "running", "publishing"].includes(
-        query.state.data?.state ?? "",
-      )
-        ? 5_000
-        : false,
+      activeRunStates.includes(query.state.data?.state ?? "") ? 5_000 : false,
   });
 
 export const projectQuery = (id: number) =>

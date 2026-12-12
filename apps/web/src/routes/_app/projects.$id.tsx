@@ -1,25 +1,25 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { ExternalLink } from "lucide";
 import { createSignal, For, Loading, Show } from "solid-js";
 import { CapMeters } from "../../components/cap-meter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
 import { DetailPage } from "../../components/detail.tsx";
 import { FindingPrecision } from "../../components/finding-precision.tsx";
-import { Icon } from "../../components/icon.tsx";
 import { ModelBreakdown } from "../../components/model-costs.tsx";
 import { ArrowLink, BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
-import { Stat, Stats } from "../../components/stat.tsx";
-import { EmptyLine } from "../../components/states.tsx";
-import { buttonVariants } from "../../components/ui/button.tsx";
+import { Stat, Stats, StatsSkeleton } from "../../components/stat.tsx";
+import { EmptyLine, ForgeLink } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
   type ChangeRequestSort,
   changeRequestsQuery,
+  findingsOf,
   projectQuery,
+  runsOf,
+  tokensOf,
   usageQuery,
 } from "../../lib/api.ts";
 import { compact, cost, count, usdHeadline } from "../../lib/format.ts";
@@ -44,15 +44,7 @@ function ProjectPage() {
         title={<span class="font-mono">{project.data.path}</span>}
         subtitle={m.project_subtitle()}
       >
-        <a
-          href={project.data.forgeUrl}
-          target="_blank"
-          rel="noreferrer"
-          class={buttonVariants({ variant: "secondary", size: "sm" })}
-        >
-          {m.forge_open()}
-          <Icon icon={ExternalLink} class="size-3.5" />
-        </a>
+        <ForgeLink href={project.data.forgeUrl} />
       </PageHeader>
       {/* Its sections read nothing for a Project that does not exist. */}
       <Show when={project.isSuccess}>
@@ -82,36 +74,22 @@ function ProjectBody(props: { id: number }) {
     }),
   );
   const total = () => usage.data[0];
-  const tokens = () => {
-    const row = total();
-    return row
-      ? row.tokens_input +
-          row.tokens_output +
-          row.tokens_cache_read +
-          row.tokens_cache_write
-      : 0;
-  };
   const runs = () => {
     const row = total();
-    return row
-      ? row.runs_review +
-          row.runs_full_review +
-          row.runs_reply +
-          row.runs_cleanup
-      : 0;
+    return row ? runsOf(row) : 0;
+  };
+  const tokens = () => {
+    const row = total();
+    return row ? tokensOf(row) : 0;
+  };
+  const findings = () => {
+    const row = total();
+    return row ? findingsOf(row) : 0;
   };
 
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
-      <Loading
-        fallback={
-          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-            <For each={[1, 2, 3, 4]}>
-              {() => <Skeleton class="h-[104px] rounded-card" />}
-            </For>
-          </div>
-        }
-      >
+      <Loading fallback={<StatsSkeleton />}>
         <Stats>
           <Stat
             label={m.project_spend_title()}
@@ -123,14 +101,7 @@ function ProjectBody(props: { id: number }) {
           />
           <Stat label={m.col_runs()} value={count(runs())} />
           <Stat label={m.col_tokens()} value={compact(tokens())} />
-          <Stat
-            label={m.col_findings()}
-            value={count(
-              (total()?.findings_open ?? 0) +
-                (total()?.findings_fixed ?? 0) +
-                (total()?.findings_dismissed ?? 0),
-            )}
-          />
+          <Stat label={m.col_findings()} value={count(findings())} />
         </Stats>
       </Loading>
       <Card id="caps" class="scroll-mt-6">

@@ -1,8 +1,13 @@
 import { m } from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 
-const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
-function formatter<T extends Intl.NumberFormat | Intl.DateTimeFormat>(
+type CachedFormatter =
+  | Intl.NumberFormat
+  | Intl.DateTimeFormat
+  | Intl.RelativeTimeFormat;
+
+const cache = new Map<string, CachedFormatter>();
+function formatter<T extends CachedFormatter>(
   key: string,
   make: (locale: string) => T,
 ): T {
@@ -171,7 +176,10 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
  */
 export function relative(value: string | Date, now = new Date()) {
   const seconds = (now.getTime() - new Date(value).getTime()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
+  const rtf = formatter(
+    "relative",
+    (locale) => new Intl.RelativeTimeFormat(locale, { numeric: "auto" }),
+  );
   for (const [unit, size] of units)
     if (seconds >= size) return rtf.format(-Math.round(seconds / size), unit);
   return m.relative_just_now();

@@ -5,6 +5,7 @@ import type {
   ChangeRequestRow,
   ChangeRequestSort,
 } from "../lib/api.ts";
+import { cn } from "../lib/cn.ts";
 import { cost, count, relative } from "../lib/format.ts";
 import { runsCount } from "../lib/labels.ts";
 import { m } from "../paraglide/messages.js";
@@ -12,7 +13,7 @@ import { ChangeRequestTitle } from "./change-request-title.tsx";
 import { Pager } from "./pager.tsx";
 import { ProjectLink, ProjectPath } from "./project-path.tsx";
 import { ChangeRequestStateBadge } from "./run-state.tsx";
-import { SortButton } from "./sort-button.tsx";
+import { SortHeader } from "./sort-button.tsx";
 
 type Sorting = {
   sort: ChangeRequestSort;
@@ -55,9 +56,8 @@ function Author(props: { row: ChangeRequestRow }) {
             {m.placeholder()}
           </span>
         }
-        keyed
       >
-        {(name) => <span class="text-ink-2">@{name}</span>}
+        {(name) => <span class="text-ink-2">@{name()}</span>}
       </Show>
     </Show>
   );
@@ -85,29 +85,18 @@ export function ChangeRequestTable(
     hidden = "",
     align = "text-right",
   ) => (
-    <th
-      scope="col"
-      class={["px-3 py-2.5 font-medium last:pr-5", align, hidden]}
-      aria-sort={
-        props.sort === key
-          ? props.dir === "desc"
-            ? "descending"
-            : "ascending"
-          : "none"
+    <SortHeader
+      label={label}
+      active={props.sort === key}
+      desc={props.dir === "desc"}
+      class={cn("last:pr-5", align, hidden)}
+      onClick={() =>
+        props.onSort(
+          key,
+          props.sort === key && props.dir === "desc" ? "asc" : "desc",
+        )
       }
-    >
-      <SortButton
-        label={label}
-        active={props.sort === key}
-        desc={props.dir === "desc"}
-        onClick={() =>
-          props.onSort(
-            key,
-            props.sort === key && props.dir === "desc" ? "asc" : "desc",
-          )
-        }
-      />
-    </th>
+    />
   );
   // The title keeps room to read. Below 1024px the last Run and total cost
   // hide; below 1280px the Project and Findings too. A Project column takes

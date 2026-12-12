@@ -10,7 +10,7 @@ import { Badge } from "./ui/badge.tsx";
 
 type CapStatus = Overview["caps"][number];
 
-export type Meter = {
+type Meter = {
   period: "day" | "month";
   spent: number;
   cap: number;

@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
+import { Check, ChevronDown, ChevronUp, Inbox, Lock, Wallet } from "lucide";
 import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  CircleAlert,
-  Inbox,
-  Lock,
-  Wallet,
-} from "lucide";
-import { createSignal, Errored, For, Loading, Show } from "solid-js";
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  Show,
+} from "solid-js";
 import {
   CapMeters,
   isReached,
@@ -20,11 +19,15 @@ import { CostChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
 import { ShareBar } from "../../components/model-costs.tsx";
 import { ArrowLink, Page, PageHeader } from "../../components/page.tsx";
-import { ProjectPath } from "../../components/project-path.tsx";
+import { ProjectLink, ProjectPath } from "../../components/project-path.tsx";
 import { QueueFigures } from "../../components/queue-figures.tsx";
 import { RunList } from "../../components/run-list.tsx";
-import { Stat, Stats } from "../../components/stat.tsx";
-import { EmptyState, ErrorCard } from "../../components/states.tsx";
+import { Stat, Stats, StatsSkeleton } from "../../components/stat.tsx";
+import {
+  EmptyState,
+  ErrorCard,
+  InlineError,
+} from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
@@ -39,6 +42,7 @@ import {
 } from "../../lib/format.ts";
 import { tokensCount } from "../../lib/labels.ts";
 import { useLearningAction } from "../../lib/learning-actions.ts";
+import { ownerOf } from "../../lib/learning-scope.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
@@ -57,11 +61,7 @@ function OverviewSkeleton() {
         <Skeleton class="h-64 rounded-card lg:col-span-8" />
         <Skeleton class="h-64 rounded-card lg:col-span-4" />
       </div>
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <For each={[1, 2, 3, 4]}>
-          {() => <Skeleton class="h-[104px] rounded-card" />}
-        </For>
-      </div>
+      <StatsSkeleton />
       <Skeleton class="h-[360px] rounded-card" />
     </div>
   );
@@ -116,7 +116,7 @@ function OverviewPage() {
 
 function OverviewBody() {
   const overview = useQuery(() => overviewQuery());
-  const totals = () => {
+  const totals = createMemo(() => {
     const rows = overview.data.monthByProject;
     return {
       cost: rows.reduce((sum, row) => sum + row.costUsd, 0),
@@ -125,15 +125,16 @@ function OverviewBody() {
       findings: rows.reduce((sum, row) => sum + row.findings, 0),
       tokens: rows.reduce((sum, row) => sum + row.tokens, 0),
     };
-  };
-  const caps = () =>
+  });
+  const caps = createMemo(() =>
     [...overview.data.caps]
       .filter((status) => metersOf(status).length > 0)
       .sort(
         (a, b) =>
           Math.max(0, ...metersOf(b).map(ratioOf)) -
           Math.max(0, ...metersOf(a).map(ratioOf)),
-      );
+      ),
+  );
   const columns = () =>
     overview.data.costByDay.map((day, i, all) => ({
       label: shortDay(day.day),
@@ -247,16 +248,11 @@ function OverviewBody() {
                           }
                         >
                           {(id) => (
-                            <Link
-                              to="/projects/$id"
-                              params={{ id: String(id()) }}
-                              class="hover:text-accent-ink"
-                            >
-                              <ProjectPath
-                                path={row().path}
-                                class="text-[13px]"
-                              />
-                            </Link>
+                            <ProjectLink
+                              id={id()}
+                              path={row().path}
+                              class="text-[13px]"
+                            />
                           )}
                         </Show>
                         <div class="mt-1.5 h-1 rounded-full bg-raised">
@@ -444,17 +440,10 @@ function PendingLearnings() {
           </div>
         }
       >
-        <Show when={action.isError && action.error}>
-          {(error) => (
-            <p
-              role="alert"
-              class="mx-5 mb-2 flex items-center gap-2 text-sm text-critical-ink"
-            >
-              <Icon icon={CircleAlert} />
-              {error().message}
-            </p>
-          )}
-        </Show>
+        <InlineError
+          error={action.isError ? action.error : undefined}
+          class="mx-5 mb-2"
+        />
         <div class="flex-1 divide-y divide-line px-5 pb-2">
           <For
             each={pending().slice(0, 6)}
@@ -473,12 +462,7 @@ function PendingLearnings() {
                   {learning().text}
                 </Link>
                 <div class="mt-1.5 flex items-center gap-2 text-xs text-ink-3">
-                  <ProjectPath
-                    path={
-                      learning().project?.path ?? learning().groupPath ?? ""
-                    }
-                    class="min-w-0"
-                  />
+                  <ProjectPath path={ownerOf(learning())} class="min-w-0" />
                   <span class="lg:max-xl:hidden">·</span>
                   <span class="shrink-0 lg:max-xl:hidden">
                     {relative(learning().createdAt)}
@@ -489,7 +473,7 @@ function PendingLearnings() {
                       <span
                         class="ml-auto flex shrink-0 items-center gap-1 text-ink-3"
                         title={m.learning_read_only({
-                          project: learning().project?.path ?? "",
+                          project: ownerOf(learning()),
                         })}
                       >
                         <Icon icon={Lock} class="size-3" />

@@ -72,12 +72,8 @@ function SettingsBody(props: { settings: ProjectSettings }) {
   return (
     <>
       <p class="px-5 pb-3 text-[13px] text-ink-2">
-        <Show
-          when={props.settings.branch}
-          fallback={m.settings_no_branch()}
-          keyed
-        >
-          {(branch) => m.settings_branch({ branch })}
+        <Show when={props.settings.branch} fallback={m.settings_no_branch()}>
+          {(branch) => m.settings_branch({ branch: branch() })}
         </Show>
       </p>
       <Show when={props.settings.notices.length > 0}>
@@ -131,20 +127,21 @@ function SettingsBody(props: { settings: ProjectSettings }) {
           <dd class="mt-1.5 grid gap-1">
             <For
               each={props.settings.files}
+              keyed={(file) => file.url}
               fallback={<span class="text-ink-3">{m.placeholder()}</span>}
             >
               {(file) => (
                 <span class="flex flex-wrap items-center gap-1.5">
                   <a
-                    href={file.url}
+                    href={file().url}
                     target="_blank"
                     rel="noreferrer"
                     class="inline-flex items-center gap-1 font-medium text-accent-ink hover:underline"
                   >
-                    {sourceLabel(file.source)}
+                    {sourceLabel(file().source)}
                     <Icon icon={ExternalLink} class="size-3" />
                   </a>
-                  <Show when={!file.found}>
+                  <Show when={!file().found}>
                     <Badge>{m.settings_file_missing()}</Badge>
                   </Show>
                 </span>
@@ -158,15 +155,14 @@ function SettingsBody(props: { settings: ProjectSettings }) {
             <Show
               when={props.settings.models}
               fallback={<span class="text-ink-3">{m.placeholder()}</span>}
-              keyed
             >
               {(models) => (
-                <For each={models}>
+                <For each={models()} keyed={(model) => model.role}>
                   {(model) => (
                     <span>
-                      <span class="text-ink-2">{model.role}</span>{" "}
+                      <span class="text-ink-2">{model().role}</span>{" "}
                       <code class="font-mono text-xs text-ink">
-                        {model.model}
+                        {model().model}
                       </code>
                     </span>
                   )}
@@ -222,9 +218,11 @@ function SettingRow(props: { setting: EffectiveSetting }) {
             <Value value={part.value} />
             <Show when={index() === parts().length - 1}>
               <div class="mt-1 flex flex-wrap gap-1.5 empty:hidden">
-                <Show when={props.setting.limitedBy} keyed>
+                <Show when={props.setting.limitedBy}>
                   {(key) => (
-                    <Badge tone="warning">{m.settings_limited({ key })}</Badge>
+                    <Badge tone="warning">
+                      {m.settings_limited({ key: key() })}
+                    </Badge>
                   )}
                 </Show>
                 <Show when={props.setting.overridable}>
@@ -237,9 +235,8 @@ function SettingRow(props: { setting: EffectiveSetting }) {
             <Show
               when={part.source}
               fallback={<span class="text-ink-3">{m.placeholder()}</span>}
-              keyed
             >
-              {(source) => <Badge>{sourceLabel(source)}</Badge>}
+              {(source) => <Badge>{sourceLabel(source())}</Badge>}
             </Show>
           </td>
         </tr>
@@ -336,7 +333,7 @@ function allowedLabel(allowed: EffectiveSetting["allowed"]) {
   }
 }
 
-export function sourceLabel(source: LayerSource) {
+function sourceLabel(source: LayerSource) {
   switch (source.kind) {
     case "default":
       return m.settings_source_default();

@@ -49,6 +49,7 @@ import {
 import { cn } from "../../lib/cn.ts";
 import { cost, count, duration } from "../../lib/format.ts";
 import {
+  knownStopReasons,
   runStateLabel,
   stopReasonLabel,
   waitingReasonLabel,
@@ -66,28 +67,7 @@ const states = [
   "budget_exceeded",
 ] as const satisfies readonly FinishedState[];
 
-const stopReasons = [
-  "draft",
-  "paused",
-  "fork",
-  "authorised_head_moved",
-  "ignored_author",
-  "ignored_label",
-  "low_role_author",
-  "size_cap",
-  "diff_too_large",
-  "daily_cap",
-  "monthly_cap",
-  "group_daily_cap",
-  "group_monthly_cap",
-  "hourly_cap",
-  "budget_exceeded",
-  "cancelled",
-  "error",
-  "head_not_in_merge_request",
-  "head_moved_before_drafts",
-  "head_moved_before_bulk_publish",
-] as const satisfies readonly RunStopReason[];
+const stopReasons = knownStopReasons as [RunStopReason, ...RunStopReason[]];
 
 export const Route = createFileRoute("/_app/runs/")({
   validateSearch: z.object({

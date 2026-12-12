@@ -3,7 +3,7 @@ import { cn } from "../lib/cn.ts";
 import { m } from "../paraglide/messages.js";
 
 /** As long as a rule may be; the server checks the same. */
-export const maxRuleLength = 500;
+const maxRuleLength = 500;
 /** How much room is left when the field starts counting it down. */
 const nearLimit = 50;
 
@@ -13,13 +13,12 @@ export function RuleField(props: {
   onInput: (value: string) => void;
   onSubmit?: () => void;
   autofocus?: boolean;
-  class?: string;
   /** Show the "Rule" label, where nothing else names the field. */
   labelled?: boolean;
 }) {
   const left = () => maxRuleLength - props.value.trim().length;
   return (
-    <label class={cn("block", props.class)}>
+    <label class="block">
       <span
         class={
           props.labelled

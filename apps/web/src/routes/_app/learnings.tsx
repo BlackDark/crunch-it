@@ -1,10 +1,10 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
+import { Tabs } from "@kobalte/core/tabs";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
   Ban,
   Check,
-  CircleAlert,
   Clock,
   ExternalLink,
   FolderUp,
@@ -30,17 +30,23 @@ import { z } from "zod";
 import { Icon } from "../../components/icon.tsx";
 import { NewLearning } from "../../components/new-learning.tsx";
 import { BackLink, Page, PageHeader } from "../../components/page.tsx";
-import { useProjectFilter } from "../../components/project-filter.tsx";
+import {
+  ProjectSelect,
+  useProjectFilter,
+} from "../../components/project-filter.tsx";
 import { ProjectPath } from "../../components/project-path.tsx";
 import { RuleField, ruleReady } from "../../components/rule-field.tsx";
 import { SeverityBadge } from "../../components/run-state.tsx";
-import { EmptyState, ErrorCard } from "../../components/states.tsx";
+import {
+  EmptyState,
+  ErrorCard,
+  InlineError,
+} from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Button, buttonVariants } from "../../components/ui/button.tsx";
 import { Card } from "../../components/ui/card.tsx";
 import { menuContentClass, menuItemClass } from "../../components/ui/menu.tsx";
 import { SearchInput } from "../../components/ui/search-input.tsx";
-import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
   groupsQuery,
@@ -103,13 +109,13 @@ function LearningsPage() {
   const learnings = useQuery(() => learningsQuery());
   // Only the Project filter and New Learning need these: they never hold the page.
   const projects = useProjectFilter(() => undefined);
-  const header = <LearningsHeader projects={projects.projects()} />;
+  const header = () => <LearningsHeader projects={projects.projects()} />;
   return (
     <Page class="lg:flex lg:h-dvh lg:flex-col lg:pb-6">
       <Errored
         fallback={(error, reset) => (
           <>
-            {header}
+            {header()}
             <ErrorCard error={error()} retry={() => retry(reset)} />
           </>
         )}
@@ -117,7 +123,7 @@ function LearningsPage() {
         <Loading
           fallback={
             <>
-              {header}
+              {header()}
               <div class="grid gap-4 lg:grid-cols-[26rem_1fr]">
                 <Skeleton class="h-[60dvh] rounded-card" />
                 <Skeleton class="h-[60dvh] rounded-card max-lg:hidden" />
@@ -234,59 +240,44 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                 }
                 class="min-w-0 flex-1"
               />
-              <Select
-                label={m.col_project()}
-                value={String(project()?.id ?? "all")}
-                onChange={(value) =>
+              <ProjectSelect
+                projects={props.projects}
+                value={project()?.id}
+                onChange={(id) =>
                   navigate({
-                    search: (prev) => ({
-                      ...prev,
-                      project: value === "all" ? undefined : Number(value),
-                    }),
+                    search: (prev) => ({ ...prev, project: id }),
                   })
                 }
-                options={[
-                  { value: "all", label: m.all_projects() },
-                  ...props.projects.map((p) => ({
-                    value: String(p.id),
-                    label: p.path,
-                    mono: true,
-                  })),
-                ]}
                 class="w-40 shrink-0"
               />
             </div>
-            <div
-              role="tablist"
-              aria-label={m.learnings_title()}
-              class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+            <Tabs
+              value={search().state}
+              onChange={(value) =>
+                navigate({
+                  search: (prev) => ({ ...prev, state: value as Filter }),
+                })
+              }
             >
-              <For each={filters}>
-                {(filter) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={search().state === filter ? "true" : "false"}
-                    onClick={() =>
-                      navigate({
-                        search: (prev) => ({ ...prev, state: filter }),
-                      })
-                    }
-                    class={[
-                      "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors",
-                      search().state === filter
-                        ? "bg-accent-soft text-accent-ink"
-                        : "text-ink-2 hover:bg-raised hover:text-ink",
-                    ]}
-                  >
-                    {filterLabel[filter]()}
-                    <span class="tabular text-xs opacity-70">
-                      {counts()[filter]}
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
+              <Tabs.List
+                aria-label={m.learnings_title()}
+                class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+              >
+                <For each={filters}>
+                  {(filter) => (
+                    <Tabs.Trigger
+                      value={filter}
+                      class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised hover:text-ink data-[selected]:bg-accent-soft data-[selected]:text-accent-ink data-[selected]:hover:bg-accent-soft data-[selected]:hover:text-accent-ink"
+                    >
+                      {filterLabel[filter]()}
+                      <span class="tabular text-xs opacity-70">
+                        {counts()[filter]}
+                      </span>
+                    </Tabs.Trigger>
+                  )}
+                </For>
+              </Tabs.List>
+            </Tabs>
           </div>
           <ul
             ref={(el) => (list = el)}
@@ -585,17 +576,10 @@ function Detail(props: { learning: Learning }) {
               </Button>
               <Button onClick={cancelEdit}>{m.action_cancel()}</Button>
             </div>
-            <Show when={edit.isError && edit.error}>
-              {(error) => (
-                <p
-                  role="alert"
-                  class="mt-3 flex items-center gap-2 text-sm text-critical-ink"
-                >
-                  <Icon icon={CircleAlert} />
-                  {error().message}
-                </p>
-              )}
-            </Show>
+            <InlineError
+              error={edit.isError ? edit.error : undefined}
+              class="mt-3"
+            />
           </form>
         </Show>
 
@@ -682,17 +666,10 @@ function Detail(props: { learning: Learning }) {
             </Show>
           </Show>
         </div>
-        <Show when={action.isError && action.error}>
-          {(error) => (
-            <p
-              role="alert"
-              class="mt-3 flex items-center gap-2 text-sm text-critical-ink"
-            >
-              <Icon icon={CircleAlert} />
-              {error().message}
-            </p>
-          )}
-        </Show>
+        <InlineError
+          error={action.isError ? action.error : undefined}
+          class="mt-3"
+        />
 
         <p class="mt-4 max-w-3xl text-sm leading-6 text-ink-2">
           {consequence()}
@@ -834,17 +811,10 @@ function PromoteMenu(props: { learning: Learning }) {
           </Show>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-      <Show when={promote.isError && promote.error}>
-        {(error) => (
-          <p
-            role="alert"
-            class="flex basis-full items-center gap-2 text-sm text-critical-ink"
-          >
-            <Icon icon={CircleAlert} />
-            {error().message}
-          </p>
-        )}
-      </Show>
+      <InlineError
+        error={promote.isError ? promote.error : undefined}
+        class="basis-full"
+      />
     </DropdownMenu>
   );
 }
@@ -906,13 +876,10 @@ function ResetNote(props: {
           {restore.isPending ? m.action_working() : m.action_restore_reset()}
         </Button>
       </Show>
-      <Show when={restore.isError && restore.error}>
-        {(error) => (
-          <p role="alert" class="mt-2 text-critical-ink">
-            {error().message}
-          </p>
-        )}
-      </Show>
+      <InlineError
+        error={restore.isError ? restore.error : undefined}
+        class="mt-2"
+      />
     </div>
   );
 }

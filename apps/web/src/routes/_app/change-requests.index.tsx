@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { createSignal, Errored, Loading, Show } from "solid-js";
+import { createSignal, Errored, Loading, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import {
   AuthorNotice,
@@ -27,14 +27,32 @@ import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { SearchInput } from "../../components/ui/search-input.tsx";
 import { Select } from "../../components/ui/select.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
-import { changeRequestsQuery } from "../../lib/api.ts";
+import {
+  type ChangeRequestSort,
+  type ChangeRequestState,
+  changeRequestsQuery,
+} from "../../lib/api.ts";
 import { shortDay } from "../../lib/format.ts";
+import { changeRequestStateLabel } from "../../lib/labels.ts";
 import { ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
-const states = ["opened", "merged", "closed", "locked", "unknown"] as const;
-const sorts = ["cost", "total", "runs", "findings", "last", "author"] as const;
+const states = [
+  "opened",
+  "merged",
+  "closed",
+  "locked",
+  "unknown",
+] as const satisfies readonly ChangeRequestState[];
+const sorts = [
+  "cost",
+  "total",
+  "runs",
+  "findings",
+  "last",
+  "author",
+] as const satisfies readonly ChangeRequestSort[];
 
 export const Route = createFileRoute("/_app/change-requests/")({
   validateSearch: z.object({
@@ -72,8 +90,9 @@ function ChangeRequestsPage() {
   // Every filter starts again on the first page.
   const filter = (change: Record<string, unknown>) =>
     navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
-  const [typed, setTyped] = createSignal(search().q ?? "");
+  const [typed, setTyped] = createSignal(() => search().q ?? "");
   let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
   const onSearch = (value: string) => {
     setTyped(value);
     clearTimeout(timer);
@@ -136,11 +155,10 @@ function ChangeRequestsPage() {
           }
           options={[
             { value: "all", label: m.cr_state_all() },
-            { value: "opened", label: m.cr_state_opened() },
-            { value: "merged", label: m.cr_state_merged() },
-            { value: "closed", label: m.cr_state_closed() },
-            { value: "locked", label: m.cr_state_locked() },
-            { value: "unknown", label: m.cr_state_unknown() },
+            ...states.map((state) => ({
+              value: state,
+              label: changeRequestStateLabel(state),
+            })),
           ]}
           class="w-full sm:w-36"
         />
