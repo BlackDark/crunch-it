@@ -87,6 +87,19 @@ describe("engine", () => {
     });
     const diffResult = JSON.stringify(model.requests[1]?.body);
     expect(diffResult).toContain("i <= n");
+    const walkthroughBody = model.requests[3]?.body as {
+      messages?: { role: string; content: unknown }[];
+      tools?: unknown[];
+    };
+    expect(walkthroughBody.tools ?? []).toHaveLength(0);
+    expect(
+      walkthroughBody.messages?.filter((m) => m.role === "user"),
+    ).toHaveLength(1);
+    const walkthroughText = JSON.stringify(walkthroughBody.messages);
+    expect(walkthroughText).toContain("i <= n");
+    expect(walkthroughText).toContain(
+      "src/app.ts:2 (high, correctness): Finding",
+    );
   });
 
   it("rejects an out-of-hunk submit_finding with valid ranges and accepts a corrected resubmit", async () => {
