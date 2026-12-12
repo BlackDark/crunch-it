@@ -47,6 +47,13 @@ That starts everything on port 8080. Set `models` (or `scenarioFile` for scripte
 - **One status comment** per merge request: verdict, open issues, reviewer guide, cost.
 - **Incremental reviews** of new pushes; a full review when history changes.
 
+<table>
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/67777ce6-3bc5-4f89-977b-2413eba3981f" alt="crunch-it inline diff discussion with severity badge and committable suggestion"></td>
+    <td><img src="https://github.com/user-attachments/assets/c906d431-4f2a-42aa-8c78-139ff9195a06" alt="crunch-it status comment with verdict, open findings table, reviewer guide and run history"></td>
+  </tr>
+</table>
+
 ### Conversation
 
 - **Replies** in a review thread get an answer.

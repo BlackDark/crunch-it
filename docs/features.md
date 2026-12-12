@@ -9,6 +9,14 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 - Incremental reviews of only what changed since the last review, and a full review when history changes or the target branch moves.
 - A verdict policy: request changes at a configurable severity, optional approval, and comment-only Runs for forks and unprotected targets.
 
+### Inline discussion
+
+![crunch-it inline diff discussion with severity badge and committable suggestion](https://github.com/user-attachments/assets/67777ce6-3bc5-4f89-977b-2413eba3981f)
+
+### Status comment
+
+![crunch-it status comment with verdict, open findings table, reviewer guide and run history](https://github.com/user-attachments/assets/c906d431-4f2a-42aa-8c78-139ff9195a06)
+
 ## Conversation
 
 - Replies in a review thread get an answer from the agent.
