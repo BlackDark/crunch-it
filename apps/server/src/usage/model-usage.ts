@@ -4,12 +4,11 @@ import { formatUsd } from "../publishing/status-render.ts";
 import { type Purpose, purposeSql } from "./purpose.ts";
 import {
   aligned,
-  authorFilter,
   csvValue,
   forgeOf,
-  pathFilter,
   type UsageFormat,
   type UsageQuery,
+  usageWhere,
 } from "./usage.ts";
 
 /** How {@link modelUsage} groups model calls; the pair exists only in the web API. */
@@ -63,15 +62,7 @@ export async function modelUsage(
   if (forge.value === undefined) return { ok: true, value: [] };
   return {
     ok: true,
-    value: await modelCallGroups(
-      sql,
-      sql`p.forge_instance_id = ${forge.value}
-        and r.created_at >= ${query.since} and r.created_at < ${query.until}
-        and ${pathFilter(sql, query)}
-        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
-        and ${authorFilter(sql, query)}`,
-      by,
-    ),
+    value: await modelCallGroups(sql, usageWhere(sql, forge.value, query), by),
   };
 }
 

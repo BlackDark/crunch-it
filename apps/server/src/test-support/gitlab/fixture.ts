@@ -1,13 +1,28 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { accessLevels } from "@crunch-it/core";
 import { inject } from "vitest";
 
-export const accessLevel = {
-  guest: 10,
-  reporter: 20,
-  developer: 30,
-  maintainer: 40,
-} as const;
+export const accessLevel = accessLevels;
+
+export function gitlabApi(baseUrl: string, token: string) {
+  return async function api<T>(method: string, path: string, body?: object) {
+    const response = await fetch(`${baseUrl}/api/v4/${path}`, {
+      method,
+      headers: {
+        "PRIVATE-TOKEN": token,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      throw new Error(
+        `${method} ${path}: ${response.status} ${await response.text()}`,
+      );
+    }
+    return (response.status === 204 ? undefined : await response.json()) as T;
+  };
+}
 
 export type TestProject = { id: number; path: string; defaultBranch: string };
 export type AccessToken = {
@@ -49,22 +64,7 @@ export function gitlabAdmin() {
   const baseUrl = inject("gitlabUrl");
   const rootToken = inject("gitlabRootToken");
 
-  async function api<T>(method: string, path: string, body?: object) {
-    const response = await fetch(`${baseUrl}/api/v4/${path}`, {
-      method,
-      headers: {
-        "PRIVATE-TOKEN": rootToken,
-        ...(body ? { "content-type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!response.ok) {
-      throw new Error(
-        `${method} ${path}: ${response.status} ${await response.text()}`,
-      );
-    }
-    return (response.status === 204 ? undefined : await response.json()) as T;
-  }
+  const api = gitlabApi(baseUrl, rootToken);
 
   const expiresAt = () =>
     new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
@@ -101,7 +101,7 @@ export function gitlabAdmin() {
     const deadline = Date.now() + 60_000;
     while ((await projectCount(path, token)) !== expected) {
       if (Date.now() > deadline) throw new Error(`${path} stays hidden`);
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await sleep(500);
     }
   }
 

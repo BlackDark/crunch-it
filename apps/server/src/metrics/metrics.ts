@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import type { Sql } from "../db/client.ts";
 import { dueRuns } from "../scheduling/queue.ts";
+import {
+  activeRunStates,
+  terminalRunStates,
+} from "../scheduling/transitions.ts";
 
 export type MetricsOptions = {
   /** Off on large instances: labels then stop at the top-level group. */
@@ -11,7 +15,7 @@ type Labels = Record<string, string>;
 type Kind = "gauge" | "counter" | "histogram";
 
 /** Categories the review prompt names; anything else the model writes is `other`. */
-export const findingCategories = [
+const findingCategories = [
   "security",
   "bug",
   "performance",
@@ -19,23 +23,16 @@ export const findingCategories = [
   "style",
 ] as const;
 
-export function findingCategory(category: string) {
+function findingCategory(category: string) {
   const normalised = category.trim().toLowerCase();
   return findingCategories.find((known) => known === normalised) ?? "other";
 }
 
 /** Upper bounds of the Run duration histogram, in seconds. */
-export const durationBuckets = [10, 30, 60, 120, 300, 600, 1200, 1800, 3600];
+const durationBuckets = [10, 30, 60, 120, 300, 600, 1200, 1800, 3600];
 
-const nonTerminalStates = ["queued", "retry_wait", "running", "publishing"];
-const terminalStates = [
-  "completed",
-  "skipped",
-  "cancelled",
-  "superseded",
-  "failed",
-  "budget_exceeded",
-];
+const nonTerminalStates: readonly string[] = activeRunStates;
+const terminalStates: readonly string[] = terminalRunStates;
 
 const escapeLabel = (value: string) =>
   value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");

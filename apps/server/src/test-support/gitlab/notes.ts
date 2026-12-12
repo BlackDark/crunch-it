@@ -14,7 +14,7 @@ import {
   createScheduler,
   type SchedulerTiming,
 } from "../../scheduling/scheduler.ts";
-import { accessLevel, uniqueName } from "./fixture.ts";
+import { accessLevel, gitlabApi, uniqueName } from "./fixture.ts";
 import { asBot, gitlab, type Setup, setUp, testHost } from "./merge-request.ts";
 
 const masterSecret = "notes-test-master-secret-0123456789";
@@ -72,22 +72,7 @@ export async function human(
         .slice(0, 10),
     },
   );
-  async function api<T>(method: string, path: string, body?: object) {
-    const response = await fetch(`${gitlab().baseUrl}/api/v4/${path}`, {
-      method,
-      headers: {
-        "PRIVATE-TOKEN": token,
-        ...(body ? { "content-type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!response.ok)
-      throw new Error(
-        `${method} ${path}: ${response.status} ${await response.text()}`,
-      );
-    return (response.status === 204 ? undefined : await response.json()) as T;
-  }
-  return { id: user.id, username, api };
+  return { id: user.id, username, api: gitlabApi(gitlab().baseUrl, token) };
 }
 
 export type NotesSetup = Setup & {

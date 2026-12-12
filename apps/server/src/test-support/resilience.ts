@@ -9,11 +9,8 @@ export function aborted(control: RunControl) {
 }
 
 export function gate() {
-  let open = () => {};
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, opened };
+  const { promise: opened, resolve } = Promise.withResolvers<void>();
+  return { open: () => resolve(), opened };
 }
 
 type RunRow = {

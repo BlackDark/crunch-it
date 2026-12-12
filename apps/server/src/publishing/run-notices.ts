@@ -5,6 +5,7 @@ import {
   type ForgeContext,
   forgeContext,
 } from "./forge-context.ts";
+import { clearBotDrafts } from "./publish-review.ts";
 import { reconcilePending } from "./reconcile.ts";
 import { runCost } from "./run-cost.ts";
 import { updateStatusComment } from "./status-comment.ts";
@@ -105,16 +106,12 @@ export function cleanupExecution(deps: NoticeDeps): RunExecution {
       run.changeRequestId,
     );
     if (!reconciled.ok) return { state: "failed", error: reconciled.error };
-    const drafts = await forge.draftNotes(projectId, iid);
-    if (!drafts.ok) return { state: "failed", error: drafts.error };
-    for (const draft of drafts.value) {
-      if (draft.author_id !== context.botUserId) continue;
-      if (!(await lease.verify()))
-        return { state: "failed", error: "lease lost" };
-      const deleted = await forge.deleteDraftNote(projectId, iid, draft.id);
-      if (!deleted.ok && deleted.status !== 404)
-        return { state: "failed", error: deleted.error };
-    }
+    const cleared = await clearBotDrafts(context, lease.verify);
+    if (!cleared.ok)
+      return {
+        state: "failed",
+        error: "lost" in cleared ? "lease lost" : cleared.error,
+      };
     const mergeRequest = await forge.mergeRequest(projectId, iid);
     if (!mergeRequest.ok) return { state: "failed", error: mergeRequest.error };
     const state = mergeRequest.value.state;

@@ -145,6 +145,19 @@ type Group = {
   commands: string;
 };
 
+/** Shared `where` predicate over `r` (run), `cr` (change_request), and `p` (project). */
+export function usageWhere(
+  sql: Sql,
+  forgeId: number,
+  query: Omit<UsageQuery, "by">,
+): ReturnType<Sql> {
+  return sql`p.forge_instance_id = ${forgeId}
+    and r.created_at >= ${query.since} and r.created_at < ${query.until}
+    and ${pathFilter(sql, query)}
+    and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
+    and ${authorFilter(sql, query)}`;
+}
+
 /**
  * Cost and usage of the Runs a selection matches in `[since, until)`, one row
  * per `by` key, or one total row without `by`.
@@ -164,11 +177,7 @@ export async function usageReport(
       from run r
       join change_request cr on cr.id = r.change_request_id
       join project p on p.id = cr.project_id
-      where p.forge_instance_id = ${forge.value}
-        and r.created_at >= ${query.since} and r.created_at < ${query.until}
-        and ${pathFilter(sql, query)}
-        and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
-        and ${authorFilter(sql, query)}
+      where ${usageWhere(sql, forge.value, query)}
     ), calls as (
       select mc.run_id, sum(mc.input_tokens) as input,
              sum(mc.output_tokens) as output, sum(mc.cached_tokens) as cache_read,
@@ -249,12 +258,8 @@ export async function findingPrecision(
     join run r on r.id = f.first_run_id
     join change_request cr on cr.id = r.change_request_id
     join project p on p.id = cr.project_id
-    where p.forge_instance_id = ${forge.value}
-      and r.created_at >= ${query.since} and r.created_at < ${query.until}
+    where ${usageWhere(sql, forge.value, query)}
       and f.state in ${sql(findingStates)}
-      and ${pathFilter(sql, query)}
-      and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
-      and ${authorFilter(sql, query)}
     group by f.category
     order by count(*) desc, f.category`;
   return {

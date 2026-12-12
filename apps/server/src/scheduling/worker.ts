@@ -13,6 +13,7 @@ import { holdLease, type Lease, type LeaseTiming } from "./lease.ts";
 import { type Overrides, type RunKind, runChannel } from "./scheduler.ts";
 import type { RunStopReason } from "./stop-reasons.ts";
 import { afterEnding, type Ending, type SettlingRun } from "./transitions.ts";
+import { createWakeup } from "./wakeup.ts";
 
 export type { Lease } from "./lease.ts";
 
@@ -328,30 +329,13 @@ async function processClaim(
 export function startWorker(deps: WorkerDeps) {
   const timing = deps.timing ?? defaultWorkerTiming;
   let stopped = false;
-  let wake: (() => void) | undefined;
-  // A notification that lands while a claim is in flight must still cut the
-  // next idle short, or the worker sleeps a full poll past a released lease.
-  let notified = false;
+  const wakeup = createWakeup(timing.pollMs);
   let active: ActiveRun | undefined;
   const listening = deps.sql.listen(runChannel, (changeRequestId) => {
     if (active && String(active.claim.key.changeRequestId) === changeRequestId)
       void checkCancellation(deps.sql, active);
-    notified = true;
-    wake?.();
+    wakeup.notify();
   });
-
-  function idle() {
-    return new Promise<void>((resolve) => {
-      if (notified) return resolve();
-      const timer = setTimeout(done, timing.pollMs);
-      function done() {
-        clearTimeout(timer);
-        wake = undefined;
-        resolve();
-      }
-      wake = done;
-    });
-  }
 
   async function run(claim: Claim) {
     const held = holdLease(deps.sql, claim.key, timing, claim.claimedAt);
@@ -375,7 +359,7 @@ export function startWorker(deps: WorkerDeps) {
     await listening;
     while (!stopped) {
       let claimed: Awaited<ReturnType<typeof claimNext>>;
-      notified = false;
+      wakeup.reset();
       try {
         claimed = await claimNext(deps.sql, deps.owner, timing.leaseMs);
         if (claimed?.kind === "reaped")
@@ -384,7 +368,7 @@ export function startWorker(deps: WorkerDeps) {
       } catch (error) {
         console.error(`worker: ${(error as Error).message}`);
       }
-      if (!claimed && !stopped) await idle();
+      if (!claimed && !stopped) await wakeup.wait();
     }
   })();
 
@@ -393,7 +377,7 @@ export function startWorker(deps: WorkerDeps) {
     // active Run to retry_wait without using an attempt.
     async stop() {
       stopped = true;
-      wake?.();
+      wakeup.notify();
       if (active) await shutDown(active);
       await loop;
       await deps.onShutdown?.();

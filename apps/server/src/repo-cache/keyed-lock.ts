@@ -5,10 +5,8 @@ export function keyedLock() {
     busy: (key: string) => tails.has(key),
     async run<T>(key: string, work: () => Promise<T>): Promise<T> {
       const previous = tails.get(key) ?? Promise.resolve();
-      let release = () => {};
-      const current = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: current, resolve: release } =
+        Promise.withResolvers<void>();
       const tail = previous.then(() => current);
       tails.set(key, tail);
       await previous;

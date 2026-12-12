@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ProfileSpec } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { createWakeup } from "../scheduling/wakeup.ts";
 import { type BuildLimits, type BuiltProfile, buildProfile } from "./build.ts";
 import { profileChannel, seedSpec } from "./spec-store.ts";
 
@@ -166,9 +167,9 @@ export function startBuilder(
   deps: BuilderDeps & { seed: ProfileSpec; pollMs?: number },
 ) {
   const stopping = new AbortController();
-  let wake: () => void = () => {};
+  const wakeup = createWakeup(deps.pollMs ?? 5000);
   const listener = deps.sql
-    .listen(profileChannel, () => wake())
+    .listen(profileChannel, () => wakeup.notify())
     .catch(() => undefined);
   let seeded = false;
   const next = async (): Promise<BuildOutcome> => {
@@ -180,25 +181,19 @@ export function startBuilder(
   };
   const loop = (async () => {
     while (!stopping.signal.aborted) {
+      wakeup.reset();
       const outcome = await next().catch((error: Error) => {
         console.error(`builder: ${error.message}`);
         return "none" as const;
       });
       if (outcome !== "none") continue;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, deps.pollMs ?? 5000);
-        wake = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        stopping.signal.addEventListener("abort", wake, { once: true });
-      });
+      if (!stopping.signal.aborted) await wakeup.wait();
     }
   })();
   return {
     async stop() {
       stopping.abort();
-      wake();
+      wakeup.notify();
       await loop;
       await (await listener)?.unlisten();
     },

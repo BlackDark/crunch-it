@@ -8,6 +8,7 @@ import {
   gitlab,
   headMoved,
   mergeRequestSha,
+  reviewerStates,
   runReview,
   type Setup,
   startRunWorker,
@@ -128,13 +129,8 @@ export async function setResolved(setup: Setup, row: Row, resolved: boolean) {
 }
 
 export async function botReviewerState(setup: Setup) {
-  const reviewers = await gitlab().api<
-    { user: { id: number }; state: string }[]
-  >(
-    "GET",
-    `projects/${setup.project.id}/merge_requests/${setup.iid}/reviewers`,
-  );
-  return reviewers.find((r) => r.user.id === setup.bot.userId)?.state;
+  const reviewers = await reviewerStates(setup);
+  return reviewers.find((r) => r.userId === setup.bot.userId)?.state;
 }
 
 export const at = (

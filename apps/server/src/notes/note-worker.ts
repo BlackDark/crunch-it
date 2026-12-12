@@ -1,4 +1,5 @@
 import { noteEventChannel } from "../ingress/webhook-route.ts";
+import { createWakeup } from "../scheduling/wakeup.ts";
 import {
   backOffNoteEvent,
   claimNoteEvent,
@@ -23,25 +24,8 @@ export function startNoteWorker(deps: NoteWorkerDeps) {
   const timing = deps.timing ?? defaultNoteTiming;
   const shutdown = new AbortController();
   let stopped = false;
-  let notified = false;
-  let wake: (() => void) | undefined;
-  const listening = deps.sql.listen(noteEventChannel, () => {
-    notified = true;
-    wake?.();
-  });
-
-  function idle() {
-    return new Promise<void>((resolve) => {
-      if (notified) return resolve();
-      const timer = setTimeout(done, timing.pollMs);
-      function done() {
-        clearTimeout(timer);
-        wake = undefined;
-        resolve();
-      }
-      wake = done;
-    });
-  }
+  const wakeup = createWakeup(timing.pollMs);
+  const listening = deps.sql.listen(noteEventChannel, () => wakeup.notify());
 
   async function handle(claim: NoteClaim) {
     const signal = AbortSignal.any([
@@ -59,7 +43,7 @@ export function startNoteWorker(deps: NoteWorkerDeps) {
   const loop = (async () => {
     await listening;
     while (!stopped) {
-      notified = false;
+      wakeup.reset();
       let claim: NoteClaim | undefined;
       try {
         claim = await claimNoteEvent(deps.sql, deps.owner, timing);
@@ -67,7 +51,7 @@ export function startNoteWorker(deps: NoteWorkerDeps) {
       } catch (error) {
         console.error(`note worker: ${(error as Error).message}`);
       }
-      if (!claim && !stopped) await idle();
+      if (!claim && !stopped) await wakeup.wait();
     }
   })();
 
@@ -76,7 +60,7 @@ export function startNoteWorker(deps: NoteWorkerDeps) {
     async stop() {
       stopped = true;
       shutdown.abort();
-      wake?.();
+      wakeup.notify();
       await loop;
       await (await listening).unlisten();
     },

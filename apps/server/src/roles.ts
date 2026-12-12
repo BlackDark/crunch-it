@@ -199,7 +199,10 @@ async function startWeb(
     const authSql = await connect(config.databaseUrl, 4);
     if (!authSql.ok) return authSql;
     const sql = await connect(config.databaseUrl, 4);
-    if (!sql.ok) return sql;
+    if (!sql.ok) {
+      await authSql.value.end({ timeout: 0 });
+      return sql;
+    }
     stop = async () => {
       await authSql.value.end();
       await sql.value.end();
