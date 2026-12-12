@@ -1,5 +1,4 @@
 import { providerIdOf, trimSlashes } from "@crunch-it/core";
-import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import postgres from "postgres";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -81,15 +80,13 @@ async function fakeGitlab(): Promise<FakeGitlab> {
         return c.json({ message: "404 Not found" }, 404);
       return c.json({ id: 77, username: "ada", access_level: level });
     });
-  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-    const s = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, () =>
-      resolve(s),
-    );
+  const server = Bun.serve({
+    fetch: app.fetch,
+    port: 0,
+    hostname: "127.0.0.1",
   });
-  onTestFinished(() => new Promise<void>((done) => server.close(() => done())));
-  const address = server.address();
-  const port = typeof address === "object" && address ? address.port : 0;
-  return Object.assign(state, { baseUrl: `http://127.0.0.1:${port}/` });
+  onTestFinished(() => server.stop(true));
+  return Object.assign(state, { baseUrl: `http://127.0.0.1:${server.port}/` });
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;

@@ -1,7 +1,5 @@
-import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deriveSigningToken } from "@crunch-it/core";
-import { serve } from "@hono/node-server";
 import { expect, onTestFinished } from "vitest";
 import type { GitlabDiscussion, GitlabNote } from "../../forge/gitlab.ts";
 import { webhookApp } from "../../ingress/webhook-route.ts";
@@ -122,16 +120,13 @@ export async function setUpNotes(
     keyring: { current: key },
     scheduler,
   });
-  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-    const started = serve(
-      { fetch: app.fetch, port: 0, hostname: "0.0.0.0" },
-      () => resolve(started),
-    );
+  const server = Bun.serve({
+    fetch: app.fetch,
+    port: 0,
+    hostname: "0.0.0.0",
   });
-  onTestFinished(
-    () => new Promise<void>((resolve) => server.close(() => resolve())),
-  );
-  const port = (server.address() as AddressInfo).port;
+  onTestFinished(() => server.stop(true));
+  const port = server.port;
   await gitlab().api("POST", `projects/${setup.project.id}/hooks`, {
     url: `http://host.docker.internal:${port}/webhooks/${setup.projectRowId}`,
     signing_token: deriveSigningToken(key, {

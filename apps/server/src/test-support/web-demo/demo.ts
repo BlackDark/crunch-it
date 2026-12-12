@@ -4,7 +4,6 @@
  * Development only; nothing here runs in a deployment.
  */
 import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import postgres from "postgres";
 import { migrateDatabase } from "../../db/migrate.ts";
@@ -218,11 +217,10 @@ async function main() {
     }),
   );
   app.route("/", webStatic(webDir));
-  serve({ fetch: fakeGitlab(roles).fetch, port: gitlabPort });
-  serve({ fetch: app.fetch, port }, () =>
-    console.log(
-      `crunch-it web demo on http://localhost:${port}, for the browser at ${publicUrl} (fake GitLab on ${gitlabUrl})`,
-    ),
+  Bun.serve({ fetch: fakeGitlab(roles).fetch, port: gitlabPort });
+  Bun.serve({ fetch: app.fetch, port });
+  console.log(
+    `crunch-it web demo on http://localhost:${port}, for the browser at ${publicUrl} (fake GitLab on ${gitlabUrl})`,
   );
 }
 

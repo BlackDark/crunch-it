@@ -7,7 +7,6 @@ import {
   type Role,
   type WebhookKeyring,
 } from "@crunch-it/core";
-import { serve } from "@hono/node-server";
 import type { Hono } from "hono";
 import { connect, isReachable, type Sql } from "./db/client.ts";
 import { loadScenario, startScenarioModel } from "./engine/scenario-model.ts";
@@ -180,9 +179,8 @@ function listen(
   port: number,
   doing = "listening",
 ) {
-  serve({ fetch: app.fetch, port }, (info) => {
-    console.log(`${doing} on port ${info.port}`);
-  });
+  const server = Bun.serve({ fetch: app.fetch, port });
+  console.log(`${doing} on port ${server.port}`);
 }
 
 /**
@@ -335,12 +333,12 @@ export async function startRole(
     if (!web.ok) return web;
     stops.push(web.value);
   }
-  listen(app, port);
   if ((role === "api" || role === "all") && config.metricsPort !== undefined)
     listen(
       metricsApp(sql.value, { projectLabels: config.metricsProjectLabels }),
       config.metricsPort,
       "serving metrics",
     );
+  listen(app, port);
   return started;
 }
