@@ -247,7 +247,7 @@ export async function prepareRun(
     changedFiles: changedFiles(runConfig, diffs),
     learnings: learnings.learnings,
     dismissedFindings: learnings.dismissedFindings,
-    config: snapshotConfig(runConfig),
+    config: snapshotConfig(runConfig, touchedPaths),
   });
   return {
     ok: true,

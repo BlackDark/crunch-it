@@ -10,6 +10,7 @@ import {
   hostLayer,
   isIgnoredPath,
   learningsEnabled,
+  matchingPathInstructions,
   overridableKeys,
   readConfigLayer,
   resolveReviewConfig,
@@ -257,6 +258,29 @@ describe("isIgnoredPath", () => {
     expect(isIgnoredPath(config, "src/.eslintrc.js")).toBe(false);
     expect(isIgnoredPath(config, "src/.eslintrc.json")).toBe(true);
     expect(isIgnoredPath(config, "docs/.hidden/intro.md")).toBe(false);
+  });
+});
+
+describe("matchingPathInstructions", () => {
+  it("filters pathInstructions with the same glob rules as ignoreGlobs", () => {
+    const { config } = resolveReviewConfig([
+      {
+        review: {
+          pathInstructions: [
+            { path: "*.sql", instructions: "Check migrations." },
+            { path: "src/**", instructions: "Strict TS." },
+            { path: "docs/**", instructions: "Docs style." },
+          ],
+        },
+      },
+    ]);
+    expect(
+      matchingPathInstructions(config, ["db/001.sql", "src/app.ts"]),
+    ).toEqual([
+      { path: "*.sql", instructions: "Check migrations." },
+      { path: "src/**", instructions: "Strict TS." },
+    ]);
+    expect(matchingPathInstructions(config, ["README.md"])).toEqual([]);
   });
 });
 

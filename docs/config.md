@@ -103,7 +103,7 @@ GitLab disables a hook after four failed deliveries in a row, for one minute at 
 ## Prompts and tone
 
 - Internal prompts are versioned files in `apps/server/src/engine/prompts/`, not config.
-- Any layer may add free-text `instructions`, appended to every prompt (review, walkthrough, reply), including a host-replaced one. Tone goes there. The default prompts are concise and direct. Each `review.pathInstructions` entry (`{ path: <glob>, instructions }`) is appended the same way, as instructions for files matching the glob.
+- Any layer may add free-text `instructions`, appended to every prompt (review, walkthrough, reply), including a host-replaced one. Tone goes there. The default prompts are concise and direct. Each `review.pathInstructions` entry (`{ path: <glob>, instructions }`) whose glob matches a file in the reviewed diff (using the same glob rules as `review.ignoreGlobs`) is appended to the review and reply prompts, not the walkthrough.
 - Only the host may replace a whole prompt file, by path (`prompts`). A full replacement could drop injection hardening or the output schema.
 - `language` sets the language of bot output. Default English.
 

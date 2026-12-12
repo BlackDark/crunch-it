@@ -144,7 +144,15 @@ function prompt(
     /\{\{(\w+)\}\}/g,
     (_, key) => values[key] ?? "",
   );
-  return config.instructions ? `${text}\n\n${config.instructions}` : text;
+  const pathGuidance =
+    name === "walkthrough"
+      ? []
+      : config.pathInstructions.map(
+          (p) => `For files matching \`${p.path}\`: ${p.instructions}`,
+        );
+  return [text, config.instructions ?? "", ...pathGuidance]
+    .filter((part) => part !== "")
+    .join("\n\n");
 }
 
 const guideAsks: Record<GuideRow, string> = {

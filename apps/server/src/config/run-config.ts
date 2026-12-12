@@ -8,6 +8,7 @@ import {
   findForge,
   type HostConfig,
   hostLayer,
+  matchingPathInstructions,
   overridableKeys,
   type ReadLayer,
   type Result,
@@ -326,21 +327,18 @@ export async function resolveRunConfig(
   };
 }
 
-export function snapshotConfig(run: RunConfig): RunSnapshot["config"] {
+export function snapshotConfig(
+  run: RunConfig,
+  touchedPaths: readonly string[] = [],
+): RunSnapshot["config"] {
   const { config } = run;
-  const instructions = [
-    config.instructions,
-    ...config.review.pathInstructions.map(
-      (p) => `For files matching \`${p.path}\`: ${p.instructions}`,
-    ),
-  ]
-    .filter((text) => text !== "")
-    .join("\n\n");
+  const pathInstructions = matchingPathInstructions(config, touchedPaths);
   return {
     language: config.language,
     reviewerGuide: enabledGuideRows(config),
     suggestionMaxLines: config.review.suggestionMaxLines,
-    ...(instructions ? { instructions } : {}),
+    pathInstructions,
+    ...(config.instructions ? { instructions: config.instructions } : {}),
     ...(Object.keys(run.prompts).length > 0 ? { prompts: run.prompts } : {}),
   };
 }

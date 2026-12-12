@@ -263,6 +263,15 @@ export const runSnapshotSchema = z.strictObject({
     language: z.string(),
     reviewerGuide: z.array(z.enum(guideRows)).default([]),
     instructions: z.string().optional(),
+    /** Path instructions already filtered to files in this Run's diff. */
+    pathInstructions: z
+      .array(
+        z.strictObject({
+          path: z.string().min(1),
+          instructions: z.string().min(1),
+        }),
+      )
+      .default([]),
     suggestionMaxLines: z.number().int().nonnegative(),
     /** Host replacements of whole prompt templates. */
     prompts: z
