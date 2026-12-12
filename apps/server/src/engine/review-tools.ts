@@ -1,8 +1,10 @@
 import {
+  diffLineIndex,
   type EngineEvent,
   findingSchema,
   type GuideRow,
   learningProposalSchema,
+  numberDiffPatch,
   type ReviewerGuide,
   type RunSnapshot,
   resolutionSchema,
@@ -48,18 +50,71 @@ const touchedPaths = (snapshot: RunSnapshot) =>
     ),
   );
 
-function renderDiff(snapshot: RunSnapshot, path: string | undefined) {
+export function renderDiff(
+  snapshot: RunSnapshot,
+  selection?: { path?: string; paths?: string[] },
+): string {
+  const wanted =
+    selection?.paths !== undefined
+      ? new Set(selection.paths)
+      : selection?.path !== undefined
+        ? new Set([selection.path])
+        : undefined;
   const files = snapshot.diff.filter(
     (file) =>
-      path === undefined || file.newPath === path || file.oldPath === path,
+      wanted === undefined ||
+      (file.newPath !== null && wanted.has(file.newPath)) ||
+      (file.oldPath !== null && wanted.has(file.oldPath)),
   );
   if (files.length === 0) return "No changes for that path.";
   return files
-    .map(
-      (file) =>
-        `--- ${file.oldPath === null ? "/dev/null" : `a/${file.oldPath}`}\n+++ ${file.newPath === null ? "/dev/null" : `b/${file.newPath}`}\n${file.patch}`,
-    )
+    .map((file) => {
+      const header = `--- ${file.oldPath === null ? "/dev/null" : `a/${file.oldPath}`}\n+++ ${file.newPath === null ? "/dev/null" : `b/${file.newPath}`}`;
+      if (file.patch === "") return `${header}\n(no text diff)`;
+      return `${header}\n${numberDiffPatch(file.patch)}`;
+    })
     .join("\n");
+}
+
+/** Compact manifest of the files in this Review's diff, with line counts and open Findings. */
+export function diffManifest(snapshot: RunSnapshot): string {
+  if (snapshot.diff.length === 0) return "";
+  const openByPath = new Map<string, number>();
+  for (const finding of snapshot.openFindings)
+    openByPath.set(finding.path, (openByPath.get(finding.path) ?? 0) + 1);
+  const lines = snapshot.diff.map((file) => {
+    const label =
+      file.oldPath !== null &&
+      file.newPath !== null &&
+      file.oldPath !== file.newPath
+        ? `${file.oldPath} -> ${file.newPath}`
+        : (file.newPath ?? file.oldPath ?? "(unknown)");
+    const open =
+      (file.newPath !== null ? (openByPath.get(file.newPath) ?? 0) : 0) +
+      (file.oldPath !== null && file.oldPath !== file.newPath
+        ? (openByPath.get(file.oldPath) ?? 0)
+        : 0);
+    const openTag = open > 0 ? ` [${open} open]` : "";
+    if (file.patch === "") return `- \`${label}\` (no text diff)${openTag}`;
+    const index = diffLineIndex(file.patch);
+    let added = 0;
+    let removed = 0;
+    for (const line of index.byNew.values())
+      if (line.old === undefined) added++;
+    for (const line of index.byOld.values())
+      if (line.new === undefined) removed++;
+    return `- \`${label}\` (+${added}/-${removed})${openTag}`;
+  });
+  const extra = snapshot.changedFiles.length - snapshot.diff.length;
+  const parts = [
+    "Files in this Review's diff (call `get_diff` for the whole diff, or pass `paths` to read a subset at a time on large changes):",
+    lines.join("\n"),
+  ];
+  if (extra > 0)
+    parts.push(
+      `This is an incremental Review; ${extra} other ${extra === 1 ? "file of the change was" : "files of the change were"} reviewed before and ${extra === 1 ? "is" : "are"} not in this diff.`,
+    );
+  return parts.join("\n");
 }
 
 const relativePath = z
@@ -99,9 +154,12 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
     tool({
       name: "get_diff",
       description:
-        "Get the unified diff under review, for every changed file or for one path.",
-      schema: z.strictObject({ path: z.string().optional() }),
-      run: ({ path }) => renderDiff(snapshot, path),
+        "Get the unified diff under review with explicit old and new line numbers (`old new | <line>`), for every changed file, one path, or a list of paths.",
+      schema: z.strictObject({
+        path: z.string().optional(),
+        paths: z.array(z.string().min(1)).optional(),
+      }),
+      run: ({ path, paths }) => renderDiff(snapshot, { path, paths }),
     }),
     tool({
       name: "list_threads",
