@@ -272,6 +272,7 @@ const reviewScenario: Scenario = {
       ],
     },
     { text: "done" },
+    { text: "guide done" },
     { text: "Walkthrough." },
   ],
 };

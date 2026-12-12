@@ -168,24 +168,18 @@ const guideAsks: Record<GuideRow, string> = {
 };
 
 /**
- * The team's rules after the instructions, also after a host's own template,
- * and on a review the offer to propose one from a dismissed Finding.
+ * The team's active rules after the instructions, also after a host's own
+ * template.
  */
-function withLearnings(text: string, snapshot: RunSnapshot, reviews: boolean) {
-  const parts = [text];
-  if (snapshot.learnings.length > 0)
-    parts.push(
-      "Rules from the team (Learnings). Follow them; when one shapes a Finding or your answer, report its id with `report_applied_learnings`:",
-      snapshot.learnings
-        .map((learning) => `- #${learning.id}: ${learning.text}`)
-        .join("\n"),
-    );
-  if (reviews && snapshot.dismissedFindings.length > 0)
-    parts.push(
-      `People dismissed these Findings. When one shows a convention of this Project that a rule would capture, propose the rule with \`propose_learning\`, in ${snapshot.config.language}, at most once per Finding; propose nothing when no rule fits:`,
-      JSON.stringify(snapshot.dismissedFindings),
-    );
-  return parts.join("\n\n");
+function withLearnings(text: string, snapshot: RunSnapshot) {
+  if (snapshot.learnings.length === 0) return text;
+  return [
+    text,
+    "Rules from the team (Learnings). Follow them; when one shapes a Finding or your answer, report its id with `report_applied_learnings`:",
+    snapshot.learnings
+      .map((learning) => `- #${learning.id}: ${learning.text}`)
+      .join("\n"),
+  ].join("\n\n");
 }
 
 function withDiffManifest(text: string, snapshot: RunSnapshot) {
@@ -193,17 +187,31 @@ function withDiffManifest(text: string, snapshot: RunSnapshot) {
   return manifest ? `${text}\n\n${manifest}` : text;
 }
 
-/** Asks for the Reviewer Guide after the review prompt, also after a host's own template. */
-function withGuideRequest(text: string, snapshot: RunSnapshot) {
-  const rows = askedGuideRows(snapshot);
-  if (rows.length === 0) return text;
+/**
+ * Second follow-up prompt in the warm review session for Reviewer Guide and
+ * Learning proposals, keeping the main review prompt focused on Findings.
+ * Returns undefined when neither is needed.
+ */
+function reviewFollowUpPrompt(snapshot: RunSnapshot): string | undefined {
+  const parts: string[] = [];
   const { language } = snapshot.config;
-  const asks = rows.map((row) => `- ${guideAsks[row]}`);
-  return [
-    text,
-    `Before you answer, call \`submit_reviewer_guide\` once for the whole change, not only the diff of this review; \`list_changed_files\` lists every file. Give each reason as one short sentence in ${language}:`,
-    asks.join("\n"),
-  ].join("\n\n");
+  const rows = askedGuideRows(snapshot);
+  if (rows.length > 0) {
+    const asks = rows.map((row) => `- ${guideAsks[row]}`);
+    parts.push(
+      `Call \`submit_reviewer_guide\` once for the whole change, not only the diff of this review; \`list_changed_files\` lists every file. Give each reason as one short sentence in ${language}:`,
+      asks.join("\n"),
+    );
+  }
+  if (snapshot.dismissedFindings.length > 0) {
+    parts.push(
+      `People dismissed these Findings. When one shows a convention of this Project that a rule would capture, propose the rule with \`propose_learning\`, in ${language}, at most once per Finding; propose nothing when no rule fits:`,
+      JSON.stringify(snapshot.dismissedFindings),
+    );
+  }
+  if (parts.length === 0) return undefined;
+  parts.push("When you are done, answer with one short sentence.");
+  return parts.join("\n\n");
 }
 
 /**
@@ -481,17 +489,13 @@ export async function executeRun(input: unknown, emit: Emit) {
       const review = await askSession(
         session,
         phase,
-        withGuideRequest(
-          withDiffManifest(
-            withLearnings(
-              prompt(snapshot.config, "review", {
-                language,
-                title: snapshot.changeRequest.title,
-                description: snapshot.changeRequest.description,
-              }),
-              snapshot,
-              true,
-            ),
+        withDiffManifest(
+          withLearnings(
+            prompt(snapshot.config, "review", {
+              language,
+              title: snapshot.changeRequest.title,
+              description: snapshot.changeRequest.description,
+            }),
             snapshot,
           ),
           snapshot,
@@ -499,6 +503,14 @@ export async function executeRun(input: unknown, emit: Emit) {
       );
       if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
       if (!review.ok) return end("error", review.error, review.modelError);
+
+      const followUp = reviewFollowUpPrompt(snapshot);
+      if (followUp !== undefined) {
+        const followUpResult = await askSession(session, phase, followUp);
+        if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+        if (!followUpResult.ok)
+          return end("error", followUpResult.error, followUpResult.modelError);
+      }
 
       const walkthroughSession = await built.open("summary", [], []);
       const walkthroughPhase: Phase = { role: "summary", messages: [] };
@@ -540,7 +552,6 @@ export async function executeRun(input: unknown, emit: Emit) {
         withLearnings(
           `${prompt(snapshot.config, "reply", { language, discussionId })}\n\n${replyRule}`,
           snapshot,
-          false,
         ),
       );
       if (budget.exceeded) return end("budget_exceeded", budget.exceeded);

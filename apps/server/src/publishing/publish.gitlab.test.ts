@@ -80,6 +80,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
           ],
         },
         { text: "done" },
+        { text: "guide done" },
         { text: `Walkthrough one.${injection}` },
         {
           toolCalls: [
@@ -87,6 +88,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
           ],
         },
         { text: "done" },
+        { text: "guide done" },
         { text: "Walkthrough two." },
       ],
     });
@@ -225,6 +227,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
           ],
         },
         { text: "done" },
+        { text: "guide done" },
         { text: "Walkthrough." },
       ],
     });

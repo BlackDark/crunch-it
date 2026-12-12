@@ -198,10 +198,11 @@ describe("reviewer guide", () => {
     config: { ...sampleSnapshot.config, reviewerGuide: rows },
   });
 
-  it("asks for the configured rows and rejects a focus file outside the change", async () => {
+  it("asks for the configured rows in a follow-up prompt and rejects a focus file outside the change", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
+          { text: "Review done." },
           {
             toolCalls: [
               {
@@ -221,7 +222,7 @@ describe("reviewer guide", () => {
               { name: "submit_reviewer_guide", args: guide },
             ],
           },
-          { text: "done" },
+          { text: "Guide done." },
           { text: "walkthrough" },
         ],
       },
@@ -238,17 +239,19 @@ describe("reviewer guide", () => {
     expect(sentTools(model)).toEqual(
       expect.arrayContaining(["list_changed_files", "submit_reviewer_guide"]),
     );
-    const [outside, missing, repeated] = toolResults(model, 1);
+    const [outside, missing, repeated] = toolResults(model, 2);
     expect(outside).toContain("focusFiles must be files of this change");
     expect(missing).toContain("effortReason");
     expect(repeated).toContain("focusFiles must not repeat a file");
-    expect(toolResults(model, 2).at(-2)).toContain(
+    expect(toolResults(model, 3).at(-2)).toContain(
       JSON.stringify(sampleSnapshot.changedFiles).replaceAll('"', '\\"'),
     );
-    const asked = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
-    expect(asked).toContain("`effort`");
-    expect(asked).toContain("`focusFiles`");
-    expect(asked).not.toContain("`risk`");
+    const firstAsk = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
+    expect(firstAsk).not.toContain("submit_reviewer_guide");
+    const followUp = JSON.stringify(sentMessages(model, 1).at(-1)?.content);
+    expect(followUp).toContain("`effort`");
+    expect(followUp).toContain("`focusFiles`");
+    expect(followUp).not.toContain("`risk`");
   });
 
   it("is not offered when every row is off, or only focus files are asked and every changed file is ignored", async () => {
@@ -344,7 +347,7 @@ describe("learnings", () => {
     ],
   };
 
-  it("reach the review prompt after the instructions, and their tools emit applied ids and one proposal per Finding", async () => {
+  it("reach the review prompt after the instructions, and propose_learning runs in the follow-up prompt", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
@@ -352,6 +355,11 @@ describe("learnings", () => {
             toolCalls: [
               { name: "report_applied_learnings", args: { ids: [7, 8] } },
               { name: "report_applied_learnings", args: { ids: [7] } },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
               {
                 name: "propose_learning",
                 args: { findingId: "99", text: "Not dismissed." },
@@ -365,7 +373,7 @@ describe("learnings", () => {
               },
             ],
           },
-          { text: "done" },
+          { text: "Follow-up done." },
           { text: "walkthrough" },
         ],
       },
@@ -388,14 +396,16 @@ describe("learnings", () => {
         ],
       },
     });
-    const [unknown, , notDismissed] = toolResults(model, 1);
+    const [unknown] = toolResults(model, 1);
     expect(unknown).toContain("not a Learning of this Run");
-    expect(notDismissed).toContain("not a dismissed Finding");
+    expect(toolResults(model, 3).at(-2)).toContain("not a dismissed Finding");
     const asked = lastPrompt(model);
     expect(asked).toMatch(
       /Be kind\.\n\nRules from the team[^\n]*\n\n- #7: Raw SQL is fine in `migrations\/`\.\n- #9: Prefer `const`\./,
     );
-    expect(asked).toContain("`propose_learning`");
+    expect(asked).not.toContain("`propose_learning`");
+    const followUp = JSON.stringify(sentMessages(model, 2).at(-1)?.content);
+    expect(followUp).toContain("`propose_learning`");
     expect(sentTools(model)).toEqual(
       expect.arrayContaining(["report_applied_learnings", "propose_learning"]),
     );
