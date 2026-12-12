@@ -1,7 +1,5 @@
 # Pi Profile
 
-Status: implemented (#12).
-
 The Pi Profile is the operator-managed pi setup every Run uses: installed packages (extensions, skills, prompts), a global `AGENTS.md`, and any files extensions need. It is separate from this service's own config (`docs/config.md`). There is one profile per deployment. Named profiles per Project wait until a real need appears.
 
 ## Shape
@@ -13,40 +11,7 @@ The Pi Profile is the operator-managed pi setup every Run uses: installed packag
 
 ## How the runner constructs pi
 
-pi's SDK trusts the project by default and loads `AGENTS.md` and `CLAUDE.md` from the working directory and every parent, whatever the trust setting. CLI flags such as `--no-approve` do not exist in the SDK. The runner therefore builds every loader itself. This construction was checked against pi 1.8.0 in #16 (`spikes/pi/lib.mjs`, `createRunSession`) and is what the engine builds (`apps/server/src/engine/engine.ts`):
-
-```js
-const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
-const resourceLoader = new DefaultResourceLoader({
-  cwd, // the Run's repo/
-  agentDir, // the Run's agent/
-  settingsManager,
-  noExtensions: true,
-  additionalExtensionPaths: profilePackageDirs, // e.g. <profile>/npm/node_modules/<name>
-  noSkills: true,
-  additionalSkillPaths: [join(contextDir, "skills")],
-  noPromptTemplates: true,
-  noThemes: true,
-  noContextFiles: true,
-  agentsFilesOverride: () => ({ agentsFiles: [contextAgentsMd /*, profile AGENTS.md */] }),
-});
-await resourceLoader.reload();
-const modelRuntime = await ModelRuntime.create({
-  authPath: join(agentDir, "auth.json"),
-  modelsPath: join(agentDir, "models.json"),
-});
-const { session } = await createAgentSession({
-  cwd,
-  agentDir,
-  model: modelRuntime.getModel(provider, modelId),
-  modelRuntime,
-  settingsManager,
-  resourceLoader,
-  sessionManager: SessionManager.inMemory(cwd),
-  tools: allowlist,
-  customTools,
-});
-```
+pi's SDK trusts the project by default and loads `AGENTS.md` and `CLAUDE.md` from the working directory and every parent, whatever the trust setting. CLI flags such as `--no-approve` do not exist in the SDK. The runner therefore constructs `SettingsManager`, `DefaultResourceLoader`, `ModelRuntime`, and `createAgentSession` explicitly in `apps/server/src/engine/engine.ts`:
 
 - `projectTrusted: false` keeps out the checkout's `.pi/settings.json`, `.pi/extensions`, `.pi/skills`, `.agents/skills`, `.pi/prompts`, `.pi/SYSTEM.md` and `.pi/APPEND_SYSTEM.md`. On its own it still loads `AGENTS.md` from the checkout and its parents, and skills from `$HOME/.agents/skills`. `noContextFiles` and `noSkills` close those, and the runner's child also gets a `HOME` inside the Run directory.
 - `noContextFiles` also drops `AGENTS.md` in the agent directory. The profile's global `AGENTS.md` therefore goes into `agentsFilesOverride` next to the Context Ref's. `SYSTEM.md` and `APPEND_SYSTEM.md` in the agent directory still load; the Run's `agent/` holds neither.
@@ -104,7 +69,7 @@ The runner uses pi's SDK, whose API is versioned. The pi version is pinned in th
 
 ## Network at start
 
-The SDK path makes no network call on start: no version check, no model catalog refresh, no analytics. Run under Node's permission model with network denied and every socket, DNS lookup and child process logged, the construction above loaded a pre-installed profile package with no attempt at all, with or without `PI_OFFLINE` (`spikes/pi/q05-q10-offline.mjs`).
+The SDK path makes no network call on start: no version check, no model catalog refresh, no analytics. Checked against pi 1.8.0 (#16) under Node's permission model with network denied and every socket, DNS lookup and child process logged, the construction above loaded a pre-installed profile package with no attempt at all, with or without `PI_OFFLINE`.
 
 `PI_OFFLINE=1` still matters. A package listed in `settings.json` but missing on disk makes pi run `npm install` during `reload()`. With `PI_OFFLINE=1` it skips the install and only runs `npm root -g` to look for a legacy global install. pi's `grep` and `find` also download ripgrep and fd on first use when they are missing, unless `PI_OFFLINE` is set. That matters only where pi's own `grep` and `find` run, which ADR 0002 replaces in the Run.
 
