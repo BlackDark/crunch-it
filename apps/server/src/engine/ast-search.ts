@@ -1,0 +1,162 @@
+import { execFile } from "node:child_process";
+import { lstat, readFile } from "node:fs/promises";
+import { extname, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+import { Lang, parseAsync } from "@ast-grep/napi";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { z } from "zod";
+
+const execFileAsync = promisify(execFile);
+
+const maxFileBytes = 256 * 1024;
+const maxFilesScanned = 500;
+const maxOutputBytes = 16 * 1024;
+const rgTimeoutMs = 10_000;
+
+export const astLanguages = ["ts", "tsx", "js", "html", "css"] as const;
+export type AstLanguage = (typeof astLanguages)[number];
+
+const languageConfig: Record<
+  AstLanguage,
+  { lang: Lang; extensions: readonly string[]; globs: readonly string[] }
+> = {
+  ts: {
+    lang: Lang.TypeScript,
+    extensions: [".ts", ".mts", ".cts"],
+    globs: ["*.ts", "*.mts", "*.cts"],
+  },
+  tsx: {
+    lang: Lang.Tsx,
+    extensions: [".tsx", ".jsx"],
+    globs: ["*.tsx", "*.jsx"],
+  },
+  js: {
+    lang: Lang.JavaScript,
+    extensions: [".js", ".mjs", ".cjs", ".jsx"],
+    globs: ["*.js", "*.mjs", "*.cjs", "*.jsx"],
+  },
+  html: {
+    lang: Lang.Html,
+    extensions: [".html", ".htm"],
+    globs: ["*.html", "*.htm"],
+  },
+  css: {
+    lang: Lang.Css,
+    extensions: [".css"],
+    globs: ["*.css"],
+  },
+};
+
+const astSearchSchema = z.strictObject({
+  pattern: z.string().trim().min(1).max(1000),
+  language: z.enum(astLanguages),
+  path: z.string().optional(),
+  maxResults: z.number().int().min(1).max(50).optional(),
+});
+
+async function listCandidateFiles(
+  targetPath: string,
+  globs: readonly string[],
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const stat = await lstat(targetPath);
+  if (stat.isFile()) return [targetPath];
+  if (!stat.isDirectory()) return [];
+  const args = ["--files", ...globs.flatMap((g) => ["-g", g]), targetPath];
+  try {
+    const { stdout } = await execFileAsync("rg", args, {
+      timeout: rgTimeoutMs,
+      maxBuffer: 4 * 1024 * 1024,
+      signal,
+    });
+    return stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  } catch (error) {
+    const code = (error as { code?: number | string }).code;
+    // rg exits 1 when no files match.
+    if (code === 1) return [];
+    throw error;
+  }
+}
+
+export async function runAstSearch(
+  repoRoot: string,
+  params: z.infer<typeof astSearchSchema>,
+  signal?: AbortSignal,
+): Promise<string> {
+  const target = params.path ? resolve(repoRoot, params.path) : repoRoot;
+  const spec = languageConfig[params.language];
+  const limit = params.maxResults ?? 30;
+  const files = await listCandidateFiles(target, spec.globs, signal);
+
+  const hits: string[] = [];
+  let bytes = 0;
+  let scanned = 0;
+  let truncated = false;
+
+  for (const file of files) {
+    if (signal?.aborted) throw new Error("aborted");
+    if (scanned >= maxFilesScanned) {
+      truncated = true;
+      break;
+    }
+    const ext = extname(file).toLowerCase();
+    if (!spec.extensions.includes(ext)) continue;
+    const stat = await lstat(file).catch(() => undefined);
+    if (!stat?.isFile() || stat.size > maxFileBytes) continue;
+    scanned += 1;
+
+    const content = await readFile(file, "utf8").catch(() => undefined);
+    if (content === undefined) continue;
+    const lang =
+      params.language === "js" && ext === ".jsx" ? Lang.Tsx : spec.lang;
+    const root = (await parseAsync(lang, content)).root();
+    const matches = root.findAll(params.pattern);
+    const rel = relative(repoRoot, file);
+    for (const match of matches) {
+      const range = match.range();
+      const start = range.start.line + 1;
+      const end = range.end.line + 1;
+      const snippet = match.text().replace(/\s+/g, " ").trim().slice(0, 180);
+      const line = `${rel}:${start === end ? start : `${start}-${end}`}: ${snippet}`;
+      const lineBytes = Buffer.byteLength(line, "utf8") + 1;
+      if (hits.length >= limit || bytes + lineBytes > maxOutputBytes) {
+        truncated = true;
+        break;
+      }
+      hits.push(line);
+      bytes += lineBytes;
+    }
+    if (truncated) break;
+  }
+
+  if (hits.length === 0) return "No AST matches found.";
+  if (truncated) hits.push(`… truncated (showing ${hits.length} matches).`);
+  return hits.join("\n");
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: matches pi ToolDefinition schema typing.
+type AnyTool = ToolDefinition<any, any>;
+
+export function createAstSearchToolDefinition(repoRoot: string): AnyTool {
+  const description =
+    "Search the repository structurally using an ast-grep pattern (for example `foo($A, $B)` or `return $X`). Supports built-in languages: ts, tsx, js, html, css. Faster and more accurate than grep for finding callers, imports, and syntax patterns.";
+  return {
+    name: "ast_search",
+    label: "ast_search",
+    description,
+    promptSnippet: description,
+    parameters: z.toJSONSchema(astSearchSchema, { io: "input" }),
+    async execute(_id, params, signal) {
+      const parsed = astSearchSchema.safeParse(params);
+      if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
+      const output = await runAstSearch(repoRoot, parsed.data, signal);
+      return {
+        content: [{ type: "text" as const, text: output }],
+        details: undefined,
+      };
+    },
+  };
+}
