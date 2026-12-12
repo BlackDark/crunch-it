@@ -2,9 +2,6 @@
   "name": "@crunch-it/server",
   "private": true,
   "type": "module",
-  "bin": {
-    "crunch-it": "./src/main.ts"
-  },
   "scripts": {
     "db:generate": "drizzle-kit generate"
   },

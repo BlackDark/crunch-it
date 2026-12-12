@@ -37,7 +37,6 @@ fi
 
 [tasks.check]
 description = "Everything CI checks"
-shell = "bash -c"
 depends = ["db:up", "db:check"]
 run = "bun run check"
 
@@ -48,7 +47,6 @@ run = "bun run dev"
 
 [tasks."web:demo"]
 description = "The web app on a seeded demo database with a fake GitLab sign-in (http://localhost:8090)"
-shell = "bash -c"
 depends = ["db:up"]
 run = "bun run --cwd apps/web build && bun apps/server/src/test-support/web-demo/demo.ts"
 

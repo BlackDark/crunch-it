@@ -5,8 +5,7 @@
   "scripts": {
     "postinstall": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide",
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build": "vite build"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.1",

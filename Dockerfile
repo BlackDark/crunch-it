@@ -21,6 +21,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 RUN --mount=type=cache,id=bun-cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts --filter @crunch-it/web
+COPY tsconfig.json ./
 COPY apps/web apps/web
 WORKDIR /app/apps/web
 RUN bun run postinstall && bun run build
