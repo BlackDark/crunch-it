@@ -78,8 +78,11 @@ export function renderDiff(
     .join("\n");
 }
 
-/** Compact manifest of the files in this Review's diff, with line counts and open Findings. */
-export function diffManifest(snapshot: RunSnapshot): string {
+/** Compact manifest of the files in this Review's diff (or one cohort), with line counts and open Findings. */
+export function diffManifest(
+  snapshot: RunSnapshot,
+  cohort?: { index: number; total: number },
+): string {
   if (snapshot.diff.length === 0) return "";
   const openByPath = new Map<string, number>();
   for (const finding of snapshot.openFindings)
@@ -107,15 +110,17 @@ export function diffManifest(snapshot: RunSnapshot): string {
       if (line.new === undefined) removed++;
     return `- \`${label}\` (+${added}/-${removed})${openTag}`;
   });
-  const extra = snapshot.changedFiles.length - snapshot.diff.length;
-  const parts = [
-    "Files in this Review's diff (call `get_diff` for the whole diff, or pass `paths` to read a subset at a time on large changes):",
-    lines.join("\n"),
-  ];
-  if (extra > 0)
-    parts.push(
-      `${extra} other ${extra === 1 ? "file of this change is" : "files of this change are"} not in this diff (reviewed earlier or omitted due to size limits).`,
-    );
+  const header = cohort
+    ? `Cohort ${cohort.index} of ${cohort.total} — files in this cohort's diff (other files of this change are reviewed in separate cohorts; use \`read\`, \`grep\`, or \`ast_search\` to inspect cross-cohort callers):`
+    : "Files in this Review's diff (call `get_diff` for the whole diff, or pass `paths` to read a subset at a time on large changes):";
+  const parts = [header, lines.join("\n")];
+  if (cohort === undefined) {
+    const extra = snapshot.changedFiles.length - snapshot.diff.length;
+    if (extra > 0)
+      parts.push(
+        `${extra} other ${extra === 1 ? "file of this change is" : "files of this change are"} not in this diff (reviewed earlier or omitted due to size limits).`,
+      );
+  }
   return parts.join("\n");
 }
 

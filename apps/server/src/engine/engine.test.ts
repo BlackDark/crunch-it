@@ -258,6 +258,112 @@ describe("engine", () => {
     expect(reviewPrompt).toContain("### database-migrations");
     expect(walkthroughPrompt).not.toContain("### database-migrations");
   });
+
+  it("splits large diffs into sequential cohorts with cohort manifests and deduplicates overlapping Findings", async () => {
+    const diff = Array.from({ length: 16 }, (_, i) => ({
+      oldPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      newPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
+    }));
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "medium",
+                  title: "Dup low",
+                  category: "bug",
+                  path: "mod0/f0.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "First.",
+                },
+              },
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  title: "Dup high",
+                  category: "bug",
+                  path: "mod0/f0.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Stronger duplicate.",
+                },
+              },
+            ],
+          },
+          { text: "Cohort 1 done." },
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "low",
+                  title: "Second cohort issue",
+                  category: "maintainability",
+                  path: "mod1/f12.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Cohort 2 finding.",
+                },
+              },
+            ],
+          },
+          { text: "Cohort 2 done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      {
+        ...sampleSnapshot,
+        diff,
+        openFindings: [],
+        changedFiles: diff.map((d) => ({
+          path: d.newPath,
+          added: 1,
+          removed: 0,
+        })),
+      },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        message: "Cohort 2 done.",
+        findings: [
+          { path: "mod0/f0.ts", severity: "high", title: "Dup high" },
+          {
+            path: "mod1/f12.ts",
+            severity: "low",
+            title: "Second cohort issue",
+          },
+        ],
+        walkthrough: "Walkthrough.",
+      },
+    });
+    const cohort1Prompt = JSON.stringify(
+      sentMessages(model, 0).at(-1)?.content,
+    );
+    expect(cohort1Prompt).toContain("Cohort 1 of 2");
+    expect(cohort1Prompt).not.toContain("This is an incremental Review");
+    const cohort2Prompt = JSON.stringify(
+      sentMessages(model, 2).at(-1)?.content,
+    );
+    expect(cohort2Prompt).toContain("Cohort 2 of 2");
+  });
 });
 
 describe("reviewer guide", () => {
