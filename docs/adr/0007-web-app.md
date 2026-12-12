@@ -15,4 +15,4 @@ The web app shows cost, budget caps, usage and Learnings to the people whose Pro
 
 ## Consequences
 
-The app sees a Project's data only when the Bot User can read its members, which it can for every onboarded Project. Membership changes on the Forge reach the app within 10 minutes or at the next sign-in. Group Learnings cannot be changed in the app, because no single Project role guards them. Running on release candidates means following their changes until they are stable.
+The app sees a Project's data only when the Bot User can read its members, which it can for every onboarded Project. Membership changes on the Forge reach the app within 10 minutes or at the next sign-in. Group Learnings were initially excluded because no single Project role guards them; they are now managed in the app by checking group Maintainer membership (or `admins`). Running on release candidates means following their changes until they are stable.

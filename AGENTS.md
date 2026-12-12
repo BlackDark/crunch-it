@@ -26,7 +26,6 @@ Follows https://github.com/BlackDark/agent-presets/blob/main/stack/core.md. Devi
 - `GLOSSARY.md`: domain terms; use them.
 - `docs/adr/`: hard-to-reverse decisions. `docs/backlog.md`: deferred topics.
 - `docs/gitlab-behaviour.md`: what GitLab CE does beyond its docs, per tier. Read before changing the adapter.
-- `docs/prior-art.md`: behavioural spec from the PR-Agent fork, not code to port.
 - `docs/install.md`, `docs/features.md`, `docs/faq.md`: user docs; `CONTRIBUTING.md`: dev setup.
 - `apps/web`: Solid 2 + Vite; strings in `apps/web/messages/en.json` (Paraglide; `src/paraglide` is generated on `postinstall`).
 - `assets/`: logo; its README says how to change it. `docs/agents/`: issue tracker, triage labels, domain-doc layout.

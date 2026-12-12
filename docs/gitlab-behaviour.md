@@ -1,19 +1,8 @@
 # GitLab behaviour
 
-Answers to the questions of #15, observed on GitLab CE 19.6.2 (`gitlab/gitlab-ce:19.6.2-ce.0`, revision `1d622aeef06`, `GET /metadata` reports `enterprise: false`, `plan: "free"`). The evidence is the spikes in `spikes/gitlab/` (`spikes/gitlab/README.md` says how to run them) and the webhook fixtures in `apps/server/src/test-support/gitlab/fixtures/`. Where the spike result needed explaining, the GitLab source inside the container (`/opt/gitlab/embedded/service/gitlab-rails`) was read too, and the file is named.
+Observed on GitLab CE 19.6.2 (`gitlab/gitlab-ce:19.6.2-ce.0`, revision `1d622aeef06`, `GET /metadata` reports `enterprise: false`, `plan: "free"`), recorded in #15 alongside the webhook fixtures in `apps/server/src/test-support/gitlab/fixtures/`. Where a result needed explaining, the GitLab source inside the container (`/opt/gitlab/embedded/service/gitlab-rails`) was read too, and the file is named.
 
 "Bot" below is a project access token with the Developer role unless stated otherwise. "Human" is a user acting through an impersonation token.
-
-## Findings that change the design
-
-These contradict or tighten `docs/data-model.md`, ADR 0002 or `docs/config.md`. The design docs are not changed yet; each item lists options.
-
-1. A bad draft note position is never a 4xx, and the bot's draft vanishes on publish. `POST .../draft_notes` answers 201 for any position, including line 999 and a context line given with only `new_line`. On publish, GitLab fails to save the note and, because the author is a bot, deletes the draft instead of keeping it (`DraftNotes::PublishService#keep_failed_draft?` returns false for bots). Both `bulk_publish` and `PUT .../draft_notes/:id/publish` still answer 204, and no note appears (Q16). Publishing step 4 expects a 4xx on the draft note and moves the Finding to the step 5 list; that never happens, so the Finding is lost silently. Options: (a) after `bulk_publish`, treat every planned Finding whose marker is missing from the read-back as a step 5 Finding, also in the attempt that ran step 4; (b) validate each position locally against the diff's line codes before creating drafts, which step 1 already half does; (c) post Findings with `POST .../discussions` directly, which does answer 400 for a bad line, and give up the single batch. Recommended: (a) plus (b).
-2. A push does not make GitLab reject old positions. A draft note or a direct discussion with the `diff_refs` from before a push is accepted (201) and published (204) as a `DiffNote` whose position keeps the old `head_sha`, so it is anchored to the diff version before the push (Q16). The step 4 rule "a 4xx on a draft note triggers a fresh read of the merge request" has nothing to trigger on. The only guard is the head check in step 1. Options: re-read the head straight before `bulk_publish` and end the Run as `superseded` if it moved; or accept that a push in that window yields outdated threads.
-3. GitLab deletes `\r` before looking for quick actions, and a quick action after leading whitespace does not run. `Gitlab::QuickActions::Extractor#perform_regex` calls `content.delete!("\r")`, so `text\r/label ~x` becomes `text/label ~x` and runs nothing; `  /label ~x` also runs nothing (Q13). ADR 0002 says the opposite for both ("GitLab treats a bare `\r` as a line break", "a quick action after leading whitespace counts"). Neutralising these cases stays harmless, but normalising a bare `\r` to `\n` creates a line break GitLab would not see. Options: delete bare `\r` the way GitLab does, then neutralise; or keep `\r` to `\n` and accept that the sanitiser neutralises a few lines GitLab would leave alone. Either way, correct the two sentences in ADR 0002.
-4. The quick action extractor follows CommonMark. It renders the note with the `quick_action` Banzai pipeline and looks for commands only in paragraphs, at column 0. Backtick and tilde fences, fences of four or more backticks, info strings, fences indented up to three spaces, indented code, HTML blocks, blockquotes, inline code and unclosed fences all stay inert (Q13). A fence indented inside a list item does not protect a column-0 line, because CommonMark ends the list item there. The ADR 0002 rule "skip only column-zero fences" is therefore safe, never too lax.
-5. On CE, `requested_changes` does not block merging and the reviewer list holds one user. `reviewer_state=requested_changes` sets the reviewer state only; `detailed_merge_status` stays `mergeable` (`MergeRequest#create_requested_changes` is a no-op in CE). Only a reviewer slot that is empty lets the bot be added (Q6). `reviewer_ids` is cut to its first entry, so `[bot, human]` replaces the human. Never set `reviewer_ids`; let `bulk_publish` add the bot when the slot is empty.
-6. Positionless draft notes publish as resolvable threads only from 18.6.0 on. The CHANGELOG entry "Fix Draft Notes API to create resolvable discussions" (merge request 210553) is under 18.6.0. On 19.6.2 they are resolvable (Q17). An older instance would turn positionless Findings published through drafts into notes nobody can resolve. Treat 18.6 as the lowest version for drafts without a position, or post those with `POST .../discussions`.
 
 ## Answers
 
@@ -27,7 +16,7 @@ Consequence: ids come only from reading the discussions back, as step 6 already 
 
 `bulk_publish` of two drafts fired two Note Hooks (`action` `create`), one per note, and no Merge Request Hook. `bulk_publish` with `reviewer_state=requested_changes` fired one Merge Request Hook, `action` `update`, `changes.reviewers` with the bot's new `state` (fixture `merge-request-update-reviewer-state.json`). The `requested_changes` system note fired no Note Hook.
 
-Consequence: every publish produces deliveries authored by the Bot User; ingress drops them by author as #3 plans.
+Consequence: every publish produces deliveries authored by the Bot User; ingress drops them by author.
 
 ### Q3. `reviewer_state` on CE
 
@@ -101,7 +90,7 @@ On EE 19.6.2 Premium with "Remove all approvals when commits are added" on (`res
 
 ### Q10. Premium merge block
 
-Observed on GitLab EE 19.6.2 Premium (`git.tech.rz.db.de`, revision `4241a0b6b77`) with a Developer project access token, on a merge request without approval rules:
+Observed on a GitLab EE 19.6.2 Premium instance (revision `4241a0b6b77`) with a Developer project access token, on a merge request without approval rules:
 
 | Bot call | `detailed_merge_status` | Bot reviewer state |
 | --- | --- | --- |
@@ -239,4 +228,4 @@ These need a paid tier or another version. Commands assume `GITLAB=https://gitla
   5. Request changes again, then `curl -s -X POST -H "PRIVATE-TOKEN: $BOT" "$GITLAB/api/v4/projects/$P/merge_requests/$MR/approve"` and step 2.
   6. On a merge request that already has a human reviewer, run step 1 and step 3: with multiple reviewers allowed, is the bot added next to the human?
   7. With "Remove all approvals when commits are added" on, approve, push, and read `GET .../approvals`.
-- The lowest version for `reviewer_state` on `bulk_publish` (Q3), and for Q16, Q17 and Q20 on older instances. Run the spikes against an older image: change `image:` of the `gitlab` service in `compose.yaml` to, for example, `gitlab/gitlab-ce:18.6.0-ce.0`, then run the commands in `spikes/gitlab/README.md`. On an existing instance without a human reviewer, run step 1 and then step 3: if the bot is not listed with a state, the parameter had no effect there (a 204 alone does not show that the parameter was applied).
+- The lowest version for `reviewer_state` on `bulk_publish` (Q3), and for Q16, Q17 and Q20 on older instances. To test against an older image, point the `gitlab` service in `compose.yaml` to, for example, `gitlab/gitlab-ce:18.6.0-ce.0` and run `mise run test:gitlab`. On an existing instance without a human reviewer, run step 1 and then step 3: if the bot is not listed with a state, the parameter had no effect there (a 204 alone does not show that the parameter was applied).
