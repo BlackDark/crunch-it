@@ -1,7 +1,10 @@
 import {
+  type DiffLineIndex,
   diffLineIndex,
   type EngineEvent,
+  type Finding,
   findingSchema,
+  formatLineRanges,
   type GuideRow,
   learningProposalSchema,
   numberDiffPatch,
@@ -124,6 +127,16 @@ const relativePath = z
     "must be a path relative to the repository root",
   );
 
+const diffPrefixPattern = /^\s*\d+(?:\s+\d+)?\s*(?:\|\s*)?[ +-]/;
+
+function hasCopiedDiffPrefix(suggestion: string): boolean {
+  const nonEmpty = suggestion.split("\n").filter((line) => line.trim() !== "");
+  return (
+    nonEmpty.length > 0 &&
+    nonEmpty.every((line) => diffPrefixPattern.test(line))
+  );
+}
+
 export function submittedFinding(suggestionMaxLines: number) {
   return findingSchema
     .extend({ path: relativePath })
@@ -146,7 +159,78 @@ export function submittedFinding(suggestionMaxLines: number) {
         message: `a suggestion has at most ${suggestionMaxLines} lines`,
         path: ["suggestion"],
       },
+    )
+    .refine(
+      (finding) =>
+        finding.suggestion === undefined ||
+        !hasCopiedDiffPrefix(finding.suggestion),
+      {
+        message:
+          "suggestion must contain replacement code only, without diff line-number prefixes",
+        path: ["suggestion"],
+      },
     );
+}
+
+type IndexedDiffFile = {
+  oldPath: string | null;
+  newPath: string | null;
+  index: DiffLineIndex;
+};
+
+/**
+ * Validates that a Finding's path, side, and line range fall inside a diff
+ * hunk of `snapshot.diff`, returning an actionable error message when not.
+ */
+export function createAnchorValidator(snapshot: RunSnapshot) {
+  const byNew = new Map<string, IndexedDiffFile>();
+  const byOld = new Map<string, IndexedDiffFile>();
+  for (const file of snapshot.diff) {
+    const entry: IndexedDiffFile = {
+      oldPath: file.oldPath,
+      newPath: file.newPath,
+      index: diffLineIndex(file.patch),
+    };
+    if (file.newPath !== null) byNew.set(file.newPath, entry);
+    if (file.oldPath !== null) byOld.set(file.oldPath, entry);
+  }
+
+  return (
+    finding: Pick<Finding, "path" | "side" | "startLine" | "endLine">,
+  ) => {
+    const sideMap = finding.side === "new" ? byNew : byOld;
+    const otherMap = finding.side === "new" ? byOld : byNew;
+    const entry = sideMap.get(finding.path);
+    if (entry === undefined) {
+      const other = otherMap.get(finding.path);
+      if (other !== undefined) {
+        if (
+          other.oldPath !== null &&
+          other.newPath !== null &&
+          other.oldPath !== other.newPath
+        )
+          return `"${finding.path}" was renamed: use "${other.newPath}" for side "new" or "${other.oldPath}" for side "old".`;
+        return `"${finding.path}" has no "${finding.side}" side in this diff; use side "${finding.side === "new" ? "old" : "new"}".`;
+      }
+      const available = [...sideMap.keys()];
+      const shown = available.slice(0, 20).join(", ");
+      const more =
+        available.length > 20 ? `, ... (${available.length - 20} more)` : "";
+      return `"${finding.path}" is not in this diff on side "${finding.side}". Available paths: ${shown || "none"}${more}.`;
+    }
+    const lines =
+      finding.side === "new" ? entry.index.byNew : entry.index.byOld;
+    for (let line = finding.startLine; line <= finding.endLine; line++) {
+      if (!lines.has(line)) {
+        const range =
+          finding.startLine === finding.endLine
+            ? `Line ${finding.startLine}`
+            : `Lines ${finding.startLine}-${finding.endLine}`;
+        return `${range} on side "${finding.side}" of "${finding.path}" is outside the diff hunks (a range cannot span two hunks). Valid ranges: new: ${formatLineRanges(entry.index.byNew.keys())}; old: ${formatLineRanges(entry.index.byOld.keys())}.`;
+      }
+    }
+    return undefined;
+  };
 }
 
 export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
@@ -177,6 +261,7 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
 
 export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
   const touched = touchedPaths(snapshot);
+  const validateAnchor = createAnchorValidator(snapshot);
   const openFindings = new Map(
     snapshot.openFindings.map((finding) => [finding.id, finding]),
   );
@@ -184,9 +269,11 @@ export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
     tool({
       name: "submit_finding",
       description:
-        "Report one issue in the change. Lines refer to the given side of the diff. A suggestion replaces lines startLine to endLine on the new side.",
+        "Report one issue in the change. Lines must fall inside a diff hunk on the given side. A suggestion replaces lines startLine to endLine on the new side.",
       schema: submittedFinding(snapshot.config.suggestionMaxLines),
       run: (finding) => {
+        const anchorError = validateAnchor(finding);
+        if (anchorError !== undefined) throw new Error(anchorError);
         emit({ version: 1, type: "finding", finding });
         return "Finding recorded.";
       },

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { sampleSnapshot } from "../test-support/run-dir.ts";
-import { diffManifest, renderDiff } from "./review-tools.ts";
+import {
+  createAnchorValidator,
+  diffManifest,
+  renderDiff,
+  submittedFinding,
+} from "./review-tools.ts";
 
 describe("renderDiff", () => {
   it("numbers hunk lines and supports batch paths filtering", () => {
@@ -56,5 +61,69 @@ describe("diffManifest", () => {
     expect(manifest).toContain(
       "This is an incremental Review; 1 other file of the change was reviewed before and is not in this diff.",
     );
+  });
+});
+
+describe("createAnchorValidator", () => {
+  it("reports valid hunk ranges, rename paths, and missing files", () => {
+    const snapshot = {
+      ...sampleSnapshot,
+      diff: [
+        ...sampleSnapshot.diff,
+        {
+          oldPath: "src/old.ts",
+          newPath: "src/renamed.ts",
+          patch: "@@ -1,1 +1,1 @@\n-old();\n+newFn();",
+        },
+      ],
+    };
+    const validate = createAnchorValidator(snapshot);
+
+    expect(
+      validate({ path: "src/app.ts", side: "new", startLine: 2, endLine: 3 }),
+    ).toBeUndefined();
+    expect(
+      validate({ path: "src/app.ts", side: "new", startLine: 2, endLine: 99 }),
+    ).toContain("Valid ranges: new: 1-3; old: 1-2.");
+    expect(
+      validate({ path: "src/old.ts", side: "new", startLine: 1, endLine: 1 }),
+    ).toContain('use "src/renamed.ts" for side "new"');
+    expect(
+      validate({
+        path: "src/missing.ts",
+        side: "new",
+        startLine: 1,
+        endLine: 1,
+      }),
+    ).toContain("Available paths: src/app.ts, src/renamed.ts");
+  });
+});
+
+describe("submittedFinding", () => {
+  const base = {
+    severity: "high" as const,
+    title: "Off by one",
+    category: "bug",
+    path: "src/app.ts",
+    startLine: 2,
+    endLine: 2,
+    side: "new" as const,
+    message: "Loop runs one extra time.",
+  };
+
+  it("rejects suggestions that include copied diff line-number prefixes", () => {
+    const schema = submittedFinding(10);
+    expect(
+      schema.safeParse({
+        ...base,
+        suggestion: "  2 | +  for (let i = 0; i < n; i++) {}",
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...base,
+        suggestion: "  for (let i = 0; i < n; i++) {}",
+      }).success,
+    ).toBe(true);
   });
 });
