@@ -4,7 +4,7 @@ import { Show } from "solid-js";
 import { cn } from "../../lib/cn.ts";
 import { Icon } from "../icon.tsx";
 
-export type Option = { value: string; label: string; mono?: boolean };
+type Option = { value: string; label: string; mono?: boolean };
 
 /** A themed single choice from a list, with keyboard type-ahead. */
 export function Select(props: {
@@ -17,7 +17,6 @@ export function Select(props: {
   inline?: boolean;
   /** Shown until a value is picked; without it the first option stands in. */
   placeholder?: string;
-  id?: string;
   disabled?: boolean;
 }) {
   const content = () => (
@@ -60,7 +59,6 @@ export function Select(props: {
       )}
     >
       <KSelect.Trigger
-        id={props.id}
         aria-label={props.label}
         class={cn(
           "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-none ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-inherit",

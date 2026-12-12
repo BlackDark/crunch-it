@@ -33,7 +33,7 @@ import {
   ProjectSelect,
   useProjectFilter,
 } from "../../components/project-filter.tsx";
-import { SortButton } from "../../components/sort-button.tsx";
+import { SortHeader } from "../../components/sort-button.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
 import {
   EmptyState,
@@ -45,8 +45,11 @@ import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Segmented } from "../../components/ui/segmented.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
+  findingsOf,
   type ModelRow,
   modelsQuery,
+  runsOf,
+  tokensOf,
   type UsageBy,
   type UsageRow,
   usageQuery,
@@ -76,16 +79,6 @@ export const Route = createFileRoute("/_app/usage")({
   }),
   component: UsagePage,
 });
-
-const runsOf = (row: UsageRow) =>
-  row.runs_review + row.runs_full_review + row.runs_reply + row.runs_cleanup;
-const tokensOf = (row: UsageRow) =>
-  row.tokens_input +
-  row.tokens_output +
-  row.tokens_cache_read +
-  row.tokens_cache_write;
-const findingsOf = (row: UsageRow) =>
-  row.findings_open + row.findings_fixed + row.findings_dismissed;
 
 type SortKey = "key" | "runs" | "tokens" | "cost" | "findings" | "commands";
 const sortValue: Record<SortKey, (row: UsageRow) => number | string> = {
@@ -474,31 +467,24 @@ function UsageTable(props: {
     align: "left" | "right" = "right",
     rowSpan = 1,
   ) => (
-    <th
-      scope="col"
+    <SortHeader
+      label={label}
+      active={sort().key === key}
+      desc={sort().desc}
       rowspan={rowSpan}
-      class={[
-        "px-3 py-2.5 font-medium",
-        { "pl-5": key === "key", "pr-5": key === "cost" },
-        { "align-bottom": rowSpan > 1 },
+      class={cn(
+        key === "key" && "pl-5",
+        key === "cost" && "pr-5",
+        rowSpan > 1 && "align-bottom",
         align === "right" ? "text-right" : "text-left",
-      ]}
-      aria-sort={
-        sort().key === key ? (sort().desc ? "descending" : "ascending") : "none"
+      )}
+      onClick={() =>
+        setSort((s) => ({
+          key,
+          desc: s.key === key ? !s.desc : key !== "key",
+        }))
       }
-    >
-      <SortButton
-        label={label}
-        active={sort().key === key}
-        desc={sort().desc}
-        onClick={() =>
-          setSort((s) => ({
-            key,
-            desc: s.key === key ? !s.desc : key !== "key",
-          }))
-        }
-      />
-    </th>
+    />
   );
 
   return (

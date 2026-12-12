@@ -8,11 +8,11 @@ import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
 import { ArrowLink, BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
-import { activeStates, QueueReason } from "../../components/queue-reason.tsx";
+import { QueueReason } from "../../components/queue-reason.tsx";
 import { RunStateBadge, SeverityBadge } from "../../components/run-state.tsx";
 import { EmptyLine } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
-import { runQuery } from "../../lib/api.ts";
+import { activeRunStates, runQuery } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { cost, date, duration, sameDay, time } from "../../lib/format.ts";
 import {
@@ -193,7 +193,7 @@ function RunBody() {
               when={run.data.findings.length > 0}
               fallback={
                 <EmptyLine>
-                  {activeStates.includes(run.data.state)
+                  {activeRunStates.includes(run.data.state)
                     ? m.run_findings_pending()
                     : m.run_findings_none()}
                 </EmptyLine>
@@ -246,7 +246,7 @@ function RunBody() {
               rows={run.data.models}
               pairs={run.data.pairs}
               empty={
-                activeStates.includes(run.data.state)
+                activeRunStates.includes(run.data.state)
                   ? m.run_models_pending()
                   : m.run_models_none()
               }

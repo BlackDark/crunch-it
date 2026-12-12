@@ -1,15 +1,13 @@
 import { useQuery } from "@tanstack/solid-query";
 import { Show } from "solid-js";
-import { queueQuery } from "../lib/api.ts";
+import { activeRunStates, queueQuery } from "../lib/api.ts";
 import { queueReason } from "../lib/queue-reason.ts";
-
-export const activeStates = ["queued", "retry_wait", "running", "publishing"];
 
 /** {@link queueReason} for a Run, read from the live queue while it is active. */
 export function useQueueReason(
   run: () => { id: number; state: string },
 ): () => { text: string; warn: boolean } | undefined {
-  const active = () => activeStates.includes(run().state);
+  const active = () => activeRunStates.includes(run().state);
   const queue = useQuery(() => ({
     ...queueQuery(),
     enabled: active(),

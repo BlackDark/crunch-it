@@ -4,13 +4,11 @@ import { usd, usdAxis } from "../lib/format.ts";
 import { theme, token } from "../lib/theme.ts";
 import { m } from "../paraglide/messages.js";
 
-const partialLabel = () => m.chart_partial();
-
 const niceSteps = Array.from({ length: 12 }, (_, i) => 10 ** (i - 4)).flatMap(
   (p) => [p, 2 * p, 5 * p],
 );
 
-export type Column = {
+type Column = {
   /** The x axis tick, such as "Dec 9". */
   label: string;
   value: number;
@@ -25,7 +23,7 @@ export type Column = {
  * past 1.6 times the 90th percentile the axis stops at 1.3 times it and the
  * taller columns are drawn clipped with their value on top.
  */
-export function axisTop(values: number[]): number {
+function axisTop(values: number[]): number {
   const max = Math.max(0, ...values);
   if (max <= 0) return 1;
   const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
@@ -36,16 +34,14 @@ export function axisTop(values: number[]): number {
 
 /**
  * One series of columns over ordered categories (days), drawn by uPlot in the
- * theme's colours, with a hover tooltip per column.
+ * theme's colours, with a hover tooltip per column. Takes the height of its
+ * positioned parent.
  */
-export function ColumnChart(props: {
+function ColumnChart(props: {
   columns: Column[];
   format: (value: number) => string;
   /** Ticks for the value axis. */
   formatAxis?: (value: number) => string;
-  height?: number;
-  /** Take the height of the parent, which must be positioned and sized. */
-  fill?: boolean;
   label: string;
 }) {
   let host: HTMLDivElement | undefined;
@@ -61,8 +57,7 @@ export function ColumnChart(props: {
 
   let chart: uPlot | undefined;
   const [mounted, setMounted] = createSignal<HTMLDivElement>();
-  const height = (el: HTMLDivElement) =>
-    props.fill ? Math.max(120, el.clientHeight) : (props.height ?? 240);
+  const height = (el: HTMLDivElement) => Math.max(120, el.clientHeight);
 
   const build = (el: HTMLDivElement, columns: Column[]) => {
     chart?.destroy();
@@ -89,6 +84,7 @@ export function ColumnChart(props: {
         // Room on the right for the last day's label, centred on its column.
         padding: [20, 16, 0, 0],
         legend: { show: false },
+        select: { show: false, left: 0, top: 0, width: 0, height: 0 },
         cursor: {
           x: false,
           y: false,
@@ -262,17 +258,13 @@ export function ColumnChart(props: {
 
   return (
     <div
-      class={props.fill ? "absolute inset-0 flex flex-col" : "relative"}
+      class="absolute inset-0 flex flex-col"
       role="img"
       aria-label={props.label}
     >
       <div
         ref={(el) => (host = el)}
-        class={
-          props.fill
-            ? "relative min-h-0 w-full flex-1 overflow-hidden"
-            : "relative w-full"
-        }
+        class="relative min-h-0 w-full flex-1 overflow-hidden"
       />
       <Show when={partial() || cut()}>
         <div class="flex flex-wrap gap-x-4 gap-y-1 pt-2 pl-2 text-[11px] sm:pl-14 text-ink-3">
@@ -292,39 +284,37 @@ export function ColumnChart(props: {
       </Show>
       <Show when={hovered()}>
         {(h) => (
-          <div
-            class="pointer-events-none absolute rounded-md bg-ink/[0.06]"
-            style={{
-              left: `${h().band.left}px`,
-              top: `${h().band.top}px`,
-              width: `${h().band.width}px`,
-              height: `${h().band.height}px`,
-            }}
-          />
-        )}
-      </Show>
-      <Show when={hovered()}>
-        {(h) => (
-          <div
-            class="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg bg-surface px-3 py-2 text-xs shadow-lg ring-1 ring-line-strong"
-            style={{
-              left: `${h().left}px`,
-              top: `${Math.max(h().top - 8, 52)}px`,
-            }}
-          >
-            <div class="text-ink-2">
-              {h().column?.label}
-              <Show when={h().column?.partial}>
-                <span class="ml-1.5 text-ink-3">{partialLabel()}</span>
-              </Show>
+          <>
+            <div
+              class="pointer-events-none absolute rounded-md bg-ink/[0.06]"
+              style={{
+                left: `${h().band.left}px`,
+                top: `${h().band.top}px`,
+                width: `${h().band.width}px`,
+                height: `${h().band.height}px`,
+              }}
+            />
+            <div
+              class="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg bg-surface px-3 py-2 text-xs shadow-lg ring-1 ring-line-strong"
+              style={{
+                left: `${h().left}px`,
+                top: `${Math.max(h().top - 8, 52)}px`,
+              }}
+            >
+              <div class="text-ink-2">
+                {h().column?.label}
+                <Show when={h().column?.partial}>
+                  <span class="ml-1.5 text-ink-3">{m.chart_partial()}</span>
+                </Show>
+              </div>
+              <div class="mt-0.5 text-sm font-semibold tabular text-ink">
+                {props.format(h().column?.value ?? 0)}
+              </div>
+              <For each={h().column?.details ?? []}>
+                {(line) => <div class="text-ink-2">{line}</div>}
+              </For>
             </div>
-            <div class="mt-0.5 text-sm font-semibold tabular text-ink">
-              {props.format(h().column?.value ?? 0)}
-            </div>
-            <For each={h().column?.details ?? []}>
-              {(line) => <div class="text-ink-2">{line}</div>}
-            </For>
-          </div>
+          </>
         )}
       </Show>
     </div>
@@ -341,7 +331,6 @@ export function CostChart(props: { columns: Column[] }) {
           format={usd}
           formatAxis={usdAxis}
           label={m.chart_cost_title()}
-          fill
         />
       </div>
     </div>

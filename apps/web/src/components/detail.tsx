@@ -11,7 +11,7 @@ import { Skeleton } from "./ui/skeleton.tsx";
  * A detail page's error: a 404 reads the same whether hidden or missing, and
  * names what was asked for.
  */
-export function DetailError(props: {
+function DetailError(props: {
   error: unknown;
   retry: () => void;
   notFound: string;

@@ -1,18 +1,15 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { ExternalLink } from "lucide";
 import { Show } from "solid-js";
 import { useShowAuthors } from "../../components/author-filter.tsx";
 import { DetailPage } from "../../components/detail.tsx";
-import { Icon } from "../../components/icon.tsx";
 import { ModelCostView } from "../../components/model-costs.tsx";
 import { BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { ChangeRequestStateBadge } from "../../components/run-state.tsx";
 import { Stat, Stats } from "../../components/stat.tsx";
-import { EmptyLine } from "../../components/states.tsx";
-import { buttonVariants } from "../../components/ui/button.tsx";
+import { EmptyLine, ForgeLink } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { changeRequestQuery } from "../../lib/api.ts";
 import { cost, count, usdHeadline } from "../../lib/format.ts";
@@ -68,15 +65,7 @@ function ChangeRequestPage() {
           </span>
         }
       >
-        <a
-          href={detail.data.forgeUrl}
-          target="_blank"
-          rel="noreferrer"
-          class={buttonVariants({ variant: "secondary", size: "sm" })}
-        >
-          {m.forge_open()}
-          <Icon icon={ExternalLink} class="size-3.5" />
-        </a>
+        <ForgeLink href={detail.data.forgeUrl} />
       </PageHeader>
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
         <Stats class="sm:grid-cols-3 lg:grid-cols-3">

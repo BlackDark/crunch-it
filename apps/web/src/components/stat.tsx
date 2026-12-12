@@ -1,6 +1,6 @@
-import type { JSX } from "@solidjs/web";
 import { type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
+import { Skeleton } from "./ui/skeleton.tsx";
 
 /** One headline number with its label and a quiet note underneath. */
 export function Stat(props: {
@@ -8,7 +8,6 @@ export function Stat(props: {
   value: string;
   note?: string;
   class?: string;
-  children?: JSX.Element;
 }) {
   return (
     <div
@@ -26,7 +25,6 @@ export function Stat(props: {
       <Show when={props.note}>
         <span class="mt-1 truncate text-xs text-ink-3">{props.note}</span>
       </Show>
-      {props.children}
     </div>
   );
 }
@@ -39,5 +37,17 @@ export function Stats(props: ParentProps<{ class?: string }>) {
     >
       {props.children}
     </div>
+  );
+}
+
+/** Four placeholder tiles matching {@link Stats}. */
+export function StatsSkeleton() {
+  return (
+    <Stats>
+      <Skeleton class="h-[104px] rounded-card" />
+      <Skeleton class="h-[104px] rounded-card" />
+      <Skeleton class="h-[104px] rounded-card" />
+      <Skeleton class="h-[104px] rounded-card" />
+    </Stats>
   );
 }

@@ -1,8 +1,13 @@
 import { useQuery } from "@tanstack/solid-query";
 import { For, Loading, Show } from "solid-js";
-import { type PrecisionRow, precisionQuery } from "../lib/api.ts";
-import { count, percent } from "../lib/format.ts";
+import {
+  type PrecisionRow,
+  precisionQuery,
+  type UsageWindow,
+} from "../lib/api.ts";
+import { count } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
+import { ShareBar } from "./model-costs.tsx";
 import { EmptyState } from "./states.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
@@ -12,13 +17,7 @@ import { Skeleton } from "./ui/skeleton.tsx";
  * Published Findings per category and the share people dismissed: a rough
  * precision signal for the selected Projects and range.
  */
-export function FindingPrecision(props: {
-  since: string;
-  until: string;
-  project?: number;
-  author?: string;
-  scope: string;
-}) {
+export function FindingPrecision(props: UsageWindow & { scope: string }) {
   const precision = useQuery(() =>
     precisionQuery({
       since: props.since,
@@ -103,18 +102,12 @@ function PrecisionTable(props: { rows: PrecisionRow[] }) {
                   {count(row().dismissed)}
                 </td>
                 <td class="py-2.5 pr-5 pl-3 text-right font-medium">
-                  <div class="flex items-center justify-end gap-3">
-                    <div
-                      class="h-1.5 w-20 rounded-full bg-raised max-md:hidden"
-                      aria-hidden="true"
-                    >
-                      <div
-                        class="h-full rounded-full bg-series-1"
-                        style={{ width: `${row().dismissedShare * 100}%` }}
-                      />
-                    </div>
-                    <span class="w-12">{percent(row().dismissedShare)}</span>
-                  </div>
+                  <ShareBar
+                    share={row().dismissedShare}
+                    trackClass="max-md:hidden"
+                    valueClass="w-12"
+                    minWidth={false}
+                  />
                 </td>
               </tr>
             )}

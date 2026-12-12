@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/solid-query";
 import { ChevronRight } from "lucide";
 import { createSignal, For, Loading, Show } from "solid-js";
-import { type ModelRow, modelsQuery } from "../lib/api.ts";
+import {
+  type ModelRow,
+  modelsQuery,
+  tokensOf,
+  type UsageWindow,
+} from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { compact, cost, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
@@ -11,30 +16,17 @@ import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
 
-export type ModelGrouping = "model" | "purpose";
+type ModelGrouping = "model" | "purpose";
 
-type Window = {
-  since: string;
-  until: string;
-  project?: number;
-  author?: string;
-};
-
-export const purposeLabel = (purpose: string) =>
+const purposeLabel = (purpose: string) =>
   ({
     review: m.purpose_review(),
     walkthrough: m.purpose_walkthrough(),
     reply: m.purpose_reply(),
   })[purpose] ?? m.purpose_unknown();
 
-export const tokensOf = (row: ModelRow) =>
-  row.tokens_input +
-  row.tokens_output +
-  row.tokens_cache_read +
-  row.tokens_cache_write;
-
 /** A model without a price has calls but no cost; it has no share of spend. */
-export const unpriced = (row: ModelRow) =>
+const unpriced = (row: ModelRow) =>
   row.cost_usd === 0 && row.cost_is_lower_bound;
 
 const keyOf = (row: ModelRow, by: ModelGrouping) =>
@@ -45,7 +37,7 @@ const keyOf = (row: ModelRow, by: ModelGrouping) =>
  * one. Runs come from the grouped rows: one Run can call several models, so
  * they do not add up from the pairs.
  */
-export function ModelCostTable(props: Window & { by: ModelGrouping }) {
+export function ModelCostTable(props: UsageWindow & { by: ModelGrouping }) {
   const top = useQuery(() =>
     modelsQuery({
       since: props.since,
@@ -107,9 +99,8 @@ export function ModelCostView(props: {
         <Show
           when={props.empty}
           fallback={<EmptyState title={m.models_none()} />}
-          keyed
         >
-          {(text) => <EmptyLine>{text}</EmptyLine>}
+          {(text) => <EmptyLine>{text()}</EmptyLine>}
         </Show>
       }
     >
@@ -272,27 +263,41 @@ function CallsCell(props: { row: ModelRow }) {
   );
 }
 
-export function ShareBar(props: { share: number | undefined }) {
+export function ShareBar(props: {
+  share: number | undefined;
+  trackClass?: string;
+  valueClass?: string;
+  minWidth?: boolean;
+}) {
+  const width = () => {
+    const pct = (props.share ?? 0) * 100;
+    return `${props.minWidth === false ? pct : Math.max(1, pct)}%`;
+  };
   return (
     <Show
       when={props.share !== undefined}
       fallback={<span class="text-ink-3">{m.placeholder()}</span>}
     >
       <div class="flex items-center justify-end gap-3">
-        <div class="h-1.5 w-20 rounded-full bg-raised" aria-hidden="true">
+        <div
+          class={cn("h-1.5 w-20 rounded-full bg-raised", props.trackClass)}
+          aria-hidden="true"
+        >
           <div
             class="h-full rounded-full bg-series-1"
-            style={{ width: `${Math.max(1, (props.share ?? 0) * 100)}%` }}
+            style={{ width: width() }}
           />
         </div>
-        <span class="w-10">{percent(props.share ?? 0)}</span>
+        <span class={cn("w-10", props.valueClass)}>
+          {percent(props.share ?? 0)}
+        </span>
       </div>
     </Show>
   );
 }
 
 /** {@link ModelCostTable} by model in a card, for one Project or all of them. */
-export function ModelBreakdown(props: Window & { scope: string }) {
+export function ModelBreakdown(props: UsageWindow & { scope: string }) {
   return (
     <Card>
       <CardHeader

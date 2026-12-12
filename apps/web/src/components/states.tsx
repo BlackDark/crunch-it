@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query";
 import { Link, useRouter } from "@tanstack/solid-router";
 import type { IconNode } from "lucide";
-import { CircleAlert, FolderSearch, SearchX } from "lucide";
+import { CircleAlert, ExternalLink, FolderSearch, SearchX } from "lucide";
 import type { ParentProps } from "solid-js";
 import { Show } from "solid-js";
 import { ApiError } from "../lib/api.ts";
+import { cn } from "../lib/cn.ts";
 import { retryPage } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
@@ -23,10 +24,10 @@ export function EmptyState(
 ) {
   return (
     <div
-      class={[
+      class={cn(
         "flex flex-col items-center justify-center px-6 py-12 text-center",
         props.class,
-      ]}
+      )}
     >
       <div class="grid size-11 place-items-center rounded-xl bg-raised text-ink-3 ring-1 ring-line">
         <Icon icon={props.icon ?? FolderSearch} class="size-5" />
@@ -149,5 +150,40 @@ export function PageSkeleton() {
         <Skeleton class="h-72 rounded-card" />
       </div>
     </Page>
+  );
+}
+
+/** An inline error message for a failed mutation. */
+export function InlineError(props: { error: unknown; class?: string }) {
+  return (
+    <Show when={props.error instanceof Error ? props.error : undefined}>
+      {(error) => (
+        <p
+          role="alert"
+          class={cn(
+            "flex items-center gap-2 text-sm text-critical-ink",
+            props.class,
+          )}
+        >
+          <Icon icon={CircleAlert} class="size-4 shrink-0" />
+          {error().message}
+        </p>
+      )}
+    </Show>
+  );
+}
+
+/** An external link button opening the Project or Change Request on the Forge. */
+export function ForgeLink(props: { href: string }) {
+  return (
+    <a
+      href={props.href}
+      target="_blank"
+      rel="noreferrer"
+      class={buttonVariants({ variant: "secondary", size: "sm" })}
+    >
+      {m.forge_open()}
+      <Icon icon={ExternalLink} class="size-3.5" />
+    </a>
   );
 }

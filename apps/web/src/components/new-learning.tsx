@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/solid-query";
-import { CircleAlert, Plus } from "lucide";
+import { Plus } from "lucide";
 import { createSignal, Loading, Show } from "solid-js";
 import { groupsQuery, type Project } from "../lib/api.ts";
 import { useCreateLearning } from "../lib/learning-actions.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { RuleField, ruleReady } from "./rule-field.tsx";
+import { InlineError } from "./states.tsx";
 import { Button, buttonVariants } from "./ui/button.tsx";
 import { Dialog } from "./ui/dialog.tsx";
 import { Select } from "./ui/select.tsx";
@@ -123,17 +124,7 @@ function Form(props: {
           onSubmit={submit}
           labelled
         />
-        <Show when={create.isError && create.error}>
-          {(error) => (
-            <p
-              role="alert"
-              class="flex items-center gap-2 text-sm text-critical-ink"
-            >
-              <Icon icon={CircleAlert} />
-              {error().message}
-            </p>
-          )}
-        </Show>
+        <InlineError error={create.isError ? create.error : undefined} />
         <div class="flex justify-end gap-2">
           <Button onClick={() => props.onCancel()}>{m.action_cancel()}</Button>
           <Button
