@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.1](https://github.com/BlackDark/crunch-it/compare/v0.6.0...v0.6.1) (2026-12-12)
+
+
+### Refactoring
+
+* **deps:** update dependencies (non-major) ([#111](https://github.com/BlackDark/crunch-it/issues/111)) ([b91ea92](https://github.com/BlackDark/crunch-it/commit/b91ea92fa79e1c8b88227cedb720a4c3052ff43d))
+* **deps:** update hono to v5 and switch to Bun.serve + @hono/bun ([f73577a](https://github.com/BlackDark/crunch-it/commit/f73577a0e6400abe1d96852daf34b7b24529ce74)), closes [#117](https://github.com/BlackDark/crunch-it/issues/117)
+* **server:** consolidate duplicated helpers and remove dead code ([5f570a0](https://github.com/BlackDark/crunch-it/commit/5f570a0b9bda91d0d7f9fb868ec1f9391c8af974))
+* **web:** adopt Kobalte Tabs, fix Solid 2 reactivity, and deduplicate UI ([12ba088](https://github.com/BlackDark/crunch-it/commit/12ba0884f1d95a5c6a0f3f9a42ad3bb58ed3c23f))
+
+
+### Documentation
+
+* add web app screenshots to README and features ([de5b928](https://github.com/BlackDark/crunch-it/commit/de5b928a0e4c18d0c86709807405d17c2adf4396)), closes [#118](https://github.com/BlackDark/crunch-it/issues/118)
+* remove obsolete prior-art doc and tighten stale documentation ([8c2daca](https://github.com/BlackDark/crunch-it/commit/8c2dacab29f641716a6ee34b14eda1aaa65ac307))
+
 ## [0.6.0](https://github.com/BlackDark/crunch-it/compare/v0.5.0...v0.6.0) (2026-12-11)
 
 
