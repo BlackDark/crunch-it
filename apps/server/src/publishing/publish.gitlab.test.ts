@@ -75,7 +75,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
               }),
             ),
             submit(
-              finding({ startLine: 25, endLine: 25, message: "Far away." }),
+              finding({ startLine: 8, endLine: 8, message: "Context line." }),
             ),
           ],
         },
@@ -108,8 +108,11 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
       old_line: 5,
       new_line: null,
     });
-    expect(byMessage("Far away.")?.position).toBeUndefined();
-    expect(byMessage("Far away.")?.resolvable).toBe(true);
+    expect(byMessage("Context line.")?.position).toMatchObject({
+      new_line: 8,
+      old_line: 9,
+    });
+    expect(byMessage("Context line.")?.resolvable).toBe(true);
     expect(await approvedBy(setup)).toEqual([]);
     const reviewers = await gitlab.api<
       { user: { id: number }; state: string }[]

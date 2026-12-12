@@ -94,7 +94,7 @@ const reviewScenario = (findings: Finding[]) => ({
 const threeFindings = [
   finding({ startLine: 9, endLine: 9, message: "First." }),
   finding({ startLine: 10, endLine: 10, message: "Second." }),
-  finding({ startLine: 25, endLine: 25, message: "Outside." }),
+  finding({ side: "old", startLine: 5, endLine: 5, message: "Deleted." }),
 ];
 
 async function findingRows(setup: Setup) {
