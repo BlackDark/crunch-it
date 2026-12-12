@@ -186,7 +186,7 @@ function withLearnings(text: string, snapshot: RunSnapshot) {
 }
 
 /** Escapes XML-like delimiters so untrusted data cannot break out of `<untrusted-change-request>`. */
-export function escapeUntrustedTag(text: string): string {
+function escapeUntrustedTag(text: string): string {
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

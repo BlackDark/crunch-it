@@ -9,6 +9,7 @@ Durable tests cover boundaries only. The test names say what each file checks; t
 | `mise run check` | every commit, every CI run | unit, Postgres integration, Forge adapter against recorded or stubbed responses |
 | `mise run test:gitlab` | release-please PR (required), manual CI runs | `*.gitlab.test.ts` against GitLab CE |
 | `mise run test:isolation` | CI on every PR that touches app code (about 90 s, in parallel) | `*.isolation.test.ts` against the built image |
+| `mise run eval <casesDir>` | manual, outside `check` | offline case directories (`snapshot.json`, `expected.yaml`, optional `repo/` and `context/`) against `models` from `CRUNCH_IT_CONFIG`; supports `--baseline`, `--out`, `--verify`/`--no-verify` |
 
 Neither slow suite runs locally by default. Start the GitLab suite in CI (`workflow_dispatch` on the PR branch) only when the change alters what is sent to or read from GitLab; otherwise the release PR runs it.
 

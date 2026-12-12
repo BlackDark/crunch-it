@@ -1,7 +1,9 @@
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { startScenarioModel } from "../engine/scenario-model.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  scenarioKeyEnv,
+  startScenarioModel,
+} from "../engine/scenario-model.ts";
 import { sampleSnapshot } from "../test-support/run-dir.ts";
 import { diffReports, runEvalSuite, scoreCase } from "./harness.ts";
 
@@ -43,6 +45,7 @@ describe("eval harness", () => {
     expect(score).toEqual({
       mustFindHits: 1,
       mustFindTotal: 1,
+      matchedFindings: 1,
       recall: 1,
       mustNotFindViolations: 1,
       findingsTotal: 2,
@@ -76,7 +79,10 @@ describe("eval harness", () => {
       ],
     });
     onTestFinished(model.close);
-    process.env.CRUNCH_IT_SCENARIO_KEY = "scenario";
+    vi.stubEnv(scenarioKeyEnv, "scenario");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
 
     const report = await runEvalSuite(casesDir, model.models);
     expect(report.cases).toHaveLength(1);
@@ -93,6 +99,5 @@ describe("eval harness", () => {
     });
     expect(delta.recallDelta).toBeCloseTo(0.5);
     expect(delta.tokensDelta).toBeGreaterThan(0);
-    expect(join(casesDir, "off-by-one")).toContain("off-by-one");
   });
 });

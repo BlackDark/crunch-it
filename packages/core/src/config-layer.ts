@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { branchRef } from "./branch-ref.ts";
-import { guideRows, severities } from "./run-protocol.ts";
+import {
+  builtInChecklistNames,
+  guideRows,
+  severities,
+} from "./run-protocol.ts";
 
 const contextRef = z
   .string()
@@ -8,16 +12,6 @@ const contextRef = z
     (ref) => ref === "target" || ref === "head" || branchRef(ref).ok,
     "must be target, head or a valid branch name",
   );
-
-export const builtInChecklistNames = [
-  "security",
-  "database-migrations",
-  "api-contracts",
-  "concurrency-and-state",
-  "ci-and-docker",
-  "tests",
-] as const;
-export type BuiltInChecklistName = (typeof builtInChecklistNames)[number];
 
 const guideRowDescriptions = {
   effort: "Reviewer Guide: the estimated review effort.",

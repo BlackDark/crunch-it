@@ -27,7 +27,19 @@ describe("matchedChecklists", () => {
     expect(disabled).not.toContain("security");
   });
 
-  it("stays silent on unrelated simple code changes", () => {
+  it("stays silent on unrelated simple code and common words like delete/update/token", () => {
     expect(matchedChecklists(sampleSnapshot)).toEqual([]);
+    const noisy = {
+      ...sampleSnapshot,
+      diff: [
+        {
+          oldPath: "src/cache.ts",
+          newPath: "src/cache.ts",
+          patch:
+            "@@ -1,1 +1,2 @@\n const cache = new Map();\n+cache.delete(key); // update token cache",
+        },
+      ],
+    };
+    expect(matchedChecklists(noisy)).toEqual([]);
   });
 });

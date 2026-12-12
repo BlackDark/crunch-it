@@ -223,6 +223,39 @@ describe("engine", () => {
       expect(text).toContain("abc12345 [new] feat: add guard");
     }
   });
+
+  it("appends matched built-in checklists to review prompts but not walkthrough prompts", async () => {
+    const { model, request, env } = await setup(
+      { replies: [{ text: "Review done." }, { text: "Walkthrough." }] },
+      {},
+      {
+        ...sampleSnapshot,
+        diff: [
+          {
+            oldPath: null,
+            newPath: "apps/server/drizzle/0024_idx.sql",
+            patch: "@@ -0,0 +1,1 @@\n+CREATE INDEX idx_u ON users(id);",
+          },
+        ],
+      },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed" },
+    });
+    const reviewPrompt = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
+    const walkthroughPrompt = JSON.stringify(
+      sentMessages(model, 1).at(-1)?.content,
+    );
+    expect(reviewPrompt).toContain("### database-migrations");
+    expect(walkthroughPrompt).not.toContain("### database-migrations");
+  });
 });
 
 describe("reviewer guide", () => {

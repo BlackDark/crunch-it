@@ -4,7 +4,6 @@ import { minimatch } from "minimatch";
 import { parse } from "yaml";
 import type { z } from "zod";
 import {
-  type BuiltInChecklistName,
   type ConfigLayer,
   configLayerSchema,
   configLayerShape,
@@ -12,6 +11,7 @@ import {
 import { type HostConfig, hostConfigSchema } from "./host-config.ts";
 import type { Result } from "./result.ts";
 import {
+  type BuiltInChecklistName,
   type Finding,
   type GuideRow,
   guideRows,
@@ -89,7 +89,9 @@ const hostOnlyKeys = Object.keys(hostConfigSchema.shape).filter(
   (key) => key !== "command" && !layerKeys.includes(key),
 );
 
-const union = (a: string[], b: string[] = []) => [...new Set([...a, ...b])];
+const union = <T>(a: readonly T[], b: readonly T[] = []): T[] => [
+  ...new Set([...a, ...b]),
+];
 
 function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
   const { review = {}, autoReview = {} } = layer;
@@ -115,7 +117,7 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
         disable: union(
           config.review.checklists.disable,
           review.checklists?.disable,
-        ) as BuiltInChecklistName[],
+        ),
       },
     },
     autoReview: {

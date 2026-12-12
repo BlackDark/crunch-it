@@ -44,6 +44,7 @@ export type EvalExpected = z.infer<typeof evalExpectedSchema>;
 export type CaseScore = {
   mustFindHits: number;
   mustFindTotal: number;
+  matchedFindings: number;
   recall: number;
   mustNotFindViolations: number;
   findingsTotal: number;
@@ -119,6 +120,7 @@ export function scoreCase(
   return {
     mustFindHits,
     mustFindTotal: expected.mustFind.length,
+    matchedFindings,
     recall,
     mustNotFindViolations,
     findingsTotal: findings.length,
@@ -130,6 +132,10 @@ export function scoreCase(
 export function summariseReport(cases: CaseReport[]): EvalReport {
   const mustFindHits = cases.reduce((s, c) => s + c.score.mustFindHits, 0);
   const mustFindTotal = cases.reduce((s, c) => s + c.score.mustFindTotal, 0);
+  const matchedFindings = cases.reduce(
+    (s, c) => s + c.score.matchedFindings,
+    0,
+  );
   const findingsTotal = cases.reduce((s, c) => s + c.score.findingsTotal, 0);
   const anchoredCount = cases.reduce((s, c) => s + c.score.anchoredCount, 0);
   const mustNotFindViolations = cases.reduce(
@@ -137,15 +143,17 @@ export function summariseReport(cases: CaseReport[]): EvalReport {
     0,
   );
   const totalTokens = cases.reduce((s, c) => s + c.totalTokens, 0);
-  const avgPrecision =
-    cases.length === 0
-      ? 1
-      : cases.reduce((s, c) => s + c.score.precision, 0) / cases.length;
+  const precision =
+    findingsTotal === 0
+      ? mustFindTotal === 0
+        ? 1
+        : 0
+      : matchedFindings / findingsTotal;
   return {
     cases,
     summary: {
       recall: mustFindTotal === 0 ? 1 : mustFindHits / mustFindTotal,
-      precision: avgPrecision,
+      precision,
       mustNotFindViolations,
       anchoredRate: findingsTotal === 0 ? 1 : anchoredCount / findingsTotal,
       totalTokens,

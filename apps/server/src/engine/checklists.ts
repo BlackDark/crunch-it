@@ -17,7 +17,7 @@ const specs: readonly ChecklistSpec[] = [
     name: "security",
     globs: ["**/auth/**", "**/security/**"],
     diffPattern:
-      /\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER)\b|\b(exec|execSync|execFile|spawn|spawnSync|eval)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|crypto|password|passwd|secret|token|cookie|authorization|bearer|oauth|symlink|realpath|chmod)\b/i,
+      /\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+(TABLE|INDEX)|ALTER\s+TABLE)\b|\b(exec|execSync|execFile|spawn|spawnSync|eval)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|crypto|password|passwd|secret|authorization|bearer|oauth|symlink|realpath|chmod)\b/,
   },
   {
     name: "database-migrations",
@@ -27,12 +27,12 @@ const specs: readonly ChecklistSpec[] = [
     name: "api-contracts",
     globs: ["**/openapi*", "**/*.proto", "**/schema*.ts", "**/routes/**"],
     diffPattern:
-      /\b(router|app)\.(get|post|put|patch|delete)\s*\(|z\.(object|strictObject)\s*\(|@(Controller|Get|Post|Put|Patch|Delete)\b/,
+      /\b(router|app)\.(get|post|put|patch|delete)\s*\(|@(Controller|Get|Post|Put|Patch|Delete)\b/,
   },
   {
     name: "concurrency-and-state",
     diffPattern:
-      /\bPromise\.(all|race|allSettled)\b|\b(transaction|advisory|mutex|semaphore|AbortController|setInterval|setTimeout)\b|\btx`|\bnew\s+(Map|Set)\s*\(/,
+      /\bPromise\.(all|race|allSettled)\b|\b(advisory|mutex|semaphore|AbortController|setInterval)\b|\bsql\.begin\s*\(/,
   },
   {
     name: "ci-and-docker",
@@ -98,7 +98,7 @@ export function matchedChecklists(
           paths.some((path) => matchesReviewGlob(path, glob)),
         ) ?? false;
       if (globHit) return true;
-      return spec.diffPattern !== undefined && spec.diffPattern.test(added);
+      return spec.diffPattern?.test(added) ?? false;
     })
     .map((spec) => ({ name: spec.name, body: loadBody(spec.name) }));
 }

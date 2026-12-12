@@ -3,6 +3,15 @@ import { resolve } from "node:path";
 import { loadHostConfig } from "../host-config.ts";
 import { diffReports, type EvalReport, runEvalSuite } from "./harness.ts";
 
+function requireValue(argv: string[], index: number, flag: string): string {
+  const value = argv[index];
+  if (!value || value.startsWith("-")) {
+    console.error(`Missing value for ${flag}`);
+    process.exit(1);
+  }
+  return value;
+}
+
 function parseArgs(argv: string[]) {
   let casesDir: string | undefined;
   let baseline: string | undefined;
@@ -10,11 +19,14 @@ function parseArgs(argv: string[]) {
   let verify: boolean | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
-    if (arg === "--baseline") baseline = argv[++i];
-    else if (arg === "--out") out = argv[++i];
+    if (arg === "--baseline") baseline = requireValue(argv, ++i, "--baseline");
+    else if (arg === "--out") out = requireValue(argv, ++i, "--out");
     else if (arg === "--verify") verify = true;
     else if (arg === "--no-verify") verify = false;
-    else if (!arg.startsWith("-")) casesDir = arg;
+    else if (arg.startsWith("-")) {
+      console.error(`Unknown option: ${arg}`);
+      process.exit(1);
+    } else casesDir = arg;
   }
   return { casesDir, baseline, out, verify };
 }

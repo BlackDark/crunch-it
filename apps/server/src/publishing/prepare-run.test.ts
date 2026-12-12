@@ -40,22 +40,23 @@ describe("openFindings", () => {
 describe("snapshotCommits", () => {
   it("drops merge commits, marks incremental commits, caps at 20, and truncates long bodies", () => {
     const raw = [
-      {
-        id: "merge00000000",
-        title: "Merge branch 'main'",
-        message: "Merge branch 'main'",
-        parent_ids: ["p1", "p2"],
-      },
       ...Array.from({ length: 22 }, (_, i) => ({
         id: `c${String(i).padStart(11, "0")}`,
         title: `Commit ${i}`,
         message: `Commit ${i}\n\n${"x".repeat(400)}`,
         parent_ids: ["p1"],
       })),
+      {
+        id: "merge00000000",
+        title: "Merge branch 'main'",
+        message: "Merge branch 'main'",
+        parent_ids: ["p1", "p2"],
+      },
     ];
     const reviewed = new Set(["c00000000002"]);
     const commits = snapshotCommits(raw, reviewed);
     expect(commits).toHaveLength(20);
+    expect(commits.every((c) => !c.title.startsWith("Merge"))).toBe(true);
     expect(commits[0]?.title).toBe("Commit 2");
     expect(commits[0]?.isNew).toBe(false);
     expect(commits[1]?.title).toBe("Commit 3");
