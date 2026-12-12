@@ -11,7 +11,9 @@ It reviews every push on your own infrastructure with the pi coding agent and an
 [![Release](https://img.shields.io/github/v/release/BlackDark/crunch-it)](https://github.com/BlackDark/crunch-it/releases/latest)
 [![License](https://img.shields.io/github/license/BlackDark/crunch-it)](LICENSE)
 
-[Install](docs/install.md) · [Configuration](docs/config.md) · [FAQ](docs/faq.md) · [Changelog](CHANGELOG.md)
+[Install](docs/install.md) · [Configuration](docs/config.md) · [Features](docs/features.md) · [FAQ](docs/faq.md) · [Changelog](CHANGELOG.md)
+
+<img src="https://github.com/user-attachments/assets/567de4cd-a514-4911-90cf-14283f5faf06" alt="crunch-it overview dashboard showing spend, runs, queue and daily cost" width="900">
 
 </div>
 
@@ -59,7 +61,7 @@ That starts everything on port 8080. Set `models` (or `scenarioFile` for scripte
 ### Operations
 
 - **Crash-safe runs** with retries; Prometheus metrics and a usage report.
-- **Web app** (dark, mobile-friendly): spend, budget caps, usage and learned rules.
+- **Web app** (dark/light, mobile-friendly): overview, live run queue, spend & budget caps, usage and learned rules.
 
 All features: [docs/features.md](docs/features.md).
 
