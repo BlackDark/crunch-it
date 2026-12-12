@@ -33,6 +33,13 @@ export type GitlabMergeRequest = {
   diff_refs: DiffRefs | null;
 };
 
+export type GitlabCommit = {
+  id: string;
+  title: string;
+  message?: string;
+  parent_ids?: string[];
+};
+
 export type GitlabDiff = {
   old_path: string;
   new_path: string;
@@ -297,8 +304,13 @@ export function gitlabClient(
       to: string,
       straight: boolean,
       maxBytes: number,
-    ): Promise<GitlabResult<{ diffs: GitlabDiff[] }>> => {
-      const read = await request<{ diffs: GitlabDiff[] }>(
+    ): Promise<
+      GitlabResult<{ diffs: GitlabDiff[]; commits?: GitlabCommit[] }>
+    > => {
+      const read = await request<{
+        diffs: GitlabDiff[];
+        commits?: GitlabCommit[];
+      }>(
         "GET",
         `projects/${projectId}/repository/compare?from=${id(from)}&to=${id(to)}&straight=${straight}`,
         undefined,

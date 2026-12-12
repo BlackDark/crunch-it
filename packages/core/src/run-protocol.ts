@@ -214,6 +214,16 @@ export const runSnapshotSchema = z.strictObject({
   changeRequest: z.strictObject({
     title: z.string(),
     description: z.string(),
+    commits: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1),
+          title: z.string(),
+          message: z.string(),
+          isNew: z.boolean().optional(),
+        }),
+      )
+      .default([]),
   }),
   diff: z.array(
     z.strictObject({

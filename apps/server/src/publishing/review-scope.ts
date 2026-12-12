@@ -8,7 +8,11 @@ export type ReviewScope = {
   targetBranch: string;
 } & (
   | { kind: "full"; notice?: string }
-  | { kind: "incremental"; diffs: GitlabDiff[] }
+  | {
+      kind: "incremental";
+      diffs: GitlabDiff[];
+      reviewedCommitIds?: ReadonlySet<string>;
+    }
   | { kind: "unchanged"; notice: string }
 );
 
@@ -127,5 +131,11 @@ export async function reviewScope(
   if (!reviewed.ok) return reviewed;
   const diffs = incrementalDiffs(current.value.diffs, reviewed.value.diffs);
   if (diffs.length === 0) return unchanged;
-  return { ok: true, value: { ...scope, kind: "incremental", diffs } };
+  const reviewedCommitIds = new Set(
+    (reviewed.value.commits ?? []).map((commit) => commit.id),
+  );
+  return {
+    ok: true,
+    value: { ...scope, kind: "incremental", diffs, reviewedCommitIds },
+  };
 }
