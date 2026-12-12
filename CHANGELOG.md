@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/BlackDark/crunch-it/compare/v0.6.1...v0.6.2) (2026-12-12)
+
+
+### Documentation
+
+* add GitLab review comment screenshots ([155d2af](https://github.com/BlackDark/crunch-it/commit/155d2afd76b542eff478450513d5ee2fe2a90412)), closes [#118](https://github.com/BlackDark/crunch-it/issues/118)
+
 ## [0.6.1](https://github.com/BlackDark/crunch-it/compare/v0.6.0...v0.6.1) (2026-12-12)
 
 
