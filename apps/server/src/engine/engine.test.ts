@@ -364,6 +364,96 @@ describe("engine", () => {
     );
     expect(cohort2Prompt).toContain("Cohort 2 of 2");
   });
+
+  it("rejects cross-cohort submit_finding, continues after a cohort turn cap, and stops on a cohort model error", async () => {
+    const diff = Array.from({ length: 16 }, (_, i) => ({
+      oldPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      newPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
+    }));
+    const bigSnapshot = {
+      ...sampleSnapshot,
+      diff,
+      openFindings: [],
+      changedFiles: diff.map((d) => ({
+        path: d.newPath,
+        added: 1,
+        removed: 0,
+      })),
+    };
+
+    const capRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  title: "Wrong cohort",
+                  category: "bug",
+                  path: "mod1/f12.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Not in cohort 1.",
+                },
+              },
+            ],
+          },
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  title: "Cohort 2 bug",
+                  category: "bug",
+                  path: "mod1/f12.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Found in cohort 2.",
+                },
+              },
+            ],
+          },
+          { text: "Cohort 2 done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 5, maxTokens: 100_000 } },
+      bigSnapshot,
+    );
+    const capResult = await runEngine({
+      start: capRun.request,
+      connect: childProcess(capRun.env),
+    });
+    expect(capResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [{ path: "mod1/f12.ts", title: "Cohort 2 bug" }],
+        walkthrough: "Walkthrough.",
+      },
+    });
+
+    const errRun = await setup(
+      { replies: [{ status: 500 }, { text: "Should not run." }] },
+      {},
+      bigSnapshot,
+    );
+    const errResult = await runEngine({
+      start: errRun.request,
+      connect: childProcess(errRun.env),
+    });
+    expect(errResult).toMatchObject({
+      ok: true,
+      value: { stopReason: "error" },
+    });
+    expect(errRun.model.requests).toHaveLength(1);
+  });
 });
 
 describe("reviewer guide", () => {

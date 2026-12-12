@@ -51,12 +51,35 @@ describe("partitionSnapshot", () => {
     });
     expect(cohorts).toHaveLength(3);
     expect(cohorts.flatMap((c) => c.diff)).toHaveLength(20);
+    expect(Math.max(...cohorts.map((c) => c.diff.length))).toBeLessThanOrEqual(
+      Math.ceil(20 / 3),
+    );
     expect(cohorts[0]?.config.pathInstructions).toEqual([
       { path: "pkg0/**", instructions: "Pkg0 rule." },
     ]);
     expect(cohorts[0]?.openFindings.map((f) => f.path)).toEqual([
       "pkg0/file0.ts",
     ]);
+
+    const hundred = Array.from({ length: 100 }, (_, i) => ({
+      oldPath: `dir${i % 10}/f${i}.ts`,
+      newPath: `dir${i % 10}/f${i}.ts`,
+      patch: "@@ -1,1 +1,2 @@\n const x = 1;\n+const y = 2;",
+    }));
+    const balanced = partitionSnapshot(
+      { ...sampleSnapshot, diff: hundred, openFindings: [] },
+      {
+        triggerFiles: 15,
+        triggerLines: 1500,
+        maxFiles: 12,
+        maxLines: 1200,
+        maxCohorts: 3,
+      },
+    );
+    expect(balanced).toHaveLength(3);
+    expect(Math.max(...balanced.map((c) => c.diff.length))).toBeLessThanOrEqual(
+      Math.ceil(100 / 3),
+    );
   });
 });
 
@@ -71,16 +94,16 @@ describe("dedupeFindings", () => {
     message: "Problem.",
   };
 
-  it("merges overlapping same-category findings keeping highest severity", () => {
+  it("merges exact-range same-category duplicates but keeps distinct overlapping ranges", () => {
     const result = dedupeFindings([
       { ...base, severity: "medium" },
-      { ...base, severity: "high", startLine: 3, endLine: 5 },
+      { ...base, severity: "high" },
+      { ...base, severity: "low", startLine: 3, endLine: 5, title: "Distinct" },
       { ...base, severity: "low", category: "security" },
-      { ...base, severity: "low", startLine: 10, endLine: 10 },
     ]);
     expect(result).toHaveLength(3);
     expect(result[0]?.severity).toBe("high");
-    expect(result[1]?.category).toBe("security");
-    expect(result[2]?.startLine).toBe(10);
+    expect(result[1]?.title).toBe("Distinct");
+    expect(result[2]?.category).toBe("security");
   });
 });

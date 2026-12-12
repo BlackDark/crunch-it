@@ -38,6 +38,10 @@ A Review of the changes in the Change Request's own diff since the last reviewed
 **Full Review**:
 A Review of the whole Change Request. Runs for the first Review, when a command asks for it, and after a force push or a change of target branch.
 
+**Cohort**:
+One module-grouped slice of a large diff (over 15 files or 1,500 changed lines) reviewed in its own sequential agent session with full read-only repository access.
+_Avoid_: chunk, batch, shard
+
 **Finding**:
 One issue a Review raises about the code. It is open, fixed, or dismissed.
 _Avoid_: comment, issue, suggestion

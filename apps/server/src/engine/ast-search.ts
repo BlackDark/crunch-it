@@ -58,25 +58,48 @@ async function listCandidateFiles(
   targetPath: string,
   globs: readonly string[],
   signal?: AbortSignal,
-): Promise<string[]> {
+): Promise<{ files: string[]; singleFile: boolean; truncated: boolean }> {
   const stat = await lstat(targetPath);
-  if (stat.isFile()) return [targetPath];
-  if (!stat.isDirectory()) return [];
-  const args = ["--files", ...globs.flatMap((g) => ["-g", g]), targetPath];
+  if (stat.isFile())
+    return { files: [targetPath], singleFile: true, truncated: false };
+  if (!stat.isDirectory())
+    return { files: [], singleFile: false, truncated: false };
+  const args = [
+    "--files",
+    "--sort=path",
+    "--no-ignore-dot",
+    "--hidden",
+    "-g",
+    "!.git",
+    ...globs.flatMap((g) => ["-g", g]),
+    targetPath,
+  ];
   try {
     const { stdout } = await execFileAsync("rg", args, {
       timeout: rgTimeoutMs,
       maxBuffer: 4 * 1024 * 1024,
       signal,
     });
-    return stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
+    return {
+      files: stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== ""),
+      singleFile: false,
+      truncated: false,
+    };
   } catch (error) {
-    const code = (error as { code?: number | string }).code;
+    const err = error as { code?: number | string; stdout?: string };
     // rg exits 1 when no files match.
-    if (code === 1) return [];
+    if (err.code === 1)
+      return { files: [], singleFile: false, truncated: false };
+    if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      const partial = (err.stdout ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+      return { files: partial, singleFile: false, truncated: true };
+    }
     throw error;
   }
 }
@@ -89,12 +112,21 @@ export async function runAstSearch(
   const target = params.path ? resolve(repoRoot, params.path) : repoRoot;
   const spec = languageConfig[params.language];
   const limit = params.maxResults ?? 30;
-  const files = await listCandidateFiles(target, spec.globs, signal);
+  const listed = await listCandidateFiles(target, spec.globs, signal);
+  if (listed.singleFile) {
+    const ext = extname(listed.files[0] as string).toLowerCase();
+    if (!spec.extensions.includes(ext)) {
+      throw new Error(
+        `"${params.path ?? target}" is not a ${params.language} file`,
+      );
+    }
+  }
+  const files = listed.files;
 
   const hits: string[] = [];
   let bytes = 0;
   let scanned = 0;
-  let truncated = false;
+  let truncated = listed.truncated;
 
   for (const file of files) {
     if (signal?.aborted) throw new Error("aborted");

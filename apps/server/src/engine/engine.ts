@@ -223,7 +223,7 @@ function withCommitContext(text: string, snapshot: RunSnapshot) {
 function withDiffManifest(
   text: string,
   snapshot: RunSnapshot,
-  cohort?: { index: number; total: number },
+  cohort?: { index: number; total: number; totalDiffFiles: number },
 ) {
   const manifest = diffManifest(snapshot, cohort);
   return manifest ? `${text}\n\n${manifest}` : text;
@@ -232,7 +232,7 @@ function withDiffManifest(
 function reviewPromptFor(
   snapshot: RunSnapshot,
   language: string,
-  cohort?: { index: number; total: number },
+  cohort?: { index: number; total: number; totalDiffFiles: number },
 ) {
   return withDiffManifest(
     withCommitContext(
@@ -664,14 +664,17 @@ export async function executeRun(input: unknown, emit: Emit) {
             cohortTools,
             start.webTools,
           );
+          activeSession?.dispose();
+          activeSession = cohortSession;
           const cohortPhase: Phase = { role: "review", messages: [] };
+          activePhase = cohortPhase;
           const remainingCohorts = cohorts.length - i;
           const available = Math.max(
             remainingCohorts,
             start.caps.maxTurns - budget.turns - tailReserve,
           );
           const cohortCap: PhaseCap = {
-            maxTurns: Math.max(3, Math.floor(available / remainingCohorts)),
+            maxTurns: Math.max(1, Math.floor(available / remainingCohorts)),
             turns: 0,
             tokens: 0,
           };
@@ -692,16 +695,11 @@ export async function executeRun(input: unknown, emit: Emit) {
               reviewPromptFor(cohortSnapshot, language, {
                 index: i + 1,
                 total: cohorts.length,
+                totalDiffFiles: snapshot.diff.length,
               }),
             );
           } finally {
             activePhaseCap = undefined;
-          }
-          if (isLast) {
-            activeSession = cohortSession;
-            activePhase = cohortPhase;
-          } else {
-            cohortSession.dispose();
           }
           if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
           if (!cohortRes.ok && !cohortCap.exceeded)

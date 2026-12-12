@@ -100,13 +100,21 @@ export function partitionSnapshot(
     .sort()
     .flatMap((key) => byModule.get(key) ?? []);
 
+  const effectiveMaxFiles = Math.max(
+    limits.maxFiles,
+    Math.ceil(snapshot.diff.length / limits.maxCohorts),
+  );
+  const effectiveMaxLines = Math.max(
+    limits.maxLines,
+    Math.ceil(totalLines / limits.maxCohorts),
+  );
   const buckets: { files: DiffFile[]; lines: number }[] = [];
   for (const item of ordered) {
     const last = buckets.at(-1);
     const fits =
       last !== undefined &&
-      last.files.length + 1 <= limits.maxFiles &&
-      last.lines + item.lines <= limits.maxLines;
+      last.files.length + 1 <= effectiveMaxFiles &&
+      last.lines + item.lines <= effectiveMaxLines;
     if (fits) {
       last.files.push(item.file);
       last.lines += item.lines;
@@ -125,8 +133,10 @@ const severityRank = (severity: Finding["severity"]) =>
   severities.indexOf(severity);
 
 /**
- * Deduplicates Findings with the same `(path, side, category)` and overlapping
- * line ranges, keeping the highest severity (or the first one on a tie).
+ * Deduplicates exact duplicate Findings on the same `(path, side, startLine,
+ * endLine, category)`, keeping the highest severity (or the first on a tie).
+ * Distinct overlapping ranges are kept so a broad Finding never masks a
+ * specific one.
  */
 export function dedupeFindings(findings: readonly Finding[]): Finding[] {
   const kept: Finding[] = [];
@@ -136,8 +146,8 @@ export function dedupeFindings(findings: readonly Finding[]): Finding[] {
         other.path === candidate.path &&
         other.side === candidate.side &&
         other.category === candidate.category &&
-        other.startLine <= candidate.endLine &&
-        other.endLine >= candidate.startLine,
+        other.startLine === candidate.startLine &&
+        other.endLine === candidate.endLine,
     );
     if (existingIndex === -1) {
       kept.push(candidate);

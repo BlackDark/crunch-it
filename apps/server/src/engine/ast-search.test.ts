@@ -23,6 +23,7 @@ describe("ast_search", () => {
       "export function leak() {\n  return 42;\n}\n",
     );
     symlinkSync(outside, join(repo, "linked-outside"));
+    symlinkSync(join(outside, "secret.ts"), join(repo, "leak.ts"));
 
     const tools = await createConfinedTools(repo, []);
     const ast = tools.find((t) => t.name === "ast_search");
@@ -39,7 +40,18 @@ describe("ast_search", () => {
     const text = (ok.content[0] as { text: string }).text;
     expect(text).toContain("app.ts:2: return a + b;");
     expect(text).not.toContain("secret.ts");
+    expect(text).not.toContain("leak.ts");
     expect(text).not.toContain("42");
+
+    await expect(
+      ast.execute(
+        "1b",
+        { pattern: "return $A", language: "css", path: "app.ts" },
+        undefined,
+        undefined,
+        {} as never,
+      ),
+    ).rejects.toThrow("is not a css file");
 
     await expect(
       ast.execute(
