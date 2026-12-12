@@ -273,8 +273,15 @@ export function skipsAutomaticRun(
   return undefined;
 }
 
+let cachedJsonSchema:
+  | ReturnType<typeof configLayerSchema.toJSONSchema>
+  | undefined;
+
 export function configJsonSchema() {
-  return configLayerSchema.toJSONSchema({ target: "draft-2020-12" });
+  cachedJsonSchema ??= configLayerSchema.toJSONSchema({
+    target: "draft-2020-12",
+  });
+  return cachedJsonSchema;
 }
 
 const rank = (severity: Finding["severity"]) => severities.indexOf(severity);

@@ -227,7 +227,6 @@ const demoTitles = [
   "Rename tenant to workspace",
 ];
 
-/** Projects, 45 days of Runs with model calls and Findings, and Learnings. */
 /** Finding categories with how often people dismiss them, noisiest last. */
 const demoCategories: [string, number][] = [
   ["security", 0.05],
@@ -346,6 +345,7 @@ export function runStart(
   return new Date(Math.min(dayStart + Math.floor(roll * span), latest));
 }
 
+/** Projects, 45 days of Runs with model calls and Findings, and Learnings. */
 export async function seedDemo(sql: postgres.Sql, baseUrl: string, now: Date) {
   const next = random(42);
   const [forge] = await sql<{ id: string }[]>`

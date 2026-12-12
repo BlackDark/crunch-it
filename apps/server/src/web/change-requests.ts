@@ -1,5 +1,6 @@
 import { trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { changeRequestUrl } from "../publishing/forge-context.ts";
 import { modelCallGroups } from "../usage/model-usage.ts";
 import { authorFilter } from "../usage/usage.ts";
 import { editLevel, type VisibleProject } from "./access.ts";
@@ -23,6 +24,12 @@ export const changeRequestStates = [
 ] as const;
 
 export const pageSize = 50;
+
+/** Correlated cost and lower-bound columns for a `run r` select. */
+export const runCostColumns = (sql: Sql) => sql`
+  coalesce((select sum(cost) from model_call where run_id = r.id), 0)::float8 as cost,
+  coalesce((select bool_or(cost is null) from model_call where run_id = r.id), false)
+    as "costIsLowerBound"`;
 
 /** Findings people see: pending and retired ones are left out, as on Usage. */
 const published = ["open", "fixed", "dismissed"] as const;
@@ -60,9 +67,6 @@ export type ChangeRequestQuery = {
   desc: boolean;
   page: number;
 };
-
-const forgeUrl = (baseUrl: string, path: string, iid: number) =>
-  `${trimSlashes(baseUrl)}/${path}/-/merge_requests/${iid}`;
 
 const shownAuthor = (sql: Sql, authorProjects: number[]) =>
   sql`case when p.id = any(${authorProjects}) then cr.author_username end`;
@@ -235,9 +239,7 @@ export async function changeRequestDetail(
     >`
       select r.id, r.kind, r.state, r.stop_reason as "stopReason",
         r.created_at as "createdAt", r.finished_at as "finishedAt",
-        coalesce((select sum(cost) from model_call where run_id = r.id), 0)::float8 as cost,
-        coalesce((select bool_or(cost is null) from model_call where run_id = r.id), false)
-          as "costIsLowerBound",
+        ${runCostColumns(sql)},
         (select count(*) from finding f where f.first_run_id = r.id
           and f.state in ${sql(published)})::int as findings
       from run r where r.change_request_id = ${id}
@@ -259,7 +261,7 @@ export async function changeRequestDetail(
     ...(authorProjects.includes(Number(row.projectId))
       ? { author: row.author }
       : {}),
-    forgeUrl: forgeUrl(row.baseUrl, row.projectPath, row.iid),
+    forgeUrl: changeRequestUrl(row.baseUrl, row.projectPath, row.iid),
     totalCost: models.reduce((sum, m) => sum + m.cost_usd, 0),
     totalIsLowerBound: models.some((m) => m.cost_is_lower_bound),
     findings: {
@@ -389,9 +391,7 @@ export async function projectDetail(
   >`
     select r.id, r.kind, r.state, r.stop_reason as "stopReason",
       r.created_at as "createdAt", cr.id as "changeRequestId", cr.iid, cr.title,
-      coalesce((select sum(cost) from model_call where run_id = r.id), 0)::float8 as cost,
-      coalesce((select bool_or(cost is null) from model_call where run_id = r.id), false)
-        as "costIsLowerBound"
+      ${runCostColumns(sql)}
     from run r join change_request cr on cr.id = r.change_request_id
     where cr.project_id = ${id}
     order by r.created_at desc, r.id desc limit 10`;

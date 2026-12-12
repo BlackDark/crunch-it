@@ -1,18 +1,26 @@
 import type { RunStopReason } from "./stop-reasons.ts";
 
-export const retryDelaysMs = [15_000, 60_000];
+const retryDelaysMs = [15_000, 60_000];
+
+export const activeRunStates = [
+  "queued",
+  "retry_wait",
+  "running",
+  "publishing",
+] as const;
+
+export const terminalRunStates = [
+  "completed",
+  "skipped",
+  "cancelled",
+  "superseded",
+  "failed",
+  "budget_exceeded",
+] as const;
 
 export type RunState =
-  | "queued"
-  | "retry_wait"
-  | "running"
-  | "publishing"
-  | "completed"
-  | "skipped"
-  | "cancelled"
-  | "superseded"
-  | "failed"
-  | "budget_exceeded";
+  | (typeof activeRunStates)[number]
+  | (typeof terminalRunStates)[number];
 
 export type SettlingRun = {
   state: RunState;
@@ -53,10 +61,7 @@ export function afterFailure(run: SettlingRun): Transition {
   };
 }
 
-export function afterPublishError(
-  run: SettlingRun,
-  retryAfterMs = 0,
-): Transition {
+function afterPublishError(run: SettlingRun, retryAfterMs = 0): Transition {
   return {
     ...stay(run, "publishing"),
     delayMs: Math.max(retryAfterMs, retryDelay(run.publishAttempts)),
@@ -124,5 +129,5 @@ export function afterEnding(run: SettlingRun, ending: Ending): Transition {
 }
 
 export function isTerminal(state: RunState) {
-  return !["queued", "retry_wait", "running", "publishing"].includes(state);
+  return !(activeRunStates as readonly string[]).includes(state);
 }

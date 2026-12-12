@@ -10,10 +10,10 @@ import { gitlabClient } from "../forge/gitlab.ts";
 import type { ForgeAccess } from "../publishing/forge-context.ts";
 import { signInForges } from "./auth.ts";
 
-/** A signed-in user, on the Forge they signed in through. */
 /** A role lookup the Forge does not answer within this counts as no answer. */
 const forgeLookupMs = 5_000;
 
+/** A signed-in user, on the Forge they signed in through. */
 export type Viewer = {
   userId: string;
   username: string;
@@ -35,12 +35,25 @@ export type VisibleProject = {
 };
 
 /** Seeing a Project needs Reporter; changing its Learnings, Maintainer. */
-export const viewLevel = accessLevels.reporter;
+const viewLevel = accessLevels.reporter;
 export const editLevel = accessLevels.maintainer;
 
 /** How long the Projects read from the Forge stay valid. */
 const accessTtlMs = 10 * 60 * 1000;
 const lookups = 8;
+
+async function forEachConcurrent<T>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) await work(items[next++] as T);
+    }),
+  );
+}
 
 export type AccessDeps = {
   sql: Sql;
@@ -133,16 +146,11 @@ async function refresh(deps: AccessDeps, viewer: Viewer, startedAt: Date) {
     order by p.path`;
   const roles = new Map<string, number>();
   const unanswered: string[] = [];
-  let next = 0;
-  const lookup = async () => {
-    while (next < candidates.length) {
-      const project = candidates[next++] as Candidate;
-      const level = await readRole(deps.forge, viewer, project);
-      if (level === undefined) unanswered.push(project.id);
-      else if (level >= viewLevel) roles.set(project.id, level);
-    }
-  };
-  await Promise.all(Array.from({ length: lookups }, lookup));
+  await forEachConcurrent(candidates, lookups, async (project) => {
+    const level = await readRole(deps.forge, viewer, project);
+    if (level === undefined) unanswered.push(project.id);
+    else if (level >= viewLevel) roles.set(project.id, level);
+  });
   if (unanswered.length > 0)
     console.error(
       `web: the Forge did not answer for ${unanswered.length} Projects of ${viewer.username}; keeping their last rows`,
@@ -264,20 +272,15 @@ export async function groupRoles(
       roles.set(path, cached.level);
     else due.push(path);
   }
-  let next = 0;
-  const lookup = async () => {
-    while (next < due.length) {
-      const path = due[next++] as string;
-      const level = await liveGroupRole(deps, viewer, path);
-      roles.set(path, level);
-      if (level !== undefined)
-        groupRoleCache.set(`${viewer.userId}:${path}`, {
-          level,
-          at: now.getTime(),
-        });
-    }
-  };
-  await Promise.all(Array.from({ length: lookups }, lookup));
+  await forEachConcurrent(due, lookups, async (path) => {
+    const level = await liveGroupRole(deps, viewer, path);
+    roles.set(path, level);
+    if (level !== undefined)
+      groupRoleCache.set(`${viewer.userId}:${path}`, {
+        level,
+        at: now.getTime(),
+      });
+  });
   if (groupRoleCache.size > 10_000) groupRoleCache.clear();
   return roles;
 }

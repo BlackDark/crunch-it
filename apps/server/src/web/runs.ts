@@ -2,18 +2,16 @@ import type { Sql } from "../db/client.ts";
 import type { runState } from "../db/schema.ts";
 import { claimable, claimOrder, dueRuns } from "../scheduling/queue.ts";
 import type { RunStopReason } from "../scheduling/stop-reasons.ts";
+import {
+  activeRunStates,
+  terminalRunStates,
+} from "../scheduling/transitions.ts";
 import { authorFilter } from "../usage/usage.ts";
 import { editLevel, type VisibleProject } from "./access.ts";
-import { pageSize } from "./change-requests.ts";
+import { pageSize, runCostColumns } from "./change-requests.ts";
 
-export const finishedStates = [
-  "completed",
-  "skipped",
-  "cancelled",
-  "superseded",
-  "failed",
-  "budget_exceeded",
-] as const satisfies readonly (typeof runState.enumValues)[number][];
+export const finishedStates =
+  terminalRunStates satisfies readonly (typeof runState.enumValues)[number][];
 export type FinishedState = (typeof finishedStates)[number];
 
 /** Runs that need a person: they failed, hit their budget or a cap refused them. */
@@ -120,14 +118,12 @@ function activeRows(sql: Sql) {
           then cr.lease_expires_at
         else r.not_before end) * 1000)::float8 as "waitedMs",
       greatest(0, extract(epoch from r.not_before - now()) * 1000)::float8 as "dueInMs",
-      coalesce((select sum(cost) from model_call where run_id = r.id), 0)::float8 as cost,
-      coalesce((select bool_or(cost is null) from model_call where run_id = r.id), false)
-        as "costIsLowerBound"
+      ${runCostColumns(sql)}
     from run r
     join change_request cr on cr.id = r.change_request_id
     join project p on p.id = cr.project_id
     left join positioned q on q.id = r.id
-    where r.state in ('queued', 'retry_wait', 'running', 'publishing')
+    where r.state in ${sql(activeRunStates)}
     order by q.position nulls last, r.not_before, r.id`;
 }
 
@@ -264,9 +260,7 @@ const finishedColumns = (sql: Sql) => sql`
   p.path as "projectPath", r.created_at as "createdAt",
   r.finished_at as "finishedAt",
   (extract(epoch from r.finished_at - r.started_at) * 1000)::float8 as "durationMs",
-  coalesce((select sum(cost) from model_call where run_id = r.id), 0)::float8 as cost,
-  coalesce((select bool_or(cost is null) from model_call where run_id = r.id), false)
-    as "costIsLowerBound"`;
+  ${runCostColumns(sql)}`;
 
 /**
  * Finished Runs of the visible Projects created in `[since, until)`, newest

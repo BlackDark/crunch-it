@@ -190,6 +190,22 @@ export async function approveHead(
   return approved;
 }
 
+/** Deletes every pending draft note authored by the Bot User on the MR. */
+export async function clearBotDrafts(
+  target: Pick<PublishTarget, "forge" | "projectId" | "iid" | "botUserId">,
+  verify: () => Promise<boolean>,
+) {
+  const { forge, projectId, iid, botUserId } = target;
+  const drafts = await forge.draftNotes(projectId, iid);
+  if (!drafts.ok) return drafts;
+  for (const draft of drafts.value.filter((d) => d.author_id === botUserId)) {
+    if (!(await verify())) return lost;
+    const deleted = await forge.deleteDraftNote(projectId, iid, draft.id);
+    if (!deleted.ok && deleted.status !== 404) return deleted;
+  }
+  return { ok: true as const };
+}
+
 /** Steps 2 to 4: drafts for anchored Findings and one `bulk_publish`. */
 async function draftAndBulkPublish(
   target: PublishTarget,
@@ -197,14 +213,9 @@ async function draftAndBulkPublish(
   refs: DiffRefs,
   hooks: PublishHooks,
 ): Promise<Drafted> {
-  const { forge, projectId, iid, botUserId } = target;
-  const drafts = await forge.draftNotes(projectId, iid);
-  if (!drafts.ok) return drafts;
-  for (const draft of drafts.value.filter((d) => d.author_id === botUserId)) {
-    if (!(await hooks.verify())) return lost;
-    const deleted = await forge.deleteDraftNote(projectId, iid, draft.id);
-    if (!deleted.ok && deleted.status !== 404) return deleted;
-  }
+  const { forge, projectId, iid } = target;
+  const cleared = await clearBotDrafts(target, hooks.verify);
+  if (!cleared.ok) return cleared;
 
   const created: number[] = [];
   for (const planned of plan.findings) {

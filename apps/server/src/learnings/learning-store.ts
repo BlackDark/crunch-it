@@ -67,7 +67,7 @@ export type EditRefusal =
 /** Pending Learnings expire this long after creation, when Learnings are read. */
 export const pendingDays = 30;
 /** An active Learning not applied for this long is listed as stale. */
-export const staleDays = 90;
+const staleDays = 90;
 
 const columns = (db: Db) => db`
   id::int, scope, group_path as "groupPath", text, state, author,
@@ -333,10 +333,6 @@ type Reactivated = {
 };
 
 /**
- * Takes the lock of the Learning's owner, then reads the row, so a state
- * read before a cap decision cannot be changed by a concurrent command.
- */
-/**
  * The owner a web change was authorized for. A change refuses a Learning that
  * moved to another owner since, as an unknown id.
  */
@@ -348,6 +344,21 @@ const ownedBy = (db: Db, owner: LearningOwner | undefined) =>
     : "projectId" in owner
       ? db`l.project_id = ${owner.projectId}`
       : db`l.group_path = ${owner.groupPath}`;
+
+async function selectLockedLearning(
+  tx: Db,
+  id: number,
+  owner: LearningOwner | undefined,
+) {
+  const [found] = await tx<
+    (Reactivated & { state: LearningState; path: string | null })[]
+  >`
+    select l.forge_instance_id as "forgeInstanceId",
+           l.project_id as "projectId", l.text, l.state, p.path
+    from learning l left join project p on p.id = l.project_id
+    where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
+  return found;
+}
 
 async function lockedLearning<T extends Reactivated>(
   tx: postgres.TransactionSql,
@@ -428,14 +439,7 @@ export function editLearning(
     // The Project lock comes before any expiry write, as in acceptLearning.
     const row = await lockedLearning(tx, id, async () => {
       await expirePending(tx);
-      const [found] = await tx<
-        (Reactivated & { state: LearningState; path: string | null })[]
-      >`
-        select l.forge_instance_id as "forgeInstanceId",
-               l.project_id as "projectId", l.text, l.state, p.path
-        from learning l left join project p on p.id = l.project_id
-        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
-      return found;
+      return selectLockedLearning(tx, id, owner);
     });
     if (!row)
       return { ok: false as const, error: { kind: "unknown" as const } };
@@ -483,16 +487,9 @@ export function promoteLearning(
   owner?: LearningOwner,
 ): Promise<Result<Learning, EditRefusal>> {
   return atomic(sql, async (tx) => {
-    const row = await lockedLearning(tx, id, async () => {
-      const [found] = await tx<
-        (Reactivated & { state: LearningState; path: string | null })[]
-      >`
-        select l.forge_instance_id as "forgeInstanceId",
-               l.project_id as "projectId", l.text, l.state, p.path
-        from learning l left join project p on p.id = l.project_id
-        where l.id = ${id} and ${ownedBy(tx, owner)} for update of l`;
-      return found;
-    });
+    const row = await lockedLearning(tx, id, () =>
+      selectLockedLearning(tx, id, owner),
+    );
     if (!row || row.projectId === null)
       return { ok: false as const, error: { kind: "unknown" as const } };
     if (row.state !== "active")

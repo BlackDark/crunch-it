@@ -10,9 +10,6 @@ export type LearningCommand =
   | { action: "reset" }
   | { action: "malformed"; command: string; reason: string };
 
-/** The longest rule `learn` takes. */
-export const maxRuleLength = maxLearningLength;
-
 export type NoteIntent =
   | { kind: "command"; command: Command; overrides: Record<string, string> }
   | { kind: "learning"; command: LearningCommand }
@@ -98,10 +95,10 @@ function parseLearning(
       : accepted;
   }
   if (rule === "") return malformed("learn", "`learn` needs a rule after it.");
-  if (rule.length > maxRuleLength)
+  if (rule.length > maxLearningLength)
     return malformed(
       "learn",
-      `A rule has at most ${maxRuleLength} characters; this one has ${rule.length}.`,
+      `A rule has at most ${maxLearningLength} characters; this one has ${rule.length}.`,
     );
   if (rule.includes("\u0000"))
     return malformed("learn", "A rule cannot contain a NUL character.");

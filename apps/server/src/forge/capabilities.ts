@@ -3,7 +3,7 @@ export type GitlabTier = "free" | "premium" | "ultimate" | "unknown";
 export type GitlabCapabilities = {
   tier: GitlabTier;
   positionlessDrafts: boolean;
-  /** `bulk_publish` takes `reviewer_state` from 19.1 on (docs/prior-art.md). */
+  /** `bulk_publish` takes `reviewer_state` from 19.1 on (docs/gitlab-behaviour.md). */
   requestChanges: boolean;
 };
 

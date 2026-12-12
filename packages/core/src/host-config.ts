@@ -38,7 +38,7 @@ export const defaultPorts: Record<Role, number> = {
 export type Command = (typeof commands)[number];
 
 /** The seed of the Pi Profile spec: pi-web-access with GitHub cloning off. */
-export const defaultProfile = {
+const defaultProfile = {
   packages: ["npm:pi-web-access@0.48.0"],
   integrity: {
     "pi-web-access@0.48.0":
@@ -54,7 +54,8 @@ const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
 const absolutePath = z.string().refine(isAbsolute, "must be an absolute path");
 const positive = z.coerce.number().positive();
 
-const contains = (parent: string, child: string) => {
+/** Whether `child` is `parent` itself or inside it. */
+export const isPathInside = (parent: string, child: string) => {
   const path = relative(parent, child);
   return path === "" || (!path.startsWith("..") && !isAbsolute(path));
 };
@@ -304,15 +305,15 @@ export const hostConfigSchema = z
     }
 
     if (
-      contains(config.repoCacheDir, config.runDir) ||
-      contains(config.runDir, config.repoCacheDir)
+      isPathInside(config.repoCacheDir, config.runDir) ||
+      isPathInside(config.runDir, config.repoCacheDir)
     ) {
       issue(["runDir"], "must not overlap repoCacheDir");
     }
     for (const other of [config.runDir, config.repoCacheDir]) {
       if (
-        contains(other, config.profileDir) ||
-        contains(config.profileDir, other)
+        isPathInside(other, config.profileDir) ||
+        isPathInside(config.profileDir, other)
       )
         issue(["profileDir"], "must not overlap runDir or repoCacheDir");
     }

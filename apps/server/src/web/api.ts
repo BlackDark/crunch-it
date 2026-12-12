@@ -73,37 +73,34 @@ export const unknownAuthor = "(unknown)";
 const day = z.iso.date();
 const author = z.string().min(1).max(255).optional();
 const range = z.object({ since: day, until: day });
+const project = z.coerce.number().int().optional();
+const page = z.coerce.number().int().positive().default(1);
 const usageParams = range.extend({
   by: z.enum(usageGroupings).optional(),
-  project: z.coerce.number().int().optional(),
+  project,
   author,
 });
 const modelParams = usageParams.omit({ by: true }).extend({
   by: z.enum(["model", "purpose", "model_purpose"]),
 });
-const changeRequestParams = z.object({
-  since: day,
-  until: day,
-  project: z.coerce.number().int().optional(),
+const changeRequestParams = range.extend({
+  project,
   state: z.enum(changeRequestStates).optional(),
   q: z.string().max(200).optional(),
   author,
   sort: z.enum(changeRequestSorts).default("cost"),
   dir: z.enum(["asc", "desc"]).default("desc"),
-  page: z.coerce.number().int().positive().default(1),
+  page,
 });
-const finishedParams = z.object({
-  since: day,
-  until: day,
-  project: z.coerce.number().int().optional(),
+const finishedParams = range.extend({
+  project,
   state: z.enum(finishedStates).optional(),
   stopReason: z.enum(runStopReasons).optional(),
   attention: z.stringbool().default(false),
   author,
-  page: z.coerce.number().int().positive().default(1),
+  page,
 });
 const rowId = z.object({ id: z.coerce.number().int().positive() });
-const learningId = z.object({ id: z.coerce.number().int().positive() });
 
 /** A JSON body; a refusal names the first problem, like every other error. */
 const json = <T extends z.ZodType>(schema: T) =>
@@ -437,7 +434,7 @@ export function webApi(deps: WebApiDeps) {
         )
         .put(
           "/learnings/:id",
-          zValidator("param", learningId),
+          zValidator("param", rowId),
           json(z.object({ text: ruleText })),
           async (c) => {
             const viewer = c.get("viewer");
@@ -456,7 +453,7 @@ export function webApi(deps: WebApiDeps) {
         )
         .post(
           "/learnings/:id/promote",
-          zValidator("param", learningId),
+          zValidator("param", rowId),
           json(z.object({ groupPath: z.string().min(1) })),
           async (c) => {
             const viewer = c.get("viewer");
@@ -477,7 +474,7 @@ export function webApi(deps: WebApiDeps) {
           "/learnings/:id/:action",
           zValidator(
             "param",
-            learningId.extend({ action: z.enum(learningActions) }),
+            rowId.extend({ action: z.enum(learningActions) }),
           ),
           async (c) => {
             const viewer = c.get("viewer");
@@ -495,26 +492,22 @@ export function webApi(deps: WebApiDeps) {
             return c.json({ ok: true });
           },
         )
-        .post(
-          "/resets/:id/restore",
-          zValidator("param", learningId),
-          async (c) => {
-            const viewer = c.get("viewer");
-            const projects = await projectsOf(viewer);
-            const restored = await restoreViewerReset(
-              access,
-              viewer,
-              projects,
-              c.req.valid("param").id,
-            );
-            if (!restored.ok)
-              return c.json({ error: restored.error }, restored.status);
-            return c.json({
-              restored: restored.restored,
-              overCap: restored.overCap,
-            });
-          },
-        ),
+        .post("/resets/:id/restore", zValidator("param", rowId), async (c) => {
+          const viewer = c.get("viewer");
+          const projects = await projectsOf(viewer);
+          const restored = await restoreViewerReset(
+            access,
+            viewer,
+            projects,
+            c.req.valid("param").id,
+          );
+          if (!restored.ok)
+            return c.json({ error: restored.error }, restored.status);
+          return c.json({
+            restored: restored.restored,
+            overCap: restored.overCap,
+          });
+        }),
     );
 
   return routes;

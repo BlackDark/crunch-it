@@ -8,7 +8,7 @@ const severityIcons: Record<Severity, string> = {
   nit: "⚪",
 };
 
-export const fixedIcon = "🚀";
+const fixedIcon = "🚀";
 
 export const severityIcon = (severity: Severity) => severityIcons[severity];
 

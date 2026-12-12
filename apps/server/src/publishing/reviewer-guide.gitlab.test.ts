@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { gitlabAdmin } from "../test-support/gitlab/fixture.ts";
 import {
-  pushChange,
+  gitlab,
+  push,
   runReview,
-  setUpReview,
-  startReviewWorker,
-} from "../test-support/gitlab/review-run.ts";
+  setUp,
+  startRunWorker,
+} from "../test-support/gitlab/merge-request.ts";
 
 const guide = (effort: number) => ({
   effort,
@@ -17,38 +17,39 @@ const guide = (effort: number) => ({
   testsReason: "No tests touched.",
 });
 
-const reviewWith = (effort: number) => ({
-  scenario: {
-    replies: [
-      {
-        toolCalls: [{ name: "submit_reviewer_guide", args: guide(effort) }],
-      },
-      { text: "done" },
-      { text: "Walkthrough." },
-    ],
-  },
-  host: { labels: { effort: true } },
+const scenarioFor = (effort: number) => ({
+  replies: [
+    {
+      toolCalls: [{ name: "submit_reviewer_guide", args: guide(effort) }],
+    },
+    { text: "done" },
+    { text: "Walkthrough." },
+  ],
 });
 
 describe("Reviewer Guide on GitLab", () => {
   it("keeps one effort label, created on first use", async () => {
-    const setup = await setUpReview(gitlabAdmin());
+    const setup = await setUp();
     const labels = async () =>
       (
-        await setup.gitlab.api<{ labels: string[] }>(
+        await gitlab().api<{ labels: string[] }>(
           "GET",
           `projects/${setup.project.id}/merge_requests/${setup.iid}`,
         )
       ).labels;
-    const stopFirst = await startReviewWorker(setup, reviewWith(3));
+    const worker = await startRunWorker(setup, scenarioFor(3), {
+      host: { labels: { effort: true } },
+    });
 
-    expect((await runReview(setup)).state).toBe("completed");
+    expect((await runReview(setup))?.state).toBe("completed");
     expect(await labels()).toEqual(["review-effort::3"]);
 
-    await stopFirst();
-    await pushChange(setup, "pushed");
-    await startReviewWorker(setup, reviewWith(1));
-    expect((await runReview(setup)).state).toBe("completed");
+    await worker.stop();
+    await push(setup, "pushed\n");
+    await startRunWorker(setup, scenarioFor(1), {
+      host: { labels: { effort: true } },
+    });
+    expect((await runReview(setup))?.state).toBe("completed");
     expect(await labels()).toEqual(["review-effort::1"]);
   });
 });
