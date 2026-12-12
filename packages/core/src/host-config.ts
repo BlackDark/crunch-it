@@ -159,6 +159,7 @@ export const overridableKeys = [
   "review.minSeverity",
   "review.maxFindings",
   "review.suggestionMaxLines",
+  "review.verify",
   "context.ref",
   "web.enabled",
 ] as const;

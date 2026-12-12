@@ -112,6 +112,10 @@ async function publish(
       appliedLearnings: report.appliedLearnings,
     }));
   } else {
+    if (report.verifyError !== undefined)
+      view.notices.push(
+        `Finding verification was skipped (${report.verifyError}); unverified Findings were published.`,
+      );
     const findings = await fingerprintFindings(
       context,
       { headSha: prepared.headSha, baseSha: prepared.refs.base_sha },

@@ -31,6 +31,8 @@ import {
   diffManifest,
   findingTools,
   guideTools,
+  type JudgeDecision,
+  judgeTools,
   learningTools,
   renderDiff,
   replyTools,
@@ -291,6 +293,40 @@ function trackUsage(
   });
 }
 
+const verifyMaxTurns = 15;
+const walkthroughReserveTurns = 2;
+const walkthroughReserveTokens = 8_000;
+
+function verifyInput(
+  snapshot: RunSnapshot,
+  candidates: readonly { id: number; finding: Finding }[],
+) {
+  const template = readFileSync(
+    new URL("./prompts/verify.md", import.meta.url),
+    "utf8",
+  ).replace(/\{\{(\w+)\}\}/g, (_, key) =>
+    key === "language" ? snapshot.config.language : "",
+  );
+  const pathGuidance = snapshot.config.pathInstructions.map(
+    (p) => `For files matching \`${p.path}\`: ${p.instructions}`,
+  );
+  const parts = [
+    template,
+    snapshot.config.instructions ?? "",
+    ...pathGuidance,
+  ].filter((part) => part !== "");
+  if (snapshot.learnings.length > 0)
+    parts.push(
+      "Rules from the team (Learnings):",
+      snapshot.learnings.map((l) => `- #${l.id}: ${l.text}`).join("\n"),
+    );
+  parts.push(
+    "Candidate Findings to verify (JSON):",
+    JSON.stringify(candidates, null, 2),
+  );
+  return parts.join("\n\n");
+}
+
 function walkthroughInput(snapshot: RunSnapshot, findings: readonly Finding[]) {
   const parts = [
     prompt(snapshot.config, "walkthrough", {
@@ -427,19 +463,28 @@ export async function executeRun(input: unknown, emit: Emit) {
   const reviews = start.kind !== "reply";
   const replies = new Map<string, string>();
   let answering: string | undefined;
+  const candidates: Finding[] = [];
   const reportedFindings: Finding[] = [];
-  const recordEmit: Emit = (event) => {
-    if (event.type === "finding") reportedFindings.push(event.finding);
+  const bufferFindings: Emit = (event) => {
+    if (event.type === "finding") {
+      candidates.push(event.finding);
+      return;
+    }
     emit(event);
   };
+  const confinedTools = await createConfinedTools(built.repo, [
+    join(built.context, "skills"),
+    ...built.skillRoots,
+  ]);
+  const readOnlySnapshotTools = snapshotTools(snapshot);
   const tools = [
-    ...(await createConfinedTools(built.repo, [
-      join(built.context, "skills"),
-      ...built.skillRoots,
-    ])),
-    ...snapshotTools(snapshot),
+    ...confinedTools,
+    ...readOnlySnapshotTools,
     ...(reviews
-      ? [...findingTools(snapshot, recordEmit), ...guideTools(snapshot, emit)]
+      ? [
+          ...findingTools(snapshot, bufferFindings),
+          ...guideTools(snapshot, emit),
+        ]
       : []),
     ...learningTools(snapshot, emit, reviews),
     ...(reviews ? [] : replyTools(() => answering, replies)),
@@ -503,6 +548,80 @@ export async function executeRun(input: unknown, emit: Emit) {
       );
       if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
       if (!review.ok) return end("error", review.error, review.modelError);
+
+      let finalFindings: Finding[] = candidates;
+      if (snapshot.config.verify && candidates.length > 0) {
+        const remainingTurns = start.caps.maxTurns - budget.turns;
+        const remainingTokens = start.caps.maxTokens - budget.tokens;
+        const verifyTurns = Math.min(
+          remainingTurns - walkthroughReserveTurns,
+          verifyMaxTurns,
+        );
+        if (verifyTurns < 1 || remainingTokens <= walkthroughReserveTokens) {
+          emit({
+            version: 1,
+            type: "verify_failed",
+            error: "insufficient remaining budget for verification",
+          });
+        } else {
+          const numbered = candidates.map((finding, i) => ({
+            id: i + 1,
+            finding,
+          }));
+          const decisions = new Map<number, JudgeDecision>();
+          const verifySession = await built.open(
+            "review",
+            [
+              ...confinedTools,
+              ...readOnlySnapshotTools,
+              ...judgeTools(snapshot, numbered, decisions),
+            ],
+            [],
+          );
+          const verifyPhase: Phase = { role: "review", messages: [] };
+          const verifyCap: PhaseCap = { maxTurns: verifyTurns, turns: 0 };
+          trackUsage(
+            verifySession,
+            start,
+            emit,
+            budget,
+            () => verifyPhase,
+            verifyCap,
+          );
+          let verifyResult: Awaited<ReturnType<typeof askSession>>;
+          try {
+            verifyResult = await askSession(
+              verifySession,
+              verifyPhase,
+              verifyInput(snapshot, numbered),
+            );
+          } finally {
+            verifySession.dispose();
+          }
+          if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+          if (verifyCap.exceeded || !verifyResult.ok) {
+            emit({
+              version: 1,
+              type: "verify_failed",
+              error:
+                verifyCap.exceeded ??
+                (verifyResult.ok ? "verification stopped" : verifyResult.error),
+            });
+          }
+          finalFindings = numbered.flatMap(({ id, finding }) => {
+            const decision = decisions.get(id);
+            if (decision === undefined || decision.verdict === "keep")
+              return [finding];
+            if (decision.verdict === "revise" && decision.finding !== undefined)
+              return [decision.finding];
+            return [];
+          });
+        }
+      }
+      for (const finding of finalFindings) {
+        reportedFindings.push(finding);
+        emit({ version: 1, type: "finding", finding });
+      }
 
       const followUp = reviewFollowUpPrompt(snapshot);
       if (followUp !== undefined) {

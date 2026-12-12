@@ -25,7 +25,7 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 ## Configuration
 
 - Layers: built-in defaults, host config, a settings project in each ancestor group (stacked top-down, so a parent group's guidance reaches every subgroup), `.crunch-it.yml` in the repository, then per-command overrides. A generated JSON Schema gives editors completion.
-- Path-specific instructions, ignore globs, ignored authors and labels, language and prompt replacements.
+- Path-specific instructions (scoped to files in the diff), ignore globs, ignored authors and labels, optional second-pass Finding verification (`review.verify`), language and prompt replacements.
 - Model roles for review and summary with a fallback on the last attempt, and a host price table.
 
 ## Operations

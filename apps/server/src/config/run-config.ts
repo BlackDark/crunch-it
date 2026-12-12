@@ -337,6 +337,7 @@ export function snapshotConfig(
     language: config.language,
     reviewerGuide: enabledGuideRows(config),
     suggestionMaxLines: config.review.suggestionMaxLines,
+    verify: config.review.verify,
     pathInstructions,
     ...(config.instructions ? { instructions: config.instructions } : {}),
     ...(Object.keys(run.prompts).length > 0 ? { prompts: run.prompts } : {}),

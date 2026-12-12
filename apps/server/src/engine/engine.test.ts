@@ -555,3 +555,176 @@ describe("model errors", () => {
     expect(model.requests).toHaveLength(1);
   });
 });
+
+describe("verify pass", () => {
+  const verifySnapshot = {
+    ...sampleSnapshot,
+    config: { ...sampleSnapshot.config, verify: true },
+  };
+  const findingA = {
+    severity: "high" as const,
+    title: "Off by one",
+    category: "bug",
+    path: "src/app.ts",
+    startLine: 2,
+    endLine: 2,
+    side: "new" as const,
+    message: "Loop runs n + 1 times.",
+  };
+  const findingB = {
+    severity: "low" as const,
+    title: "False positive",
+    category: "style",
+    path: "src/app.ts",
+    startLine: 3,
+    endLine: 3,
+    side: "new" as const,
+    message: "Not a real issue.",
+  };
+  const findingC = {
+    severity: "critical" as const,
+    title: "Overrated issue",
+    category: "bug",
+    path: "src/app.ts",
+    startLine: 1,
+    endLine: 1,
+    side: "new" as const,
+    message: "Minor edge case.",
+  };
+
+  it("runs in a fresh session and keeps, drops, and revises candidate Findings", async () => {
+    const revisedC = { ...findingC, severity: "medium" as const };
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+              { name: "submit_finding", args: findingC },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "keep", reason: "Verified in code." },
+              },
+              {
+                name: "judge_finding",
+                args: { id: 2, verdict: "drop", reason: "Noise." },
+              },
+              {
+                name: "judge_finding",
+                args: {
+                  id: 3,
+                  verdict: "revise",
+                  reason: "Bad anchor test.",
+                  finding: { ...revisedC, startLine: 99, endLine: 99 },
+                },
+              },
+              {
+                name: "judge_finding",
+                args: {
+                  id: 3,
+                  verdict: "revise",
+                  reason: "Recalibrated to medium.",
+                  finding: revisedC,
+                },
+              },
+            ],
+          },
+          { text: "Verify done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, revisedC],
+        walkthrough: "Walkthrough.",
+      },
+    });
+    if (!result.ok) return;
+    expect(result.value.verifyError).toBeUndefined();
+    const verifyTools = sentTools(model, 2);
+    expect(verifyTools).toContain("judge_finding");
+    expect(verifyTools).not.toContain("submit_finding");
+    expect(toolResults(model, 3)[2]).toContain("Valid ranges: new: 1-3");
+    const walkthroughText = JSON.stringify(sentMessages(model, 4));
+    expect(walkthroughText).toContain("Off by one");
+    expect(walkthroughText).toContain("Overrated issue");
+    expect(walkthroughText).not.toContain("False positive");
+  });
+
+  it("fails open when Verify errors and publishes unverified Findings with verifyError", async () => {
+    const { request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "submit_finding", args: findingA }] },
+          { text: "Review done." },
+          { status: 500 },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA],
+        verifyError: expect.any(String),
+        walkthrough: "Walkthrough.",
+      },
+    });
+  });
+
+  it("skips Verify when remaining turns are below the walkthrough reserve", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "submit_finding", args: findingA }] },
+          { text: "Review done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 4, maxTokens: 100_000 } },
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA],
+        verifyError: "insufficient remaining budget for verification",
+        walkthrough: "Walkthrough.",
+      },
+    });
+    expect(model.requests).toHaveLength(3);
+  });
+});
