@@ -1,40 +1,5 @@
-import type { Finding } from "@crunch-it/core";
+import { type DiffLine, diffLineIndex, type Finding } from "@crunch-it/core";
 import type { DiffRefs, GitlabDiff, Position } from "../forge/gitlab.ts";
-
-type DiffLine = { old?: number; new?: number };
-
-const hunkHeader = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-
-function diffLines(patch: string) {
-  const byOld = new Map<number, DiffLine>();
-  const byNew = new Map<number, DiffLine>();
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  for (const text of patch.split("\n")) {
-    const header = hunkHeader.exec(text);
-    if (header) {
-      oldLine = Number(header[1]);
-      newLine = Number(header[2]);
-      inHunk = true;
-      continue;
-    }
-    if (!inHunk || text === "") continue;
-    const kind = text[0];
-    if (kind === " ") {
-      const line = { old: oldLine++, new: newLine++ };
-      byOld.set(line.old, line);
-      byNew.set(line.new, line);
-    } else if (kind === "-") {
-      const line = { old: oldLine++ };
-      byOld.set(line.old, line);
-    } else if (kind === "+") {
-      const line = { new: newLine++ };
-      byNew.set(line.new, line);
-    }
-  }
-  return { byOld, byNew };
-}
 
 /**
  * The diff position of a Finding's last line, or undefined when any of its
@@ -52,7 +17,7 @@ export function anchor(
       : diff.old_path === finding.path && !diff.new_file,
   );
   if (!file || finding.endLine < finding.startLine) return undefined;
-  const lines = diffLines(file.diff);
+  const lines = diffLineIndex(file.diff);
   const side = finding.side === "new" ? lines.byNew : lines.byOld;
   for (let line = finding.startLine; line <= finding.endLine; line++) {
     if (!side.has(line)) return undefined;
