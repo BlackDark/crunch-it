@@ -1,6 +1,6 @@
 # GitLab webhook fixtures
 
-Request bodies recorded from GitLab CE 19.6.2 (`gitlab/gitlab-ce:19.6.2-ce.0`) by `spikes/gitlab/webhooks.spike.ts` and `spikes/gitlab/reviewers.spike.ts` (#15). The `X-Gitlab-Event` header is `Merge Request Hook` for `merge-request-*` files and `Note Hook` for `note-*` files. The signing headers are not kept, because sanitising the body breaks the signature anyway.
+Request bodies recorded from GitLab CE 19.6.2 (`gitlab/gitlab-ce:19.6.2-ce.0`) in #15. The `X-Gitlab-Event` header is `Merge Request Hook` for `merge-request-*` files and `Note Hook` for `note-*` files. The signing headers are not kept, because sanitising the body breaks the signature anyway.
 
 Sanitised: the instance URL is `https://gitlab.example.com`, the group is `acme`, the project is `app`, the human users are `alice` (MR author) and `bob` (reviewer), the Bot User is `project_1_bot_crunch_it`, and the source branch is `feature`. Ids, SHAs and timestamps are as recorded, so ids within one file agree with each other but not across the two spike runs.
 
