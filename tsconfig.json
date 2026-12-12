@@ -16,8 +16,7 @@
     "packages/*/src",
     "apps/*/src",
     "apps/*/*.config.ts",
-    "*.config.ts",
-    "spikes"
+    "*.config.ts"
   ],
   "exclude": ["apps/web"]
 }
