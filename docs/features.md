@@ -33,3 +33,24 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
   - **Settings & Learnings**: each Project's effective settings and layer sources (for Maintainers), and full management of Project and group Learnings (create, edit, accept, disable, move to a group, or restore).
 - A Pi Profile of pinned npm or git packages, built once by the `builder` role and unpacked read-only on workers.
 
+## Web app
+
+### Runs
+
+Live queue counts, active worker runs, and waiting order with retry and wait reasons.
+
+![crunch-it runs queue showing active and waiting review runs](https://github.com/user-attachments/assets/60023844-ce3a-449d-9f13-6522e97e8711)
+
+### Usage
+
+Spend, tokens, Runs and Findings across Projects, groups, days, models or Purposes, with CSV export.
+
+![crunch-it usage breakdown by project with tokens, findings and cost](https://github.com/user-attachments/assets/8b821209-ad23-41cc-9229-763c444a9d66)
+
+### Learnings
+
+Review, accept, edit or disable Project and group conventions proposed from Findings or `@<bot> learn`.
+
+![crunch-it learnings view showing pending review rules and confirmation details](https://github.com/user-attachments/assets/1e212134-ee7f-4831-96dc-b0ff037a9c1b)
+
+
