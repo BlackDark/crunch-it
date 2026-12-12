@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@crunch-it/core": "workspace:*",
-    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
     "@hono/bun": "1.0.1",
     "@hono/zod-validator": "0.9.1",
     "better-auth": "1.7.30",
