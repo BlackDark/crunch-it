@@ -1,4 +1,4 @@
-import { serveStatic } from "@hono/node-server/serve-static";
+import { serveStatic } from "@hono/bun";
 import { Hono } from "hono";
 
 /** Paths the app routes itself: not the API and not a file name. */

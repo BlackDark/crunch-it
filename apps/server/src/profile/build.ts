@@ -86,9 +86,6 @@ function npmEnv(env: Env) {
   );
 }
 
-// @types/bun is left out: its `fetch` type rejects the plain fetch stubs the tests pass around.
-declare const Bun: { JSONC: { parse(text: string): unknown } };
-
 /** A registry entry in `bun.lock`: resolution, registry, metadata, integrity. */
 type LockedPackage = [string, string, unknown, string?];
 
