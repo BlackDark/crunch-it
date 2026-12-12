@@ -70,6 +70,7 @@ export const sampleSnapshot: RunSnapshot = {
     pathInstructions: [],
     suggestionMaxLines: 3,
     verify: false,
+    disabledChecklists: [],
   },
 };
 

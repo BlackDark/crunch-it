@@ -4,6 +4,7 @@ import { minimatch } from "minimatch";
 import { parse } from "yaml";
 import type { z } from "zod";
 import {
+  type BuiltInChecklistName,
   type ConfigLayer,
   configLayerSchema,
   configLayerShape,
@@ -29,6 +30,7 @@ export type ReviewConfig = {
     ignoreGlobs: string[];
     pathInstructions: { path: string; instructions: string }[];
     verify: boolean;
+    checklists: { disable: BuiltInChecklistName[] };
   };
   autoReview: { ignoreAuthors: string[]; ignoreLabels: string[] };
   context: { ref: string };
@@ -69,6 +71,7 @@ export const builtInConfig: ReviewConfig = {
     ignoreGlobs: defaultIgnoreGlobs,
     pathInstructions: [],
     verify: false,
+    checklists: { disable: [] },
   },
   autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
   context: { ref: "target" },
@@ -108,6 +111,12 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
         ...(review.pathInstructions ?? []),
       ],
       verify: review.verify ?? config.review.verify,
+      checklists: {
+        disable: union(
+          config.review.checklists.disable,
+          review.checklists?.disable,
+        ) as BuiltInChecklistName[],
+      },
     },
     autoReview: {
       ignoreAuthors: union(
@@ -252,11 +261,13 @@ export function readConfigLayer(source: string, text: string): ReadLayer {
 // The options of Node's `path.matchesGlob`, which Bun's version does not follow: it lets `*` match dotfiles.
 const globOptions = { nonegate: true, nocomment: true, optimizationLevel: 2 };
 
-const matchesGlob = (path: string, glob: string) =>
+export const matchesReviewGlob = (path: string, glob: string) =>
   minimatch(glob.includes("/") ? path : basename(path), glob, globOptions);
 
 export function isIgnoredPath(config: ReviewConfig, path: string) {
-  return config.review.ignoreGlobs.some((glob) => matchesGlob(path, glob));
+  return config.review.ignoreGlobs.some((glob) =>
+    matchesReviewGlob(path, glob),
+  );
 }
 
 /** Path instructions whose glob matches at least one path in `paths`. */
@@ -265,7 +276,7 @@ export function matchingPathInstructions(
   paths: readonly string[],
 ) {
   return config.review.pathInstructions.filter((entry) =>
-    paths.some((path) => matchesGlob(path, entry.path)),
+    paths.some((path) => matchesReviewGlob(path, entry.path)),
   );
 }
 

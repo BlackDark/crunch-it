@@ -24,6 +24,7 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { renderChecklists } from "./checklists.ts";
 import { createConfinedTools } from "./confined-tools.ts";
 import { providerStatus } from "./provider-error.ts";
 import {
@@ -207,6 +208,11 @@ function renderUntrustedCommits(
   return `<untrusted-commits>\n${lines.join("\n")}\n</untrusted-commits>`;
 }
 
+function withChecklists(text: string, snapshot: RunSnapshot) {
+  const block = renderChecklists(snapshot);
+  return block ? `${text}\n\n${block}` : text;
+}
+
 function withCommitContext(text: string, snapshot: RunSnapshot) {
   const block = renderUntrustedCommits(snapshot.changeRequest.commits);
   return block ? `${text}\n\n${block}` : text;
@@ -359,6 +365,8 @@ function verifyInput(
       "Rules from the team (Learnings):",
       snapshot.learnings.map((l) => `- #${l.id}: ${l.text}`).join("\n"),
     );
+  const checklists = renderChecklists(snapshot);
+  if (checklists) parts.push(checklists);
   parts.push(
     "Candidate Findings to verify (JSON):",
     JSON.stringify(candidates, null, 2),
@@ -585,14 +593,17 @@ export async function executeRun(input: unknown, emit: Emit) {
         phase,
         withDiffManifest(
           withCommitContext(
-            withLearnings(
-              prompt(snapshot.config, "review", {
-                language,
-                title: escapeUntrustedTag(snapshot.changeRequest.title),
-                description: escapeUntrustedTag(
-                  snapshot.changeRequest.description,
-                ),
-              }),
+            withChecklists(
+              withLearnings(
+                prompt(snapshot.config, "review", {
+                  language,
+                  title: escapeUntrustedTag(snapshot.changeRequest.title),
+                  description: escapeUntrustedTag(
+                    snapshot.changeRequest.description,
+                  ),
+                }),
+                snapshot,
+              ),
               snapshot,
             ),
             snapshot,

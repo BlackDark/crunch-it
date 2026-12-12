@@ -39,6 +39,7 @@ describe("resolveReviewConfig", () => {
         suggestionMaxLines: 10,
         pathInstructions: [],
         verify: false,
+        checklists: { disable: [] },
       },
       autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
       context: { ref: "target" },

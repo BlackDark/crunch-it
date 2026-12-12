@@ -9,6 +9,16 @@ const contextRef = z
     "must be target, head or a valid branch name",
   );
 
+export const builtInChecklistNames = [
+  "security",
+  "database-migrations",
+  "api-contracts",
+  "concurrency-and-state",
+  "ci-and-docker",
+  "tests",
+] as const;
+export type BuiltInChecklistName = (typeof builtInChecklistNames)[number];
+
 const guideRowDescriptions = {
   effort: "Reviewer Guide: the estimated review effort.",
   risk: "Reviewer Guide: the main risks of the change.",
@@ -66,6 +76,16 @@ export const configLayerShape = {
         .describe(
           "Runs a fresh-session verification pass over candidate Findings to drop false positives and recalibrate severity.",
         ),
+      checklists: z
+        .strictObject({
+          disable: z
+            .array(z.enum(builtInChecklistNames))
+            .describe(
+              "Built-in review checklists to disable; adds to the lists of lower layers.",
+            ),
+        })
+        .partial()
+        .describe("Controls for built-in deterministic review checklists."),
     })
     .partial(),
   autoReview: z

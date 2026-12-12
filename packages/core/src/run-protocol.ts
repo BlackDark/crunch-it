@@ -285,6 +285,7 @@ export const runSnapshotSchema = z.strictObject({
       .default([]),
     suggestionMaxLines: z.number().int().nonnegative(),
     verify: z.boolean().default(false),
+    disabledChecklists: z.array(z.string().min(1)).default([]),
     /** Host replacements of whole prompt templates. */
     prompts: z
       .strictObject({
