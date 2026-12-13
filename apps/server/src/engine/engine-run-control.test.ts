@@ -333,6 +333,7 @@ describe("engine run control", () => {
       },
     });
     expect(sentTools(model)).toEqual([
+      "ast_search",
       "find",
       "get_diff",
       "grep",

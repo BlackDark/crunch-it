@@ -8,6 +8,7 @@ import {
   createReadToolDefinition,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { createAstSearchToolDefinition } from "./ast-search.ts";
 
 /**
  * Resolves a tool's path argument to a real path inside one of `roots`, which
@@ -68,6 +69,7 @@ export async function createConfinedTools(repo: string, readRoots: string[]) {
   return [
     confine(createReadToolDefinition(realRepo), realRepo, realReadRoots),
     confine(createGrepToolDefinition(realRepo), realRepo, [realRepo]),
+    confine(createAstSearchToolDefinition(realRepo), realRepo, [realRepo]),
     confine(createFindToolDefinition(realRepo), realRepo, [realRepo]),
     confine(createLsToolDefinition(realRepo), realRepo, [realRepo]),
   ];

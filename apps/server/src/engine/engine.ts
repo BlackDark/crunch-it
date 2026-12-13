@@ -25,6 +25,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { renderChecklists } from "./checklists.ts";
+import { dedupeFindings, partitionSnapshot } from "./cohort.ts";
 import { createConfinedTools } from "./confined-tools.ts";
 import { providerStatus } from "./provider-error.ts";
 import {
@@ -219,9 +220,38 @@ function withCommitContext(text: string, snapshot: RunSnapshot) {
   return block ? `${text}\n\n${block}` : text;
 }
 
-function withDiffManifest(text: string, snapshot: RunSnapshot) {
-  const manifest = diffManifest(snapshot);
+function withDiffManifest(
+  text: string,
+  snapshot: RunSnapshot,
+  cohort?: { index: number; total: number; totalDiffFiles: number },
+) {
+  const manifest = diffManifest(snapshot, cohort);
   return manifest ? `${text}\n\n${manifest}` : text;
+}
+
+function reviewPromptFor(
+  snapshot: RunSnapshot,
+  language: string,
+  cohort?: { index: number; total: number; totalDiffFiles: number },
+) {
+  return withDiffManifest(
+    withCommitContext(
+      withChecklists(
+        withLearnings(
+          prompt(snapshot.config, "review", {
+            language,
+            title: escapeUntrustedTag(snapshot.changeRequest.title),
+            description: escapeUntrustedTag(snapshot.changeRequest.description),
+          }),
+          snapshot,
+        ),
+        snapshot,
+      ),
+      snapshot,
+    ),
+    snapshot,
+    cohort,
+  );
 }
 
 /**
@@ -576,55 +606,124 @@ export async function executeRun(input: unknown, emit: Emit) {
     }
     return { ok: true as const, text: textOf(last) };
   };
-  const session = await built.open(
-    reviews ? "review" : "summary",
-    tools,
-    start.webTools,
-  );
-  const phase: Phase = { role: reviews ? "review" : "summary", messages: [] };
-  let sessionPhaseCap: PhaseCap | undefined;
-  trackUsage(
-    session,
-    start,
-    emit,
-    budget,
-    () => phase,
-    () => sessionPhaseCap,
-  );
   const language = snapshot.config.language;
+  const cohorts = reviews ? partitionSnapshot(snapshot) : [];
+  const multiCohort = reviews && cohorts.length > 1;
+  let activeSession: AgentSession | undefined;
+  let activePhase: Phase = {
+    role: reviews ? "review" : "summary",
+    messages: [],
+  };
+  let activePhaseCap: PhaseCap | undefined;
+  if (!multiCohort) {
+    activeSession = await built.open(
+      reviews ? "review" : "summary",
+      tools,
+      start.webTools,
+    );
+    trackUsage(
+      activeSession,
+      start,
+      emit,
+      budget,
+      () => activePhase,
+      () => activePhaseCap,
+    );
+  }
 
   try {
     if (reviews) {
-      const review = await askSession(
-        session,
-        phase,
-        withDiffManifest(
-          withCommitContext(
-            withChecklists(
-              withLearnings(
-                prompt(snapshot.config, "review", {
-                  language,
-                  title: escapeUntrustedTag(snapshot.changeRequest.title),
-                  description: escapeUntrustedTag(
-                    snapshot.changeRequest.description,
-                  ),
-                }),
-                snapshot,
-              ),
-              snapshot,
+      let reviewMessage = "";
+      if (!multiCohort) {
+        const review = await askSession(
+          activeSession as AgentSession,
+          activePhase,
+          reviewPromptFor(snapshot, language),
+        );
+        if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+        if (!review.ok) return end("error", review.error, review.modelError);
+        reviewMessage = review.text;
+      } else {
+        const followUpReserve =
+          reviewFollowUpPrompt(snapshot) !== undefined ? 2 : 0;
+        const verifyReserve = snapshot.config.verify ? verifyMaxTurns : 0;
+        const tailReserve =
+          walkthroughReserveTurns + followUpReserve + verifyReserve;
+        const tailTokenReserve =
+          walkthroughReserveTokens +
+          (snapshot.config.verify ? walkthroughReserveTokens : 0);
+        for (let i = 0; i < cohorts.length; i++) {
+          const cohortSnapshot = cohorts[i] as RunSnapshot;
+          const isLast = i === cohorts.length - 1;
+          const cohortTools = [
+            ...confinedTools,
+            ...snapshotTools(cohortSnapshot),
+            ...findingTools(cohortSnapshot, bufferFindings),
+            ...(isLast ? guideTools(snapshot, emit) : []),
+            ...learningTools(snapshot, emit, true),
+          ];
+          const cohortSession = await built.open(
+            "review",
+            cohortTools,
+            start.webTools,
+          );
+          activeSession?.dispose();
+          activeSession = cohortSession;
+          const cohortPhase: Phase = { role: "review", messages: [] };
+          activePhase = cohortPhase;
+          const remainingCohorts = cohorts.length - i;
+          const available = Math.max(
+            remainingCohorts,
+            start.caps.maxTurns - budget.turns - tailReserve,
+          );
+          const availableTokens = Math.max(
+            0,
+            start.caps.maxTokens - budget.tokens - tailTokenReserve,
+          );
+          const cohortCap: PhaseCap = {
+            maxTurns: Math.max(1, Math.floor(available / remainingCohorts)),
+            turns: 0,
+            maxTokens: Math.max(
+              1,
+              Math.floor(availableTokens / remainingCohorts),
             ),
-            snapshot,
-          ),
-          snapshot,
-        ),
-      );
-      if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
-      if (!review.ok) return end("error", review.error, review.modelError);
+            tokens: 0,
+          };
+          trackUsage(
+            cohortSession,
+            start,
+            emit,
+            budget,
+            () => cohortPhase,
+            () => activePhaseCap,
+          );
+          activePhaseCap = cohortCap;
+          let cohortRes: Awaited<ReturnType<typeof askSession>>;
+          try {
+            cohortRes = await askSession(
+              cohortSession,
+              cohortPhase,
+              reviewPromptFor(cohortSnapshot, language, {
+                index: i + 1,
+                total: cohorts.length,
+                totalDiffFiles: snapshot.diff.length,
+              }),
+            );
+          } finally {
+            activePhaseCap = undefined;
+          }
+          if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+          if (!cohortRes.ok && !cohortCap.exceeded)
+            return end("error", cohortRes.error, cohortRes.modelError);
+          if (cohortRes.ok) reviewMessage = cohortRes.text;
+        }
+      }
 
-      let finalFindings: Finding[] = candidates;
+      const dedupedCandidates = dedupeFindings(candidates);
+      let finalFindings: Finding[] = dedupedCandidates;
       const followUp = reviewFollowUpPrompt(snapshot);
       const followUpReserveTurns = followUp !== undefined ? 2 : 0;
-      if (snapshot.config.verify && candidates.length > 0) {
+      if (snapshot.config.verify && dedupedCandidates.length > 0) {
         const remainingTurns = start.caps.maxTurns - budget.turns;
         const remainingTokens = start.caps.maxTokens - budget.tokens;
         const verifyTurns = Math.min(
@@ -639,7 +738,7 @@ export async function executeRun(input: unknown, emit: Emit) {
             error: "insufficient remaining budget for verification",
           });
         } else {
-          const numbered = candidates.map((finding, i) => ({
+          const numbered = dedupedCandidates.map((finding, i) => ({
             id: i + 1,
             finding,
           }));
@@ -688,7 +787,7 @@ export async function executeRun(input: unknown, emit: Emit) {
                 (verifyResult.ok ? "verification stopped" : verifyResult.error),
             });
             // Fail open cleanly: discard partial decisions so unverified candidates match the notice.
-            finalFindings = candidates;
+            finalFindings = dedupedCandidates;
           } else {
             const unjudged = numbered.filter(
               ({ id }) => !decisions.has(id),
@@ -719,22 +818,22 @@ export async function executeRun(input: unknown, emit: Emit) {
         emit({ version: 1, type: "finding", finding });
       }
 
-      if (followUp !== undefined) {
+      if (followUp !== undefined && activeSession !== undefined) {
         const followUpTurns =
           start.caps.maxTurns - budget.turns - walkthroughReserveTurns;
         const followUpTokens =
           start.caps.maxTokens - budget.tokens - walkthroughReserveTokens;
         if (followUpTurns >= 1 && followUpTokens > 0) {
-          sessionPhaseCap = {
+          activePhaseCap = {
             maxTurns: followUpTurns,
             turns: 0,
             maxTokens: followUpTokens,
             tokens: 0,
           };
           try {
-            await askSession(session, phase, followUp);
+            await askSession(activeSession, activePhase, followUp);
           } finally {
-            sessionPhaseCap = undefined;
+            activePhaseCap = undefined;
           }
           if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
           // Guide and learning proposals are informational; a follow-up error does not discard verified Findings.
@@ -770,14 +869,14 @@ export async function executeRun(input: unknown, emit: Emit) {
               error: walkthrough.error,
             },
       );
-      return end("completed", review.text);
+      return end("completed", reviewMessage);
     }
 
     for (const discussionId of start.discussionIds) {
       answering = discussionId;
       const reply = await askSession(
-        session,
-        phase,
+        activeSession as AgentSession,
+        activePhase,
         withLearnings(
           `${prompt(snapshot.config, "reply", { language, discussionId })}\n\n${replyRule}`,
           snapshot,
@@ -795,6 +894,6 @@ export async function executeRun(input: unknown, emit: Emit) {
     }
     return end("completed", "");
   } finally {
-    session.dispose();
+    activeSession?.dispose();
   }
 }

@@ -129,6 +129,7 @@ describe("engine confinement", () => {
     expect(system).toContain("profile-skill");
     expect(system).not.toMatch(/LEAK|linked-skill|poisoned-skill|evil/);
     expect(sentTools(model)).toEqual([
+      "ast_search",
       "find",
       "get_diff",
       "grep",
