@@ -240,6 +240,8 @@ type RunBudget = {
 type PhaseCap = {
   maxTurns: number;
   turns: number;
+  maxTokens?: number;
+  tokens: number;
   exceeded?: string;
 };
 
@@ -249,7 +251,7 @@ function trackUsage(
   emit: Emit,
   budget: RunBudget,
   phase: () => Phase,
-  phaseCap?: PhaseCap,
+  phaseCap?: () => PhaseCap | undefined,
 ) {
   session.subscribe((event) => {
     if (event.type !== "message_end" || event.message.role !== "assistant")
@@ -276,7 +278,11 @@ function trackUsage(
     });
     budget.turns += 1;
     budget.tokens += usage.totalTokens;
-    if (phaseCap) phaseCap.turns += 1;
+    const cap = phaseCap?.();
+    if (cap) {
+      cap.turns += 1;
+      cap.tokens += usage.totalTokens;
+    }
     if (budget.exceeded) return;
     if (budget.turns >= start.caps.maxTurns)
       budget.exceeded = `turn cap of ${start.caps.maxTurns} reached`;
@@ -286,9 +292,14 @@ function trackUsage(
       void session.abort();
       return;
     }
-    if (phaseCap && !phaseCap.exceeded && phaseCap.turns >= phaseCap.maxTurns) {
-      phaseCap.exceeded = `phase turn cap of ${phaseCap.maxTurns} reached`;
-      void session.abort();
+    if (cap && !cap.exceeded) {
+      if (cap.turns >= cap.maxTurns) {
+        cap.exceeded = `phase turn cap of ${cap.maxTurns} reached`;
+        void session.abort();
+      } else if (cap.maxTokens !== undefined && cap.tokens >= cap.maxTokens) {
+        cap.exceeded = `phase token cap of ${cap.maxTokens} reached`;
+        void session.abort();
+      }
     }
   });
 }
@@ -526,7 +537,15 @@ export async function executeRun(input: unknown, emit: Emit) {
     start.webTools,
   );
   const phase: Phase = { role: reviews ? "review" : "summary", messages: [] };
-  trackUsage(session, start, emit, budget, () => phase);
+  let sessionPhaseCap: PhaseCap | undefined;
+  trackUsage(
+    session,
+    start,
+    emit,
+    budget,
+    () => phase,
+    () => sessionPhaseCap,
+  );
   const language = snapshot.config.language;
 
   try {
@@ -550,14 +569,17 @@ export async function executeRun(input: unknown, emit: Emit) {
       if (!review.ok) return end("error", review.error, review.modelError);
 
       let finalFindings: Finding[] = candidates;
+      const followUp = reviewFollowUpPrompt(snapshot);
+      const followUpReserveTurns = followUp !== undefined ? 2 : 0;
       if (snapshot.config.verify && candidates.length > 0) {
         const remainingTurns = start.caps.maxTurns - budget.turns;
         const remainingTokens = start.caps.maxTokens - budget.tokens;
         const verifyTurns = Math.min(
-          remainingTurns - walkthroughReserveTurns,
+          remainingTurns - walkthroughReserveTurns - followUpReserveTurns,
           verifyMaxTurns,
         );
-        if (verifyTurns < 1 || remainingTokens <= walkthroughReserveTokens) {
+        const verifyTokenBudget = remainingTokens - walkthroughReserveTokens;
+        if (verifyTurns < 1 || verifyTokenBudget <= 0) {
           emit({
             version: 1,
             type: "verify_failed",
@@ -579,14 +601,19 @@ export async function executeRun(input: unknown, emit: Emit) {
             [],
           );
           const verifyPhase: Phase = { role: "review", messages: [] };
-          const verifyCap: PhaseCap = { maxTurns: verifyTurns, turns: 0 };
+          const verifyCap: PhaseCap = {
+            maxTurns: verifyTurns,
+            turns: 0,
+            maxTokens: verifyTokenBudget,
+            tokens: 0,
+          };
           trackUsage(
             verifySession,
             start,
             emit,
             budget,
             () => verifyPhase,
-            verifyCap,
+            () => verifyCap,
           );
           let verifyResult: Awaited<ReturnType<typeof askSession>>;
           try {
@@ -607,15 +634,31 @@ export async function executeRun(input: unknown, emit: Emit) {
                 verifyCap.exceeded ??
                 (verifyResult.ok ? "verification stopped" : verifyResult.error),
             });
+            // Fail open cleanly: discard partial decisions so unverified candidates match the notice.
+            finalFindings = candidates;
+          } else {
+            const unjudged = numbered.filter(
+              ({ id }) => !decisions.has(id),
+            ).length;
+            if (unjudged > 0) {
+              emit({
+                version: 1,
+                type: "verify_failed",
+                error: `${unjudged} candidate Finding${unjudged === 1 ? " was" : "s were"} not judged`,
+              });
+            }
+            finalFindings = numbered.flatMap(({ id, finding }) => {
+              const decision = decisions.get(id);
+              if (decision === undefined || decision.verdict === "keep")
+                return [finding];
+              if (
+                decision.verdict === "revise" &&
+                decision.finding !== undefined
+              )
+                return [decision.finding];
+              return [];
+            });
           }
-          finalFindings = numbered.flatMap(({ id, finding }) => {
-            const decision = decisions.get(id);
-            if (decision === undefined || decision.verdict === "keep")
-              return [finding];
-            if (decision.verdict === "revise" && decision.finding !== undefined)
-              return [decision.finding];
-            return [];
-          });
         }
       }
       for (const finding of finalFindings) {
@@ -623,12 +666,26 @@ export async function executeRun(input: unknown, emit: Emit) {
         emit({ version: 1, type: "finding", finding });
       }
 
-      const followUp = reviewFollowUpPrompt(snapshot);
       if (followUp !== undefined) {
-        const followUpResult = await askSession(session, phase, followUp);
-        if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
-        if (!followUpResult.ok)
-          return end("error", followUpResult.error, followUpResult.modelError);
+        const followUpTurns =
+          start.caps.maxTurns - budget.turns - walkthroughReserveTurns;
+        const followUpTokens =
+          start.caps.maxTokens - budget.tokens - walkthroughReserveTokens;
+        if (followUpTurns >= 1 && followUpTokens > 0) {
+          sessionPhaseCap = {
+            maxTurns: followUpTurns,
+            turns: 0,
+            maxTokens: followUpTokens,
+            tokens: 0,
+          };
+          try {
+            await askSession(session, phase, followUp);
+          } finally {
+            sessionPhaseCap = undefined;
+          }
+          if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+          // Guide and learning proposals are informational; a follow-up error does not discard verified Findings.
+        }
       }
 
       const walkthroughSession = await built.open("summary", [], []);

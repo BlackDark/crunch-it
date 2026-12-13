@@ -727,4 +727,91 @@ describe("verify pass", () => {
     });
     expect(model.requests).toHaveLength(3);
   });
+
+  it("discards partial Verify decisions on abort/token cap, notices unjudged Findings, and survives follow-up errors", async () => {
+    // 1. Partial drop before Verify hits token sub-cap -> fail open with ALL unverified candidates intact.
+    const partialRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "drop", reason: "Partial drop." },
+              },
+            ],
+            usage: { prompt_tokens: 5_000, completion_tokens: 500 },
+          },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 20, maxTokens: 12_000 } },
+      verifySnapshot,
+    );
+    const partialResult = await runEngine({
+      start: partialRun.request,
+      connect: childProcess(partialRun.env),
+    });
+    expect(partialResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, findingB],
+        verifyError: expect.stringContaining("phase token cap"),
+        walkthrough: "Walkthrough.",
+      },
+    });
+
+    // 2. Unjudged candidate on successful Verify triggers verifyError notice while keeping unjudged Finding,
+    //    and a follow-up error does not discard verified Findings.
+    const unjudgedRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "keep", reason: "Confirmed." },
+              },
+            ],
+          },
+          { text: "Verify done." },
+          { status: 500 },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      {
+        ...verifySnapshot,
+        config: { ...verifySnapshot.config, reviewerGuide: ["effort"] },
+      },
+    );
+    const unjudgedResult = await runEngine({
+      start: unjudgedRun.request,
+      connect: childProcess(unjudgedRun.env),
+    });
+    expect(unjudgedResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, findingB],
+        verifyError: "1 candidate Finding was not judged",
+        walkthrough: "Walkthrough.",
+      },
+    });
+  });
 });
