@@ -33,6 +33,7 @@ import {
 const reviewReplies = [
   { toolCalls: [submit(finding({ message: "Line 9 looks wrong." }))] },
   { text: "Reviewed." },
+  { text: "No guide." },
   { text: "Walkthrough." },
 ];
 
@@ -156,6 +157,7 @@ describe("commands", () => {
           ],
         },
         { text: "Reviewed again." },
+        { text: "No guide." },
         { text: "Walkthrough again." },
       ],
     });
@@ -177,7 +179,7 @@ describe("commands", () => {
         { timeout: 90_000, interval: 500 },
       )
       .toEqual({ kind: "full_review", state: "completed" });
-    expect(model.requests.length).toBe(requests + 3);
+    expect(model.requests.length).toBe(requests + 4);
     const messages = (await botDiscussions(setup)).map(
       (d) => d.notes[0]?.body ?? "",
     );
