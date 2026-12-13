@@ -19,10 +19,11 @@ const guide = (effort: number) => ({
 
 const scenarioFor = (effort: number) => ({
   replies: [
+    { text: "done" },
     {
       toolCalls: [{ name: "submit_reviewer_guide", args: guide(effort) }],
     },
-    { text: "done" },
+    { text: "guide done" },
     { text: "Walkthrough." },
   ],
 });

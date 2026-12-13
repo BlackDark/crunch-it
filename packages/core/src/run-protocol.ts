@@ -191,6 +191,7 @@ export const engineEventSchema = z.discriminatedUnion("type", [
   event("reply", { discussionId: z.string().min(1), text: z.string() }),
   event("walkthrough", { text: z.string() }),
   event("walkthrough_failed", { error: z.string() }),
+  event("verify_failed", { error: z.string() }),
   event("guide", { guide: reviewerGuideSchema }),
   /** The Learnings the agent says it followed. */
   event("learnings_applied", {
@@ -273,6 +274,7 @@ export const runSnapshotSchema = z.strictObject({
       )
       .default([]),
     suggestionMaxLines: z.number().int().nonnegative(),
+    verify: z.boolean().default(false),
     /** Host replacements of whole prompt templates. */
     prompts: z
       .strictObject({

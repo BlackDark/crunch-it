@@ -87,6 +87,7 @@ const reviewScenario = (findings: Finding[]) => ({
   replies: [
     { toolCalls: findings.map(submit) },
     { text: "done" },
+    { text: "guide done" },
     { text: "Walkthrough." },
   ],
 });
@@ -585,6 +586,11 @@ describe("a Review with Learnings", () => {
                 name: "report_applied_learnings",
                 args: { ids: [added.value.id] },
               },
+            ],
+          },
+          { text: "done" },
+          {
+            toolCalls: [
               {
                 name: "propose_learning",
                 args: {
@@ -594,7 +600,7 @@ describe("a Review with Learnings", () => {
               },
             ],
           },
-          { text: "done" },
+          { text: "follow-up done" },
           { text: "Walkthrough." },
         ],
       },

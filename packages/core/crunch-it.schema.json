@@ -77,6 +77,10 @@
             "additionalProperties": false
           },
           "description": "Guidance for files matching a glob; appended per layer."
+        },
+        "verify": {
+          "type": "boolean",
+          "description": "Runs a fresh-session verification pass over candidate Findings to drop false positives and recalibrate severity."
         }
       },
       "additionalProperties": false

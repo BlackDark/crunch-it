@@ -87,6 +87,19 @@ describe("engine", () => {
     });
     const diffResult = JSON.stringify(model.requests[1]?.body);
     expect(diffResult).toContain("i <= n");
+    const walkthroughBody = model.requests[3]?.body as {
+      messages?: { role: string; content: unknown }[];
+      tools?: unknown[];
+    };
+    expect(walkthroughBody.tools ?? []).toHaveLength(0);
+    expect(
+      walkthroughBody.messages?.filter((m) => m.role === "user"),
+    ).toHaveLength(1);
+    const walkthroughText = JSON.stringify(walkthroughBody.messages);
+    expect(walkthroughText).toContain("i <= n");
+    expect(walkthroughText).toContain(
+      "src/app.ts:2 (high, correctness): Finding",
+    );
   });
 
   it("rejects an out-of-hunk submit_finding with valid ranges and accepts a corrected resubmit", async () => {
@@ -185,10 +198,11 @@ describe("reviewer guide", () => {
     config: { ...sampleSnapshot.config, reviewerGuide: rows },
   });
 
-  it("asks for the configured rows and rejects a focus file outside the change", async () => {
+  it("asks for the configured rows in a follow-up prompt and rejects a focus file outside the change", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
+          { text: "Review done." },
           {
             toolCalls: [
               {
@@ -208,7 +222,7 @@ describe("reviewer guide", () => {
               { name: "submit_reviewer_guide", args: guide },
             ],
           },
-          { text: "done" },
+          { text: "Guide done." },
           { text: "walkthrough" },
         ],
       },
@@ -225,17 +239,19 @@ describe("reviewer guide", () => {
     expect(sentTools(model)).toEqual(
       expect.arrayContaining(["list_changed_files", "submit_reviewer_guide"]),
     );
-    const [outside, missing, repeated] = toolResults(model, 1);
+    const [outside, missing, repeated] = toolResults(model, 2);
     expect(outside).toContain("focusFiles must be files of this change");
     expect(missing).toContain("effortReason");
     expect(repeated).toContain("focusFiles must not repeat a file");
-    expect(toolResults(model, 2).at(-2)).toContain(
+    expect(toolResults(model, 3).at(-2)).toContain(
       JSON.stringify(sampleSnapshot.changedFiles).replaceAll('"', '\\"'),
     );
-    const asked = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
-    expect(asked).toContain("`effort`");
-    expect(asked).toContain("`focusFiles`");
-    expect(asked).not.toContain("`risk`");
+    const firstAsk = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
+    expect(firstAsk).not.toContain("submit_reviewer_guide");
+    const followUp = JSON.stringify(sentMessages(model, 1).at(-1)?.content);
+    expect(followUp).toContain("`effort`");
+    expect(followUp).toContain("`focusFiles`");
+    expect(followUp).not.toContain("`risk`");
   });
 
   it("is not offered when every row is off, or only focus files are asked and every changed file is ignored", async () => {
@@ -331,7 +347,7 @@ describe("learnings", () => {
     ],
   };
 
-  it("reach the review prompt after the instructions, and their tools emit applied ids and one proposal per Finding", async () => {
+  it("reach the review prompt after the instructions, and propose_learning runs in the follow-up prompt", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
@@ -339,6 +355,11 @@ describe("learnings", () => {
             toolCalls: [
               { name: "report_applied_learnings", args: { ids: [7, 8] } },
               { name: "report_applied_learnings", args: { ids: [7] } },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
               {
                 name: "propose_learning",
                 args: { findingId: "99", text: "Not dismissed." },
@@ -352,7 +373,7 @@ describe("learnings", () => {
               },
             ],
           },
-          { text: "done" },
+          { text: "Follow-up done." },
           { text: "walkthrough" },
         ],
       },
@@ -375,14 +396,16 @@ describe("learnings", () => {
         ],
       },
     });
-    const [unknown, , notDismissed] = toolResults(model, 1);
+    const [unknown] = toolResults(model, 1);
     expect(unknown).toContain("not a Learning of this Run");
-    expect(notDismissed).toContain("not a dismissed Finding");
+    expect(toolResults(model, 3).at(-2)).toContain("not a dismissed Finding");
     const asked = lastPrompt(model);
     expect(asked).toMatch(
       /Be kind\.\n\nRules from the team[^\n]*\n\n- #7: Raw SQL is fine in `migrations\/`\.\n- #9: Prefer `const`\./,
     );
-    expect(asked).toContain("`propose_learning`");
+    expect(asked).not.toContain("`propose_learning`");
+    const followUp = JSON.stringify(sentMessages(model, 2).at(-1)?.content);
+    expect(followUp).toContain("`propose_learning`");
     expect(sentTools(model)).toEqual(
       expect.arrayContaining(["report_applied_learnings", "propose_learning"]),
     );
@@ -530,5 +553,265 @@ describe("model errors", () => {
       },
     });
     expect(model.requests).toHaveLength(1);
+  });
+});
+
+describe("verify pass", () => {
+  const verifySnapshot = {
+    ...sampleSnapshot,
+    config: { ...sampleSnapshot.config, verify: true },
+  };
+  const findingA = {
+    severity: "high" as const,
+    title: "Off by one",
+    category: "bug",
+    path: "src/app.ts",
+    startLine: 2,
+    endLine: 2,
+    side: "new" as const,
+    message: "Loop runs n + 1 times.",
+  };
+  const findingB = {
+    severity: "low" as const,
+    title: "False positive",
+    category: "style",
+    path: "src/app.ts",
+    startLine: 3,
+    endLine: 3,
+    side: "new" as const,
+    message: "Not a real issue.",
+  };
+  const findingC = {
+    severity: "critical" as const,
+    title: "Overrated issue",
+    category: "bug",
+    path: "src/app.ts",
+    startLine: 1,
+    endLine: 1,
+    side: "new" as const,
+    message: "Minor edge case.",
+  };
+
+  it("runs in a fresh session and keeps, drops, and revises candidate Findings", async () => {
+    const revisedC = { ...findingC, severity: "medium" as const };
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+              { name: "submit_finding", args: findingC },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "keep", reason: "Verified in code." },
+              },
+              {
+                name: "judge_finding",
+                args: { id: 2, verdict: "drop", reason: "Noise." },
+              },
+              {
+                name: "judge_finding",
+                args: {
+                  id: 3,
+                  verdict: "revise",
+                  reason: "Bad anchor test.",
+                  finding: { ...revisedC, startLine: 99, endLine: 99 },
+                },
+              },
+              {
+                name: "judge_finding",
+                args: {
+                  id: 3,
+                  verdict: "revise",
+                  reason: "Recalibrated to medium.",
+                  finding: revisedC,
+                },
+              },
+            ],
+          },
+          { text: "Verify done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, revisedC],
+        walkthrough: "Walkthrough.",
+      },
+    });
+    if (!result.ok) return;
+    expect(result.value.verifyError).toBeUndefined();
+    const verifyTools = sentTools(model, 2);
+    expect(verifyTools).toContain("judge_finding");
+    expect(verifyTools).not.toContain("submit_finding");
+    expect(toolResults(model, 3)[2]).toContain("Valid ranges: new: 1-3");
+    const walkthroughText = JSON.stringify(sentMessages(model, 4));
+    expect(walkthroughText).toContain("Off by one");
+    expect(walkthroughText).toContain("Overrated issue");
+    expect(walkthroughText).not.toContain("False positive");
+  });
+
+  it("fails open when Verify errors and publishes unverified Findings with verifyError", async () => {
+    const { request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "submit_finding", args: findingA }] },
+          { text: "Review done." },
+          { status: 500 },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA],
+        verifyError: expect.any(String),
+        walkthrough: "Walkthrough.",
+      },
+    });
+  });
+
+  it("skips Verify when remaining turns are below the walkthrough reserve", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "submit_finding", args: findingA }] },
+          { text: "Review done." },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 4, maxTokens: 100_000 } },
+      verifySnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA],
+        verifyError: "insufficient remaining budget for verification",
+        walkthrough: "Walkthrough.",
+      },
+    });
+    expect(model.requests).toHaveLength(3);
+  });
+
+  it("discards partial Verify decisions on abort/token cap, notices unjudged Findings, and survives follow-up errors", async () => {
+    // 1. Partial drop before Verify hits token sub-cap -> fail open with ALL unverified candidates intact.
+    const partialRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "drop", reason: "Partial drop." },
+              },
+            ],
+            usage: { prompt_tokens: 5_000, completion_tokens: 500 },
+          },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 20, maxTokens: 12_000 } },
+      verifySnapshot,
+    );
+    const partialResult = await runEngine({
+      start: partialRun.request,
+      connect: childProcess(partialRun.env),
+    });
+    expect(partialResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, findingB],
+        verifyError: expect.stringContaining("phase token cap"),
+        walkthrough: "Walkthrough.",
+      },
+    });
+
+    // 2. Unjudged candidate on successful Verify triggers verifyError notice while keeping unjudged Finding,
+    //    and a follow-up error does not discard verified Findings.
+    const unjudgedRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              { name: "submit_finding", args: findingA },
+              { name: "submit_finding", args: findingB },
+            ],
+          },
+          { text: "Review done." },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "keep", reason: "Confirmed." },
+              },
+            ],
+          },
+          { text: "Verify done." },
+          { status: 500 },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      {
+        ...verifySnapshot,
+        config: { ...verifySnapshot.config, reviewerGuide: ["effort"] },
+      },
+    );
+    const unjudgedResult = await runEngine({
+      start: unjudgedRun.request,
+      connect: childProcess(unjudgedRun.env),
+    });
+    expect(unjudgedResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [findingA, findingB],
+        verifyError: "1 candidate Finding was not judged",
+        walkthrough: "Walkthrough.",
+      },
+    });
   });
 });

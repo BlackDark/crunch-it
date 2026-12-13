@@ -36,6 +36,7 @@ export type RunReport = {
   replies: { discussionId: string; text: string }[];
   walkthrough?: string;
   walkthroughError?: string;
+  verifyError?: string;
   guide?: ReviewerGuide;
   /** Learnings the agent says it followed, each once. */
   appliedLearnings: number[];
@@ -235,6 +236,9 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
         break;
       case "walkthrough_failed":
         report.walkthroughError = event.error;
+        break;
+      case "verify_failed":
+        report.verifyError = event.error;
         break;
       case "guide":
         report.guide = event.guide;

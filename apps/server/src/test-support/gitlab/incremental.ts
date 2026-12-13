@@ -26,6 +26,7 @@ export const scenario = (calls: ToolCall[]): Scenario => ({
   replies: [
     ...(calls.length > 0 ? [{ toolCalls: calls }] : []),
     { text: "done" },
+    { text: "guide done" },
     { text: "Walkthrough." },
   ],
 });

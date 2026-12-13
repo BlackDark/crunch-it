@@ -295,6 +295,67 @@ export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
   ];
 }
 
+export type JudgeDecision = {
+  verdict: "keep" | "drop" | "revise";
+  reason: string;
+  finding?: Finding;
+};
+
+/**
+ * `judge_finding` for the opt-in verification pass: lets an independent session
+ * keep, drop, or revise each candidate Finding by id, validating any revised
+ * Finding with the same schema and diff-hunk anchor checks as `submit_finding`.
+ */
+export function judgeTools(
+  snapshot: RunSnapshot,
+  candidates: readonly { id: number; finding: Finding }[],
+  decisions: Map<number, JudgeDecision>,
+): AnyTool[] {
+  const knownIds = new Set(candidates.map((c) => c.id));
+  const validateAnchor = createAnchorValidator(snapshot);
+  const schema = z
+    .strictObject({
+      id: z.number().int().positive(),
+      verdict: z.enum(["keep", "drop", "revise"]),
+      reason: z.string().trim().min(1).max(300),
+      finding: submittedFinding(snapshot.config.suggestionMaxLines).optional(),
+    })
+    .refine(({ id }) => knownIds.has(id), {
+      message: "not a candidate Finding id",
+      path: ["id"],
+    })
+    .refine(
+      ({ verdict, finding }) => verdict !== "revise" || finding !== undefined,
+      {
+        message: 'verdict "revise" requires a corrected finding',
+        path: ["finding"],
+      },
+    )
+    .refine(
+      ({ verdict, finding }) => verdict === "revise" || finding === undefined,
+      {
+        message: 'only verdict "revise" accepts a finding',
+        path: ["finding"],
+      },
+    );
+  return [
+    tool({
+      name: "judge_finding",
+      description:
+        "Record your verification verdict (keep, drop, or revise) for one candidate Finding by id. A later call for the same id replaces the earlier one.",
+      schema,
+      run: ({ id, verdict, reason, finding }) => {
+        if (finding !== undefined) {
+          const anchorError = validateAnchor(finding);
+          if (anchorError !== undefined) throw new Error(anchorError);
+        }
+        decisions.set(id, { verdict, reason, finding });
+        return `Verdict ${verdict} recorded for candidate #${id}.`;
+      },
+    }),
+  ];
+}
+
 /**
  * `submit_reply` for reply Runs: the text it receives is posted as is, so the
  * answer does not depend on what the model writes around it. The engine asks

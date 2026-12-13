@@ -68,6 +68,7 @@ export const sampleSnapshot: RunSnapshot = {
     reviewerGuide: [],
     pathInstructions: [],
     suggestionMaxLines: 3,
+    verify: false,
   },
 };
 

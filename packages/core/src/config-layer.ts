@@ -61,6 +61,11 @@ export const configLayerShape = {
           }),
         )
         .describe("Guidance for files matching a glob; appended per layer."),
+      verify: z
+        .boolean()
+        .describe(
+          "Runs a fresh-session verification pass over candidate Findings to drop false positives and recalibrate severity.",
+        ),
     })
     .partial(),
   autoReview: z

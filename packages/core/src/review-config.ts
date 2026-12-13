@@ -28,6 +28,7 @@ export type ReviewConfig = {
     suggestionMaxLines: number;
     ignoreGlobs: string[];
     pathInstructions: { path: string; instructions: string }[];
+    verify: boolean;
   };
   autoReview: { ignoreAuthors: string[]; ignoreLabels: string[] };
   context: { ref: string };
@@ -67,6 +68,7 @@ export const builtInConfig: ReviewConfig = {
     suggestionMaxLines: 10,
     ignoreGlobs: defaultIgnoreGlobs,
     pathInstructions: [],
+    verify: false,
   },
   autoReview: { ignoreAuthors: [], ignoreLabels: ["no-review"] },
   context: { ref: "target" },
@@ -105,6 +107,7 @@ function apply(config: ReviewConfig, layer: ConfigLayer): ReviewConfig {
         ...config.review.pathInstructions,
         ...(review.pathInstructions ?? []),
       ],
+      verify: review.verify ?? config.review.verify,
     },
     autoReview: {
       ignoreAuthors: union(

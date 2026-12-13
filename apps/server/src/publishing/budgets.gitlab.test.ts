@@ -23,6 +23,7 @@ const usage = (prompt: number, completion: number) => ({
 const quiet = (tokens = 0): Scenario => ({
   replies: [
     { text: "done", usage: usage(tokens, 0) },
+    { text: "guide done", usage: usage(0, 0) },
     { text: "Walkthrough.", usage: usage(0, 0) },
   ],
 });
