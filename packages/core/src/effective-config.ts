@@ -63,6 +63,7 @@ const appended = new Set([
   "instructions",
   "review.pathInstructions",
   "review.ignoreGlobs",
+  "review.checklists.disable",
   "autoReview.ignoreAuthors",
   "autoReview.ignoreLabels",
 ]);

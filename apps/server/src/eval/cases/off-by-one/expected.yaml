@@ -1,0 +1,7 @@
+mustFind:
+  - path: src/count.ts
+    startLine: 3
+    endLine: 3
+    minSeverity: high
+    note: Out-of-bounds loop reads items[items.length]
+mustNotFind: []

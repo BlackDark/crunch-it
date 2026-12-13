@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "changeRequest": {
+    "title": "Fix item counter",
+    "description": "Adds a loop to count items.",
+    "commits": []
+  },
+  "diff": [
+    {
+      "oldPath": "src/count.ts",
+      "newPath": "src/count.ts",
+      "patch": "@@ -1,3 +1,5 @@\n export function countItems(items: string[]) {\n-  return items.length;\n+  let total = 0;\n+  for (let i = 0; i <= items.length; i++) total += (items[i] as string).length;\n+  return total;\n }\n"
+    }
+  ],
+  "threads": [],
+  "openFindings": [],
+  "changedFiles": [{ "path": "src/count.ts", "added": 3, "removed": 1 }],
+  "learnings": [],
+  "dismissedFindings": [],
+  "config": {
+    "language": "English",
+    "reviewerGuide": [],
+    "pathInstructions": [],
+    "suggestionMaxLines": 10,
+    "verify": false
+  }
+}

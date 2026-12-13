@@ -105,6 +105,16 @@ export const learningProposalSchema = z.strictObject({
 });
 export type LearningProposal = z.infer<typeof learningProposalSchema>;
 
+export const builtInChecklistNames = [
+  "security",
+  "database-migrations",
+  "api-contracts",
+  "concurrency-and-state",
+  "ci-and-docker",
+  "tests",
+] as const;
+export type BuiltInChecklistName = (typeof builtInChecklistNames)[number];
+
 export const severities = ["critical", "high", "medium", "low", "nit"] as const;
 export type Severity = (typeof severities)[number];
 export const sides = ["old", "new"] as const;
@@ -214,6 +224,16 @@ export const runSnapshotSchema = z.strictObject({
   changeRequest: z.strictObject({
     title: z.string(),
     description: z.string(),
+    commits: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1),
+          title: z.string(),
+          message: z.string(),
+          isNew: z.boolean().optional(),
+        }),
+      )
+      .default([]),
   }),
   diff: z.array(
     z.strictObject({
@@ -275,6 +295,7 @@ export const runSnapshotSchema = z.strictObject({
       .default([]),
     suggestionMaxLines: z.number().int().nonnegative(),
     verify: z.boolean().default(false),
+    disabledChecklists: z.array(z.enum(builtInChecklistNames)).default([]),
     /** Host replacements of whole prompt templates. */
     prompts: z
       .strictObject({

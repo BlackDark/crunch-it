@@ -12,6 +12,7 @@ import { writeSnapshot } from "../engine/snapshot.ts";
 import {
   type DiffRefs,
   diffTooLarge,
+  type GitlabCommit,
   type GitlabDiff,
   type GitlabDiscussion,
 } from "../forge/gitlab.ts";
@@ -135,6 +136,55 @@ function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
   return { diff, notices };
 }
 
+const maxSnapshotCommits = 20;
+const maxCommitMessageBytes = 300;
+
+function truncateUtf8(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  const ellipsisBytes = Buffer.byteLength("…", "utf8");
+  let out = "";
+  for (const ch of text) {
+    if (Buffer.byteLength(out + ch, "utf8") > maxBytes - ellipsisBytes) break;
+    out += ch;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/**
+ * Filters merge commits, strips author PII, truncates bodies, caps count
+ * (keeping newest commits last), and marks new commits on incremental reviews.
+ */
+export function snapshotCommits(
+  commits: readonly GitlabCommit[] | undefined,
+  reviewedCommitIds?: ReadonlySet<string>,
+): RunSnapshot["changeRequest"]["commits"] {
+  if (!commits || commits.length === 0) return [];
+  const nonMerge = commits.filter(
+    (commit) => (commit.parent_ids?.length ?? 0) <= 1,
+  );
+  // Sort oldest-first when timestamps are present so slice(-20) always keeps the newest commits regardless of Forge ordering.
+  const ordered = nonMerge.every((c) => c.created_at !== undefined)
+    ? [...nonMerge].sort((a, b) =>
+        (a.created_at as string).localeCompare(b.created_at as string),
+      )
+    : nonMerge;
+  const kept = ordered.slice(-maxSnapshotCommits);
+  return kept.map((commit) => {
+    const rawBody = (commit.message ?? commit.title).trim();
+    const firstNewline = rawBody.indexOf("\n");
+    const body =
+      firstNewline === -1 ? "" : rawBody.slice(firstNewline + 1).trim();
+    return {
+      id: commit.id.slice(0, 12),
+      title: truncateUtf8(commit.title.trim(), maxCommitMessageBytes),
+      message: body ? truncateUtf8(body, maxCommitMessageBytes) : "",
+      ...(reviewedCommitIds !== undefined
+        ? { isNew: !reviewedCommitIds.has(commit.id) }
+        : {}),
+    };
+  });
+}
+
 function changedFiles(runConfig: RunConfig, diffs: GitlabDiff[]) {
   const lines = (patch: string, sign: string) =>
     patch.split("\n").filter((line) => line.startsWith(sign)).length;
@@ -238,6 +288,10 @@ export async function prepareRun(
     changeRequest: {
       title: mergeRequest.value.title,
       description: mergeRequest.value.description ?? "",
+      commits: snapshotCommits(
+        compared.value.commits,
+        scope.kind === "incremental" ? scope.reviewedCommitIds : undefined,
+      ),
     },
     diff,
     threads: snapshotThreads(discussions.value, context.botUserId),

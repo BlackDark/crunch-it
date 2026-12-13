@@ -64,3 +64,7 @@ bun --bun vitest run --config vitest.gitlab.config.ts
 [tasks."test:isolation"]
 description = "Runner container isolation tests (docs/testing.md)"
 run = "bun --bun vitest run --config vitest.isolation.config.ts"
+
+[tasks.eval]
+description = "Run offline review evaluation cases against configured models"
+run = "bun apps/server/src/eval/cli.ts"

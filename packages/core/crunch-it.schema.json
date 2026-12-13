@@ -81,6 +81,28 @@
         "verify": {
           "type": "boolean",
           "description": "Runs a fresh-session verification pass over candidate Findings to drop false positives and recalibrate severity."
+        },
+        "checklists": {
+          "type": "object",
+          "properties": {
+            "disable": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "security",
+                  "database-migrations",
+                  "api-contracts",
+                  "concurrency-and-state",
+                  "ci-and-docker",
+                  "tests"
+                ]
+              },
+              "description": "Built-in review checklists to disable; adds to the lists of lower layers."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Controls for built-in deterministic review checklists."
         }
       },
       "additionalProperties": false

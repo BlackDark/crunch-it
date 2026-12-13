@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { branchRef } from "./branch-ref.ts";
-import { guideRows, severities } from "./run-protocol.ts";
+import {
+  builtInChecklistNames,
+  guideRows,
+  severities,
+} from "./run-protocol.ts";
 
 const contextRef = z
   .string()
@@ -66,6 +70,16 @@ export const configLayerShape = {
         .describe(
           "Runs a fresh-session verification pass over candidate Findings to drop false positives and recalibrate severity.",
         ),
+      checklists: z
+        .strictObject({
+          disable: z
+            .array(z.enum(builtInChecklistNames))
+            .describe(
+              "Built-in review checklists to disable; adds to the lists of lower layers.",
+            ),
+        })
+        .partial()
+        .describe("Controls for built-in deterministic review checklists."),
     })
     .partial(),
   autoReview: z

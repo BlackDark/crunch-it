@@ -104,6 +104,7 @@ GitLab disables a hook after four failed deliveries in a row, for one minute at 
 
 - Internal prompts are versioned files in `apps/server/src/engine/prompts/`, not config.
 - Any layer may add free-text `instructions`, appended to every prompt (review, walkthrough, reply), including a host-replaced one. Tone goes there. The default prompts are concise and direct. Each `review.pathInstructions` entry (`{ path: <glob>, instructions }`) whose glob matches a file in the reviewed diff (using the same glob rules as `review.ignoreGlobs`) is appended to the review and reply prompts, not the walkthrough.
+- Built-in deterministic checklists (`security`, `database-migrations`, `api-contracts`, `concurrency-and-state`, `ci-and-docker`, `tests`) are automatically appended to the review and verify prompts (not the walkthrough) when matched by file globs or added diff lines; disable individual checklists per layer with `review.checklists.disable`. Project `review.instructions` and `review.pathInstructions` complement built-in checklists; disable a built-in checklist to replace it with your own instructions.
 - Only the host may replace a whole prompt file, by path (`prompts`: `review`, `walkthrough`, and `reply`; `verify.md` is not host-replaceable). A full replacement could drop injection hardening or the output schema.
 - `language` sets the language of bot output. Default English.
 

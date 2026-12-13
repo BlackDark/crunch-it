@@ -338,6 +338,7 @@ export function snapshotConfig(
     reviewerGuide: enabledGuideRows(config),
     suggestionMaxLines: config.review.suggestionMaxLines,
     verify: config.review.verify,
+    disabledChecklists: config.review.checklists.disable,
     pathInstructions,
     ...(config.instructions ? { instructions: config.instructions } : {}),
     ...(Object.keys(run.prompts).length > 0 ? { prompts: run.prompts } : {}),
