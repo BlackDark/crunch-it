@@ -274,7 +274,7 @@ describe("engine", () => {
                 name: "submit_finding",
                 args: {
                   severity: "medium",
-                  title: "Dup low",
+                  title: "Dup bug",
                   category: "bug",
                   path: "mod0/f0.ts",
                   startLine: 2,
@@ -287,7 +287,7 @@ describe("engine", () => {
                 name: "submit_finding",
                 args: {
                   severity: "high",
-                  title: "Dup high",
+                  title: "Dup bug",
                   category: "bug",
                   path: "mod0/f0.ts",
                   startLine: 2,
@@ -344,7 +344,7 @@ describe("engine", () => {
         stopReason: "completed",
         message: "Cohort 2 done.",
         findings: [
-          { path: "mod0/f0.ts", severity: "high", title: "Dup high" },
+          { path: "mod0/f0.ts", severity: "high", title: "Dup bug" },
           {
             path: "mod1/f12.ts",
             severity: "low",

@@ -89,6 +89,15 @@ export function partitionSnapshot(
     return [snapshot];
   }
 
+  const targetBuckets = Math.min(
+    limits.maxCohorts,
+    Math.max(
+      Math.ceil(snapshot.diff.length / limits.maxFiles),
+      Math.ceil(totalLines / limits.maxLines),
+    ),
+  );
+  if (targetBuckets <= 1) return [snapshot];
+
   const byModule = new Map<string, { file: DiffFile; lines: number }[]>();
   for (const item of fileLines) {
     const key = moduleKey(item.file.newPath ?? item.file.oldPath ?? "");
@@ -96,37 +105,46 @@ export function partitionSnapshot(
     list.push(item);
     byModule.set(key, list);
   }
-  const ordered = [...byModule.keys()]
-    .sort()
-    .flatMap((key) => byModule.get(key) ?? []);
-
-  const effectiveMaxFiles = Math.max(
-    limits.maxFiles,
-    Math.ceil(snapshot.diff.length / limits.maxCohorts),
-  );
-  const effectiveMaxLines = Math.max(
-    limits.maxLines,
-    Math.ceil(totalLines / limits.maxCohorts),
-  );
-  const buckets: { files: DiffFile[]; lines: number }[] = [];
-  for (const item of ordered) {
-    const last = buckets.at(-1);
-    const fits =
-      last !== undefined &&
-      last.files.length + 1 <= effectiveMaxFiles &&
-      last.lines + item.lines <= effectiveMaxLines;
-    if (fits) {
-      last.files.push(item.file);
-      last.lines += item.lines;
-    } else if (buckets.length >= limits.maxCohorts && last !== undefined) {
-      last.files.push(item.file);
-      last.lines += item.lines;
+  const maxGroupFiles = Math.ceil(snapshot.diff.length / targetBuckets);
+  const maxGroupLines = Math.max(1, Math.ceil(totalLines / targetBuckets));
+  // Split oversized single-module groups into file-level units so no bucket gets skewed.
+  const units: { files: DiffFile[]; lines: number }[] = [];
+  for (const key of [...byModule.keys()].sort()) {
+    const group = byModule.get(key) ?? [];
+    const groupLines = group.reduce((s, item) => s + item.lines, 0);
+    if (group.length <= maxGroupFiles && groupLines <= maxGroupLines) {
+      units.push({ files: group.map((g) => g.file), lines: groupLines });
     } else {
-      buckets.push({ files: [item.file], lines: item.lines });
+      for (const item of group)
+        units.push({ files: [item.file], lines: item.lines });
     }
   }
-  if (buckets.length <= 1) return [snapshot];
-  return buckets.map((bucket) => cohortView(snapshot, bucket.files));
+  // Place largest units first into the least-loaded bucket (normalized by files + lines).
+  units.sort((a, b) => b.lines - a.lines || b.files.length - a.files.length);
+  const avgFiles = Math.max(1, snapshot.diff.length / targetBuckets);
+  const avgLines = Math.max(1, totalLines / targetBuckets);
+  const buckets: { files: DiffFile[]; lines: number }[] = Array.from(
+    { length: targetBuckets },
+    () => ({ files: [], lines: 0 }),
+  );
+  for (const unit of units) {
+    let best = buckets[0] as { files: DiffFile[]; lines: number };
+    let bestLoad = best.files.length / avgFiles + best.lines / avgLines;
+    for (let i = 1; i < buckets.length; i++) {
+      const candidate = buckets[i] as { files: DiffFile[]; lines: number };
+      const load =
+        candidate.files.length / avgFiles + candidate.lines / avgLines;
+      if (load < bestLoad) {
+        best = candidate;
+        bestLoad = load;
+      }
+    }
+    best.files.push(...unit.files);
+    best.lines += unit.lines;
+  }
+  const nonEmpty = buckets.filter((b) => b.files.length > 0);
+  if (nonEmpty.length <= 1) return [snapshot];
+  return nonEmpty.map((bucket) => cohortView(snapshot, bucket.files));
 }
 
 const severityRank = (severity: Finding["severity"]) =>
@@ -134,20 +152,21 @@ const severityRank = (severity: Finding["severity"]) =>
 
 /**
  * Deduplicates exact duplicate Findings on the same `(path, side, startLine,
- * endLine, category)`, keeping the highest severity (or the first on a tie).
- * Distinct overlapping ranges are kept so a broad Finding never masks a
- * specific one.
+ * endLine, category, normalised title)`, keeping the highest severity (or the
+ * first on a tie). Distinct problems on the same range are kept.
  */
 export function dedupeFindings(findings: readonly Finding[]): Finding[] {
   const kept: Finding[] = [];
   for (const candidate of findings) {
+    const normTitle = candidate.title.trim().toLowerCase();
     const existingIndex = kept.findIndex(
       (other) =>
         other.path === candidate.path &&
         other.side === candidate.side &&
         other.category === candidate.category &&
         other.startLine === candidate.startLine &&
-        other.endLine === candidate.endLine,
+        other.endLine === candidate.endLine &&
+        other.title.trim().toLowerCase() === normTitle,
     );
     if (existingIndex === -1) {
       kept.push(candidate);

@@ -12,6 +12,7 @@ const maxFileBytes = 256 * 1024;
 const maxFilesScanned = 500;
 const maxOutputBytes = 16 * 1024;
 const rgTimeoutMs = 10_000;
+const maxScanMs = 15_000;
 
 export const astLanguages = ["ts", "tsx", "js", "html", "css"] as const;
 export type AstLanguage = (typeof astLanguages)[number];
@@ -110,8 +111,13 @@ export async function runAstSearch(
   signal?: AbortSignal,
 ): Promise<string> {
   const target = params.path ? resolve(repoRoot, params.path) : repoRoot;
+  const relTarget = relative(repoRoot, target);
+  if (relTarget.split(/[\\/]/).includes(".git")) {
+    throw new Error("Path not allowed or not found: .git");
+  }
   const spec = languageConfig[params.language];
   const limit = params.maxResults ?? 30;
+  const deadline = Date.now() + maxScanMs;
   const listed = await listCandidateFiles(target, spec.globs, signal);
   if (listed.singleFile) {
     const ext = extname(listed.files[0] as string).toLowerCase();
@@ -130,15 +136,15 @@ export async function runAstSearch(
 
   for (const file of files) {
     if (signal?.aborted) throw new Error("aborted");
-    if (scanned >= maxFilesScanned) {
+    if (Date.now() > deadline || scanned >= maxFilesScanned) {
       truncated = true;
       break;
     }
     const ext = extname(file).toLowerCase();
     if (!spec.extensions.includes(ext)) continue;
+    scanned += 1;
     const stat = await lstat(file).catch(() => undefined);
     if (!stat?.isFile() || stat.size > maxFileBytes) continue;
-    scanned += 1;
 
     const content = await readFile(file, "utf8").catch(() => undefined);
     if (content === undefined) continue;
@@ -164,7 +170,11 @@ export async function runAstSearch(
     if (truncated) break;
   }
 
-  if (hits.length === 0) return "No AST matches found.";
+  if (hits.length === 0) {
+    return truncated
+      ? "No AST matches found (scan was truncated before inspecting all files)."
+      : "No AST matches found.";
+  }
   if (truncated) hits.push(`… truncated (showing ${hits.length} matches).`);
   return hits.join("\n");
 }

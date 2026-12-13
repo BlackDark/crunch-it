@@ -52,33 +52,41 @@ describe("partitionSnapshot", () => {
     expect(cohorts).toHaveLength(3);
     expect(cohorts.flatMap((c) => c.diff)).toHaveLength(20);
     expect(Math.max(...cohorts.map((c) => c.diff.length))).toBeLessThanOrEqual(
-      Math.ceil(20 / 3),
+      10,
     );
-    expect(cohorts[0]?.config.pathInstructions).toEqual([
-      { path: "pkg0/**", instructions: "Pkg0 rule." },
-    ]);
-    expect(cohorts[0]?.openFindings.map((f) => f.path)).toEqual([
+    const pkg0Cohort = cohorts.find((c) =>
+      c.diff.some((d) => d.newPath === "pkg0/file0.ts"),
+    );
+    expect(pkg0Cohort?.config.pathInstructions).toContainEqual({
+      path: "pkg0/**",
+      instructions: "Pkg0 rule.",
+    });
+    expect(pkg0Cohort?.openFindings.map((f) => f.path)).toContain(
       "pkg0/file0.ts",
-    ]);
-
-    const hundred = Array.from({ length: 100 }, (_, i) => ({
-      oldPath: `dir${i % 10}/f${i}.ts`,
-      newPath: `dir${i % 10}/f${i}.ts`,
-      patch: "@@ -1,1 +1,2 @@\n const x = 1;\n+const y = 2;",
-    }));
-    const balanced = partitionSnapshot(
-      { ...sampleSnapshot, diff: hundred, openFindings: [] },
-      {
-        triggerFiles: 15,
-        triggerLines: 1500,
-        maxFiles: 12,
-        maxLines: 1200,
-        maxCohorts: 3,
-      },
     );
-    expect(balanced).toHaveLength(3);
+
+    // Skewed diff counterexample: 6 x 1,000-line files + 60 tiny files must stay balanced, never [1,1,1,1,1,61].
+    const hugePatch = `@@ -1,1 +1,1000 @@\n${"+const x = 1;\n".repeat(1000)}`;
+    const skewed = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        oldPath: `a/big${i}.ts`,
+        newPath: `a/big${i}.ts`,
+        patch: hugePatch,
+      })),
+      ...Array.from({ length: 60 }, (_, i) => ({
+        oldPath: `z/small${i}.ts`,
+        newPath: `z/small${i}.ts`,
+        patch: "@@ -1,1 +1,2 @@\n const a = 1;\n+const b = 2;",
+      })),
+    ];
+    const balanced = partitionSnapshot({
+      ...sampleSnapshot,
+      diff: skewed,
+      openFindings: [],
+    });
+    expect(balanced).toHaveLength(6);
     expect(Math.max(...balanced.map((c) => c.diff.length))).toBeLessThanOrEqual(
-      Math.ceil(100 / 3),
+      14,
     );
   });
 });
@@ -94,16 +102,18 @@ describe("dedupeFindings", () => {
     message: "Problem.",
   };
 
-  it("merges exact-range same-category duplicates but keeps distinct overlapping ranges", () => {
+  it("merges exact-range same-title duplicates but keeps distinct titles or overlapping ranges", () => {
     const result = dedupeFindings([
       { ...base, severity: "medium" },
       { ...base, severity: "high" },
+      { ...base, severity: "low", title: "Different bug on same lines" },
       { ...base, severity: "low", startLine: 3, endLine: 5, title: "Distinct" },
       { ...base, severity: "low", category: "security" },
     ]);
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(4);
     expect(result[0]?.severity).toBe("high");
-    expect(result[1]?.title).toBe("Distinct");
-    expect(result[2]?.category).toBe("security");
+    expect(result[1]?.title).toBe("Different bug on same lines");
+    expect(result[2]?.title).toBe("Distinct");
+    expect(result[3]?.category).toBe("security");
   });
 });

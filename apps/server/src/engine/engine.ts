@@ -645,10 +645,13 @@ export async function executeRun(input: unknown, emit: Emit) {
         reviewMessage = review.text;
       } else {
         const followUpReserve =
-          reviewFollowUpPrompt(snapshot) !== undefined ? 1 : 0;
+          reviewFollowUpPrompt(snapshot) !== undefined ? 2 : 0;
         const verifyReserve = snapshot.config.verify ? verifyMaxTurns : 0;
         const tailReserve =
           walkthroughReserveTurns + followUpReserve + verifyReserve;
+        const tailTokenReserve =
+          walkthroughReserveTokens +
+          (snapshot.config.verify ? walkthroughReserveTokens : 0);
         for (let i = 0; i < cohorts.length; i++) {
           const cohortSnapshot = cohorts[i] as RunSnapshot;
           const isLast = i === cohorts.length - 1;
@@ -673,9 +676,17 @@ export async function executeRun(input: unknown, emit: Emit) {
             remainingCohorts,
             start.caps.maxTurns - budget.turns - tailReserve,
           );
+          const availableTokens = Math.max(
+            remainingCohorts,
+            start.caps.maxTokens - budget.tokens - tailTokenReserve,
+          );
           const cohortCap: PhaseCap = {
             maxTurns: Math.max(1, Math.floor(available / remainingCohorts)),
             turns: 0,
+            maxTokens: Math.max(
+              1,
+              Math.floor(availableTokens / remainingCohorts),
+            ),
             tokens: 0,
           };
           trackUsage(

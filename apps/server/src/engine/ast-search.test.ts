@@ -82,5 +82,70 @@ describe("ast_search", () => {
         {} as never,
       ),
     ).rejects.toThrow("Path not allowed or not found");
+
+    // Language dispatch (js, tsx, html, css), maxResults truncation, and .git rejection.
+    writeFileSync(
+      join(repo, "mod.js"),
+      "const a = foo(1);\nconst b = foo(2);\n",
+    );
+    writeFileSync(join(repo, "view.tsx"), "export const C = () => <div />;\n");
+    writeFileSync(join(repo, "index.html"), "<main><span>hi</span></main>\n");
+    writeFileSync(join(repo, "style.css"), ".btn { color: red; }\n");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    writeFileSync(join(repo, ".git", "hook.ts"), "return 99;\n");
+
+    const jsRes = await ast.execute(
+      "5",
+      { pattern: "foo($X)", language: "js", maxResults: 1 },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    const jsText = (jsRes.content[0] as { text: string }).text;
+    expect(jsText).toContain("mod.js:1: foo(1)");
+    expect(jsText).toContain("truncated");
+
+    const tsxRes = await ast.execute(
+      "6",
+      { pattern: "<div />", language: "tsx" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect((tsxRes.content[0] as { text: string }).text).toContain(
+      "view.tsx:1",
+    );
+
+    const htmlRes = await ast.execute(
+      "7",
+      { pattern: "<span>$X</span>", language: "html" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect((htmlRes.content[0] as { text: string }).text).toContain(
+      "index.html:1",
+    );
+
+    const cssRes = await ast.execute(
+      "8",
+      { pattern: ".btn { color: $V; }", language: "css" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect((cssRes.content[0] as { text: string }).text).toContain(
+      "style.css:1",
+    );
+
+    await expect(
+      ast.execute(
+        "9",
+        { pattern: "return $A", language: "ts", path: ".git/hook.ts" },
+        undefined,
+        undefined,
+        {} as never,
+      ),
+    ).rejects.toThrow("Path not allowed or not found");
   });
 });
