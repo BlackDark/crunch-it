@@ -63,7 +63,12 @@ export const sampleSnapshot: RunSnapshot = {
   changedFiles: [{ path: "src/app.ts", added: 2, removed: 1 }],
   learnings: [],
   dismissedFindings: [],
-  config: { language: "English", reviewerGuide: [], suggestionMaxLines: 3 },
+  config: {
+    language: "English",
+    reviewerGuide: [],
+    pathInstructions: [],
+    suggestionMaxLines: 3,
+  },
 };
 
 function populateRunDir(dir: string, snapshot: RunSnapshot) {

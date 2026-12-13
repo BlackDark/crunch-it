@@ -1,5 +1,6 @@
 export * from "./branch-ref.ts";
 export * from "./config-layer.ts";
+export * from "./diff-lines.ts";
 export * from "./effective-config.ts";
 export * from "./finding-style.ts";
 export * from "./host-config.ts";

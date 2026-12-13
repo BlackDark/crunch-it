@@ -152,7 +152,7 @@ Each case: `POST .../draft_notes` with the position, then `PUT .../draft_notes/:
 
 The same stale draft through `bulk_publish`: 201, 204, published as a `DiffNote`. No draft was left over in any case.
 
-Consequence: Findings 1 and 2 at the top. Lines outside hunks are accepted, so the adapter's own hunk check is the only thing deciding where a Finding goes.
+Consequence: Findings 1 and 2 at the top. GitLab accepts lines outside hunks, so `submit_finding` validates diff-hunk bounds first and the adapter's own hunk check serves as the publish-time fallback.
 
 ### Q17. Draft note without a position
 

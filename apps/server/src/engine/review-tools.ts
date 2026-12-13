@@ -1,8 +1,13 @@
 import {
+  type DiffLineIndex,
+  diffLineIndex,
   type EngineEvent,
+  type Finding,
   findingSchema,
+  formatLineRanges,
   type GuideRow,
   learningProposalSchema,
+  numberDiffPatch,
   type ReviewerGuide,
   type RunSnapshot,
   resolutionSchema,
@@ -48,18 +53,70 @@ const touchedPaths = (snapshot: RunSnapshot) =>
     ),
   );
 
-function renderDiff(snapshot: RunSnapshot, path: string | undefined) {
+export function renderDiff(
+  snapshot: RunSnapshot,
+  selection?: { path?: string; paths?: string[] },
+): string {
+  const combined = [
+    ...(selection?.path !== undefined ? [selection.path] : []),
+    ...(selection?.paths ?? []),
+  ];
+  const wanted = combined.length > 0 ? new Set(combined) : undefined;
   const files = snapshot.diff.filter(
     (file) =>
-      path === undefined || file.newPath === path || file.oldPath === path,
+      wanted === undefined ||
+      (file.newPath !== null && wanted.has(file.newPath)) ||
+      (file.oldPath !== null && wanted.has(file.oldPath)),
   );
   if (files.length === 0) return "No changes for that path.";
   return files
-    .map(
-      (file) =>
-        `--- ${file.oldPath === null ? "/dev/null" : `a/${file.oldPath}`}\n+++ ${file.newPath === null ? "/dev/null" : `b/${file.newPath}`}\n${file.patch}`,
-    )
+    .map((file) => {
+      const header = `--- ${file.oldPath === null ? "/dev/null" : `a/${file.oldPath}`}\n+++ ${file.newPath === null ? "/dev/null" : `b/${file.newPath}`}`;
+      if (file.patch === "") return `${header}\n(no text diff)`;
+      return `${header}\n${numberDiffPatch(file.patch)}`;
+    })
     .join("\n");
+}
+
+/** Compact manifest of the files in this Review's diff, with line counts and open Findings. */
+export function diffManifest(snapshot: RunSnapshot): string {
+  if (snapshot.diff.length === 0) return "";
+  const openByPath = new Map<string, number>();
+  for (const finding of snapshot.openFindings)
+    openByPath.set(finding.path, (openByPath.get(finding.path) ?? 0) + 1);
+  const lines = snapshot.diff.map((file) => {
+    const label =
+      file.oldPath !== null &&
+      file.newPath !== null &&
+      file.oldPath !== file.newPath
+        ? `${file.oldPath} -> ${file.newPath}`
+        : (file.newPath ?? file.oldPath ?? "(unknown)");
+    const open =
+      (file.newPath !== null ? (openByPath.get(file.newPath) ?? 0) : 0) +
+      (file.oldPath !== null && file.oldPath !== file.newPath
+        ? (openByPath.get(file.oldPath) ?? 0)
+        : 0);
+    const openTag = open > 0 ? ` [${open} open]` : "";
+    if (file.patch === "") return `- \`${label}\` (no text diff)${openTag}`;
+    const index = diffLineIndex(file.patch);
+    let added = 0;
+    let removed = 0;
+    for (const line of index.byNew.values())
+      if (line.old === undefined) added++;
+    for (const line of index.byOld.values())
+      if (line.new === undefined) removed++;
+    return `- \`${label}\` (+${added}/-${removed})${openTag}`;
+  });
+  const extra = snapshot.changedFiles.length - snapshot.diff.length;
+  const parts = [
+    "Files in this Review's diff (call `get_diff` for the whole diff, or pass `paths` to read a subset at a time on large changes):",
+    lines.join("\n"),
+  ];
+  if (extra > 0)
+    parts.push(
+      `${extra} other ${extra === 1 ? "file of this change is" : "files of this change are"} not in this diff (reviewed earlier or omitted due to size limits).`,
+    );
+  return parts.join("\n");
 }
 
 const relativePath = z
@@ -68,6 +125,12 @@ const relativePath = z
     (path) => !path.startsWith("/") && !path.split("/").includes(".."),
     "must be a path relative to the repository root",
   );
+
+const diffPrefixPattern = /^\s*(?:\d+\s+\d+\s*\|[ +-]|\d+\s*\|\s*[+-])/;
+
+function hasCopiedDiffPrefix(suggestion: string): boolean {
+  return suggestion.split("\n").some((line) => diffPrefixPattern.test(line));
+}
 
 export function submittedFinding(suggestionMaxLines: number) {
   return findingSchema
@@ -91,7 +154,78 @@ export function submittedFinding(suggestionMaxLines: number) {
         message: `a suggestion has at most ${suggestionMaxLines} lines`,
         path: ["suggestion"],
       },
+    )
+    .refine(
+      (finding) =>
+        finding.suggestion === undefined ||
+        !hasCopiedDiffPrefix(finding.suggestion),
+      {
+        message:
+          "suggestion must contain replacement code only, without diff line-number prefixes",
+        path: ["suggestion"],
+      },
     );
+}
+
+type IndexedDiffFile = {
+  oldPath: string | null;
+  newPath: string | null;
+  index: DiffLineIndex;
+};
+
+/**
+ * Validates that a Finding's path, side, and line range fall inside a diff
+ * hunk of `snapshot.diff`, returning an actionable error message when not.
+ */
+export function createAnchorValidator(snapshot: RunSnapshot) {
+  const byNew = new Map<string, IndexedDiffFile>();
+  const byOld = new Map<string, IndexedDiffFile>();
+  for (const file of snapshot.diff) {
+    const entry: IndexedDiffFile = {
+      oldPath: file.oldPath,
+      newPath: file.newPath,
+      index: diffLineIndex(file.patch),
+    };
+    if (file.newPath !== null) byNew.set(file.newPath, entry);
+    if (file.oldPath !== null) byOld.set(file.oldPath, entry);
+  }
+
+  return (
+    finding: Pick<Finding, "path" | "side" | "startLine" | "endLine">,
+  ) => {
+    const sideMap = finding.side === "new" ? byNew : byOld;
+    const otherMap = finding.side === "new" ? byOld : byNew;
+    const entry = sideMap.get(finding.path);
+    if (entry === undefined) {
+      const other = otherMap.get(finding.path);
+      if (other !== undefined) {
+        if (
+          other.oldPath !== null &&
+          other.newPath !== null &&
+          other.oldPath !== other.newPath
+        )
+          return `"${finding.path}" was renamed: use "${other.newPath}" for side "new" or "${other.oldPath}" for side "old".`;
+        return `"${finding.path}" has no "${finding.side}" side in this diff; use side "${finding.side === "new" ? "old" : "new"}".`;
+      }
+      const available = [...sideMap.keys()];
+      const shown = available.slice(0, 20).join(", ");
+      const more =
+        available.length > 20 ? `, ... (${available.length - 20} more)` : "";
+      return `"${finding.path}" is not in this diff on side "${finding.side}". Available paths: ${shown || "none"}${more}.`;
+    }
+    const lines =
+      finding.side === "new" ? entry.index.byNew : entry.index.byOld;
+    for (let line = finding.startLine; line <= finding.endLine; line++) {
+      if (!lines.has(line)) {
+        const range =
+          finding.startLine === finding.endLine
+            ? `Line ${finding.startLine}`
+            : `Lines ${finding.startLine}-${finding.endLine}`;
+        return `${range} on side "${finding.side}" of "${finding.path}" is outside the diff hunks (a range cannot span two hunks). Valid ranges: new: ${formatLineRanges(entry.index.byNew.keys())}; old: ${formatLineRanges(entry.index.byOld.keys())}.`;
+      }
+    }
+    return undefined;
+  };
 }
 
 export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
@@ -99,9 +233,12 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
     tool({
       name: "get_diff",
       description:
-        "Get the unified diff under review, for every changed file or for one path.",
-      schema: z.strictObject({ path: z.string().optional() }),
-      run: ({ path }) => renderDiff(snapshot, path),
+        "Get the unified diff under review with explicit old and new line numbers (`old new | <line>`), for every changed file, one path, or a list of paths.",
+      schema: z.strictObject({
+        path: z.string().optional(),
+        paths: z.array(z.string().min(1)).optional(),
+      }),
+      run: ({ path, paths }) => renderDiff(snapshot, { path, paths }),
     }),
     tool({
       name: "list_threads",
@@ -119,6 +256,7 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
 
 export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
   const touched = touchedPaths(snapshot);
+  const validateAnchor = createAnchorValidator(snapshot);
   const openFindings = new Map(
     snapshot.openFindings.map((finding) => [finding.id, finding]),
   );
@@ -126,9 +264,11 @@ export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
     tool({
       name: "submit_finding",
       description:
-        "Report one issue in the change. Lines refer to the given side of the diff. A suggestion replaces lines startLine to endLine on the new side.",
+        "Report one issue in the change. Lines must fall inside a diff hunk on the given side. A suggestion replaces lines startLine to endLine on the new side.",
       schema: submittedFinding(snapshot.config.suggestionMaxLines),
       run: (finding) => {
+        const anchorError = validateAnchor(finding);
+        if (anchorError !== undefined) throw new Error(anchorError);
         emit({ version: 1, type: "finding", finding });
         return "Finding recorded.";
       },

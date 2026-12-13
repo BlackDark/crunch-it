@@ -249,9 +249,20 @@ export function readConfigLayer(source: string, text: string): ReadLayer {
 // The options of Node's `path.matchesGlob`, which Bun's version does not follow: it lets `*` match dotfiles.
 const globOptions = { nonegate: true, nocomment: true, optimizationLevel: 2 };
 
+const matchesGlob = (path: string, glob: string) =>
+  minimatch(glob.includes("/") ? path : basename(path), glob, globOptions);
+
 export function isIgnoredPath(config: ReviewConfig, path: string) {
-  return config.review.ignoreGlobs.some((glob) =>
-    minimatch(glob.includes("/") ? path : basename(path), glob, globOptions),
+  return config.review.ignoreGlobs.some((glob) => matchesGlob(path, glob));
+}
+
+/** Path instructions whose glob matches at least one path in `paths`. */
+export function matchingPathInstructions(
+  config: ReviewConfig,
+  paths: readonly string[],
+) {
+  return config.review.pathInstructions.filter((entry) =>
+    paths.some((path) => matchesGlob(path, entry.path)),
   );
 }
 

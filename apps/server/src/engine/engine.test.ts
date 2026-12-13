@@ -88,6 +88,90 @@ describe("engine", () => {
     const diffResult = JSON.stringify(model.requests[1]?.body);
     expect(diffResult).toContain("i <= n");
   });
+
+  it("rejects an out-of-hunk submit_finding with valid ranges and accepts a corrected resubmit", async () => {
+    const base = {
+      severity: "high",
+      title: "Off by one",
+      category: "bug",
+      path: "src/app.ts",
+      side: "new",
+      message: "Loop runs one extra time.",
+    };
+    const { model, request, env } = await setup({
+      replies: [
+        {
+          toolCalls: [
+            {
+              name: "submit_finding",
+              args: { ...base, startLine: 50, endLine: 50 },
+            },
+          ],
+        },
+        {
+          toolCalls: [
+            {
+              name: "submit_finding",
+              args: { ...base, startLine: 2, endLine: 2 },
+            },
+          ],
+        },
+        { text: "Review done." },
+        { text: "Walkthrough." },
+      ],
+    });
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [{ path: "src/app.ts", startLine: 2, endLine: 2 }],
+      },
+    });
+    expect(toolResults(model, 1)[0]).toContain("Valid ranges: new: 1-3");
+  });
+
+  it("appends pathInstructions to review prompts but not walkthrough prompts", async () => {
+    const { model, request, env } = await setup(
+      { replies: [{ text: "Review done." }, { text: "Walkthrough." }] },
+      {},
+      {
+        ...sampleSnapshot,
+        config: {
+          ...sampleSnapshot.config,
+          instructions: "Global tone.",
+          pathInstructions: [
+            { path: "src/**", instructions: "Check bounds carefully." },
+          ],
+        },
+      },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { stopReason: "completed" },
+    });
+    const reviewPrompt = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
+    const walkthroughPrompt = JSON.stringify(
+      sentMessages(model, 1).at(-1)?.content,
+    );
+    expect(reviewPrompt).toContain("Global tone.");
+    expect(reviewPrompt).toContain(
+      "For files matching `src/**`: Check bounds carefully.",
+    );
+    expect(walkthroughPrompt).toContain("Global tone.");
+    expect(walkthroughPrompt).not.toContain("Check bounds carefully.");
+  });
 });
 
 describe("reviewer guide", () => {

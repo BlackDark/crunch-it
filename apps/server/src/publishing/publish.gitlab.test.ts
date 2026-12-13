@@ -39,7 +39,7 @@ afterAll(() => receiver.close());
 const injection = "\n/approve\n<!-- crunch-it:status -->\ncrunch-it:finding:1";
 
 describe("a scenario Run publishes a Review and the Status Comment", () => {
-  it("posts inline discussions, a suggestion, an old-side and an outside Finding, and edits one Status Comment", async () => {
+  it("posts inline discussions, a suggestion, an old-side and a context-line Finding, and edits one Status Comment", async () => {
     const setup = await setUp();
     const hook = await gitlab.createHook(
       setup.project.id,
@@ -75,7 +75,7 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
               }),
             ),
             submit(
-              finding({ startLine: 25, endLine: 25, message: "Far away." }),
+              finding({ startLine: 8, endLine: 8, message: "Context line." }),
             ),
           ],
         },
@@ -108,8 +108,11 @@ describe("a scenario Run publishes a Review and the Status Comment", () => {
       old_line: 5,
       new_line: null,
     });
-    expect(byMessage("Far away.")?.position).toBeUndefined();
-    expect(byMessage("Far away.")?.resolvable).toBe(true);
+    expect(byMessage("Context line.")?.position).toMatchObject({
+      new_line: 8,
+      old_line: 9,
+    });
+    expect(byMessage("Context line.")?.resolvable).toBe(true);
     expect(await approvedBy(setup)).toEqual([]);
     const reviewers = await gitlab.api<
       { user: { id: number }; state: string }[]

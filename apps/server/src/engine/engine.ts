@@ -27,6 +27,7 @@ import { createConfinedTools } from "./confined-tools.ts";
 import { providerStatus } from "./provider-error.ts";
 import {
   askedGuideRows,
+  diffManifest,
   findingTools,
   guideTools,
   learningTools,
@@ -143,7 +144,15 @@ function prompt(
     /\{\{(\w+)\}\}/g,
     (_, key) => values[key] ?? "",
   );
-  return config.instructions ? `${text}\n\n${config.instructions}` : text;
+  const pathGuidance =
+    name === "walkthrough"
+      ? []
+      : config.pathInstructions.map(
+          (p) => `For files matching \`${p.path}\`: ${p.instructions}`,
+        );
+  return [text, config.instructions ?? "", ...pathGuidance]
+    .filter((part) => part !== "")
+    .join("\n\n");
 }
 
 const guideAsks: Record<GuideRow, string> = {
@@ -175,6 +184,11 @@ function withLearnings(text: string, snapshot: RunSnapshot, reviews: boolean) {
       JSON.stringify(snapshot.dismissedFindings),
     );
   return parts.join("\n\n");
+}
+
+function withDiffManifest(text: string, snapshot: RunSnapshot) {
+  const manifest = diffManifest(snapshot);
+  return manifest ? `${text}\n\n${manifest}` : text;
 }
 
 /** Asks for the Reviewer Guide after the review prompt, also after a host's own template. */
@@ -410,14 +424,17 @@ export async function executeRun(input: unknown, emit: Emit) {
     if (reviews) {
       const review = await ask(
         withGuideRequest(
-          withLearnings(
-            prompt(snapshot.config, "review", {
-              language,
-              title: snapshot.changeRequest.title,
-              description: snapshot.changeRequest.description,
-            }),
+          withDiffManifest(
+            withLearnings(
+              prompt(snapshot.config, "review", {
+                language,
+                title: snapshot.changeRequest.title,
+                description: snapshot.changeRequest.description,
+              }),
+              snapshot,
+              true,
+            ),
             snapshot,
-            true,
           ),
           snapshot,
         ),

@@ -33,7 +33,7 @@ describe("Incremental Review", () => {
     await review(setup, [
       submit(at(9, "First.")),
       submit(at(10, "Second.")),
-      submit(at(25, "Outside.")),
+      submit(at(8, "Context.")),
     ]);
     const fixedOne = await findingBy(setup, "First.");
     const kept = await findingBy(setup, "Second.");
@@ -45,14 +45,14 @@ describe("Incremental Review", () => {
       resolve(fixedOne.id, "fixed"),
       resolve(kept.id, "open"),
       submit(at(10, "Second.")),
-      submit(at(25, "Outside.")),
+      submit(at(8, "Context.")),
     ]);
 
     const rows = await findingRows(setup);
     expect(rows.map((r) => [r.message, r.state])).toEqual([
       ["First.", "fixed"],
       ["Second.", "open"],
-      ["Outside.", "open"],
+      ["Context.", "open"],
     ]);
     const discussions = await botDiscussions(setup);
     expect(discussions).toHaveLength(3);
