@@ -55,6 +55,7 @@ export type CaseScore = {
 export type CaseReport = {
   name: string;
   stopReason: string;
+  error?: string;
   score: CaseScore;
   tokensByRole: Record<string, number>;
   totalTokens: number;
@@ -88,7 +89,11 @@ function matchesExpectation(finding: Finding, exp: EvalExpectation): boolean {
   return true;
 }
 
-/** Deterministic recall/precision/anchor scoring by path and line-range overlap. */
+/**
+ * Deterministic recall/precision/anchor scoring by path and line-range overlap
+ * using greedy 1-to-1 matching so duplicate findings lower precision and one
+ * finding cannot satisfy multiple expectations.
+ */
 export function scoreCase(
   snapshot: RunSnapshot,
   findings: readonly Finding[],
@@ -98,14 +103,20 @@ export function scoreCase(
   const anchoredCount = findings.filter(
     (f) => validateAnchor(f) === undefined,
   ).length;
-  const mustFindHits = expected.mustFind.filter((exp) =>
-    findings.some((f) => matchesExpectation(f, exp)),
-  ).length;
-  const mustNotFindViolations = expected.mustNotFind.filter((exp) =>
-    findings.some((f) => matchesExpectation(f, exp)),
-  ).length;
-  const matchedFindings = findings.filter((f) =>
-    expected.mustFind.some((exp) => matchesExpectation(f, exp)),
+  const usedFindings = new Set<number>();
+  let mustFindHits = 0;
+  for (const exp of expected.mustFind) {
+    const matchIndex = findings.findIndex(
+      (f, i) => !usedFindings.has(i) && matchesExpectation(f, exp),
+    );
+    if (matchIndex !== -1) {
+      usedFindings.add(matchIndex);
+      mustFindHits += 1;
+    }
+  }
+  const matchedFindings = usedFindings.size;
+  const mustNotFindViolations = findings.filter((f) =>
+    expected.mustNotFind.some((exp) => matchesExpectation(f, exp)),
   ).length;
   const recall =
     expected.mustFind.length === 0
@@ -182,10 +193,9 @@ export async function runEvalCase(
   models: EvalModels,
   options: { verify?: boolean; maxTurns?: number; maxTokens?: number } = {},
 ): Promise<CaseReport> {
-  const snapshotPath = existsSync(join(caseDir, "snapshot.json"))
-    ? join(caseDir, "snapshot.json")
-    : join(caseDir, "snapshot");
-  const rawSnapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
+  const rawSnapshot = JSON.parse(
+    readFileSync(join(caseDir, "snapshot.json"), "utf8"),
+  );
   const parsed = runSnapshotSchema.parse(rawSnapshot);
   const snapshot: RunSnapshot =
     options.verify === undefined
@@ -234,6 +244,7 @@ export async function runEvalCase(
         profile: { packageDirs: [], agentFiles: [] },
         webTools: [],
         discussionIds: [],
+        // Offline eval runs outside the worker/DB lifecycle.
         simulated: true,
       },
       emit,
@@ -270,6 +281,28 @@ export async function runEvalSuite(
     .map((entry) => join(casesDir, entry.name))
     .sort();
   const reports: CaseReport[] = [];
-  for (const dir of dirs) reports.push(await runEvalCase(dir, models, options));
+  for (const dir of dirs) {
+    try {
+      reports.push(await runEvalCase(dir, models, options));
+    } catch (error) {
+      reports.push({
+        name: basename(dir),
+        stopReason: "error",
+        error: error instanceof Error ? error.message : String(error),
+        score: {
+          mustFindHits: 0,
+          mustFindTotal: 0,
+          matchedFindings: 0,
+          recall: 0,
+          mustNotFindViolations: 0,
+          findingsTotal: 0,
+          anchoredCount: 0,
+          precision: 0,
+        },
+        tokensByRole: {},
+        totalTokens: 0,
+      });
+    }
+  }
   return summariseReport(reports);
 }

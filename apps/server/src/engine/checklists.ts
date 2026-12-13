@@ -17,7 +17,7 @@ const specs: readonly ChecklistSpec[] = [
     name: "security",
     globs: ["**/auth/**", "**/security/**"],
     diffPattern:
-      /\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+(TABLE|INDEX)|ALTER\s+TABLE)\b|\b(exec|execSync|execFile|spawn|spawnSync|eval)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|crypto|password|passwd|secret|authorization|bearer|oauth|symlink|realpath|chmod)\b/,
+      /\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+(TABLE|INDEX)|ALTER\s+TABLE)\b|\b(exec|execSync|execFile|spawn|spawnSync|eval|fetch)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|password|passwd|authorization|bearer|oauth|symlink|realpath|chmod|set-cookie|cookie)\b/,
   },
   {
     name: "database-migrations",
@@ -25,7 +25,12 @@ const specs: readonly ChecklistSpec[] = [
   },
   {
     name: "api-contracts",
-    globs: ["**/openapi*", "**/*.proto", "**/schema*.ts", "**/routes/**"],
+    globs: [
+      "**/openapi.{json,yaml,yml}",
+      "**/*.proto",
+      "**/schema*.ts",
+      "**/routes/**",
+    ],
     diffPattern:
       /\b(router|app)\.(get|post|put|patch|delete)\s*\(|@(Controller|Get|Post|Put|Patch|Delete)\b/,
   },
@@ -68,7 +73,8 @@ function addedDiffLines(snapshot: RunSnapshot): string {
     .flatMap((file) =>
       file.patch
         .split("\n")
-        .filter((line) => line.startsWith("+") && !line.startsWith("+++")),
+        .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+        .map((line) => line.slice(1).replace(/\/\/.*$/, "")),
     )
     .join("\n");
 }

@@ -38,6 +38,7 @@ export type GitlabCommit = {
   title: string;
   message?: string;
   parent_ids?: string[];
+  created_at?: string;
 };
 
 export type GitlabDiff = {

@@ -96,6 +96,8 @@ describe("engine", () => {
       walkthroughBody.messages?.filter((m) => m.role === "user"),
     ).toHaveLength(1);
     const walkthroughText = JSON.stringify(walkthroughBody.messages);
+    expect(walkthroughText).toContain("grouped by logical concern");
+    expect(walkthroughText).toContain("at most 10 short Markdown bullets");
     expect(walkthroughText).toContain("i <= n");
     expect(walkthroughText).toContain(
       "src/app.ts:2 (high, correctness): Finding",

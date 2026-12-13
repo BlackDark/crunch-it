@@ -162,7 +162,13 @@ export function snapshotCommits(
   const nonMerge = commits.filter(
     (commit) => (commit.parent_ids?.length ?? 0) <= 1,
   );
-  const kept = nonMerge.slice(-maxSnapshotCommits);
+  // Sort oldest-first when timestamps are present so slice(-20) always keeps the newest commits regardless of Forge ordering.
+  const ordered = nonMerge.every((c) => c.created_at !== undefined)
+    ? [...nonMerge].sort((a, b) =>
+        (a.created_at as string).localeCompare(b.created_at as string),
+      )
+    : nonMerge;
+  const kept = ordered.slice(-maxSnapshotCommits);
   return kept.map((commit) => {
     const rawBody = (commit.message ?? commit.title).trim();
     const firstNewline = rawBody.indexOf("\n");

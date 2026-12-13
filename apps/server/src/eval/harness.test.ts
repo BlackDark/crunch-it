@@ -52,6 +52,45 @@ describe("eval harness", () => {
       anchoredCount: 2,
       precision: 0.5,
     });
+
+    // Duplicate findings on the same expected line only match 1-to-1, lowering precision.
+    const dupScore = scoreCase(
+      sampleSnapshot,
+      [
+        {
+          severity: "high",
+          title: "Bug 1",
+          category: "bug",
+          path: "src/app.ts",
+          startLine: 2,
+          endLine: 2,
+          side: "new",
+          message: "First.",
+        },
+        {
+          severity: "high",
+          title: "Bug 2",
+          category: "bug",
+          path: "src/app.ts",
+          startLine: 2,
+          endLine: 2,
+          side: "new",
+          message: "Duplicate.",
+        },
+      ],
+      {
+        mustFind: [
+          { path: "src/app.ts", startLine: 2, endLine: 2, minSeverity: "high" },
+        ],
+        mustNotFind: [],
+      },
+    );
+    expect(dupScore).toMatchObject({
+      mustFindHits: 1,
+      matchedFindings: 1,
+      recall: 1,
+      precision: 0.5,
+    });
   });
 
   it("runs the committed synthetic eval suite against a scenario model and diffs baselines", async () => {

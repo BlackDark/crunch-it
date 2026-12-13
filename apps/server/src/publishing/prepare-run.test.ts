@@ -64,5 +64,17 @@ describe("snapshotCommits", () => {
     expect(
       Buffer.byteLength(commits[0]?.message ?? "", "utf8"),
     ).toBeLessThanOrEqual(300);
+
+    // Descending timestamps (newest-first) still keep the newest 20 commits.
+    const desc = Array.from({ length: 22 }, (_, i) => ({
+      id: `d${String(21 - i).padStart(11, "0")}`,
+      title: `Newest ${21 - i}`,
+      created_at: `2026-01-${String(22 - i).padStart(2, "0")}T00:00:00Z`,
+      parent_ids: ["p1"],
+    }));
+    const sorted = snapshotCommits(desc);
+    expect(sorted).toHaveLength(20);
+    expect(sorted[0]?.title).toBe("Newest 2");
+    expect(sorted.at(-1)?.title).toBe("Newest 21");
   });
 });
