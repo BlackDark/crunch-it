@@ -59,7 +59,7 @@ describe("diffManifest", () => {
     expect(manifest).toContain("`src/app.ts` (+2/-1) [1 open]");
     expect(manifest).toContain("`img.png` (no text diff)");
     expect(manifest).toContain(
-      "This is an incremental Review; 1 other file of the change was reviewed before and is not in this diff.",
+      "1 other file of this change is not in this diff (reviewed earlier or omitted due to size limits).",
     );
   });
 });
@@ -111,7 +111,7 @@ describe("submittedFinding", () => {
     message: "Loop runs one extra time.",
   };
 
-  it("rejects suggestions that include copied diff line-number prefixes", () => {
+  it("rejects suggestions that include copied diff line-number prefixes without rejecting valid code", () => {
     const schema = submittedFinding(10);
     expect(
       schema.safeParse({
@@ -122,8 +122,18 @@ describe("submittedFinding", () => {
     expect(
       schema.safeParse({
         ...base,
-        suggestion: "  for (let i = 0; i < n; i++) {}",
+        suggestion: "const x = 1;\n  2 | +const y = 2;",
       }).success,
-    ).toBe(true);
+    ).toBe(false);
+    for (const valid of [
+      "  for (let i = 0; i < n; i++) {}",
+      "2024 - roadmap item",
+      "001-initial schema",
+      "42 + answer",
+    ]) {
+      expect(schema.safeParse({ ...base, suggestion: valid }).success).toBe(
+        true,
+      );
+    }
   });
 });

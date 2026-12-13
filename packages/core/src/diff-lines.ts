@@ -5,15 +5,15 @@ export type DiffLineIndex = {
   byNew: Map<number, DiffLine>;
 };
 
+type ParsedPatchLine = {
+  text: string;
+  old?: number;
+  new?: number;
+};
+
 const hunkHeader = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
-/**
- * Indexes every line in a unified diff patch by its old and new file line
- * numbers. Shared by diff rendering, Finding validation, and GitLab anchoring.
- */
-export function diffLineIndex(patch: string): DiffLineIndex {
-  const byOld = new Map<number, DiffLine>();
-  const byNew = new Map<number, DiffLine>();
+function* parsePatchLines(patch: string): Generator<ParsedPatchLine> {
   let oldLine = 0;
   let newLine = 0;
   let inHunk = false;
@@ -23,21 +23,41 @@ export function diffLineIndex(patch: string): DiffLineIndex {
       oldLine = Number(header[1]);
       newLine = Number(header[2]);
       inHunk = true;
+      yield { text };
       continue;
     }
-    if (!inHunk || text === "") continue;
+    if (!inHunk || text === "") {
+      yield { text };
+      continue;
+    }
     const kind = text[0];
     if (kind === " ") {
-      const line = { old: oldLine++, new: newLine++ };
-      byOld.set(line.old, line);
-      byNew.set(line.new, line);
+      yield { text, old: oldLine++, new: newLine++ };
     } else if (kind === "-") {
-      const line = { old: oldLine++ };
-      byOld.set(line.old, line);
+      yield { text, old: oldLine++ };
     } else if (kind === "+") {
-      const line = { new: newLine++ };
-      byNew.set(line.new, line);
+      yield { text, new: newLine++ };
+    } else {
+      yield { text };
     }
+  }
+}
+
+/**
+ * Indexes every line in a unified diff patch by its old and new file line
+ * numbers. Shared by diff rendering, Finding validation, and GitLab anchoring.
+ */
+export function diffLineIndex(patch: string): DiffLineIndex {
+  const byOld = new Map<number, DiffLine>();
+  const byNew = new Map<number, DiffLine>();
+  for (const line of parsePatchLines(patch)) {
+    if (line.old === undefined && line.new === undefined) continue;
+    const entry: DiffLine = {
+      ...(line.old === undefined ? {} : { old: line.old }),
+      ...(line.new === undefined ? {} : { new: line.new }),
+    };
+    if (line.old !== undefined) byOld.set(line.old, entry);
+    if (line.new !== undefined) byNew.set(line.new, entry);
   }
   return { byOld, byNew };
 }
@@ -70,11 +90,13 @@ export function formatLineRanges(lines: Iterable<number>): string {
  */
 export function numberDiffPatch(patch: string): string {
   if (patch === "") return "";
-  const index = diffLineIndex(patch);
+  const parsed = [...parsePatchLines(patch)];
   let maxOld = 0;
-  for (const n of index.byOld.keys()) if (n > maxOld) maxOld = n;
   let maxNew = 0;
-  for (const n of index.byNew.keys()) if (n > maxNew) maxNew = n;
+  for (const line of parsed) {
+    if (line.old !== undefined && line.old > maxOld) maxOld = line.old;
+    if (line.new !== undefined && line.new > maxNew) maxNew = line.new;
+  }
   const oldW = Math.max(1, String(maxOld).length);
   const newW = Math.max(1, String(maxNew).length);
   const padOld = (n?: number) =>
@@ -82,31 +104,11 @@ export function numberDiffPatch(patch: string): string {
   const padNew = (n?: number) =>
     n === undefined ? " ".repeat(newW) : String(n).padStart(newW, " ");
 
-  let oldLine = 0;
-  let newLine = 0;
-  let inHunk = false;
-  return patch
-    .split("\n")
-    .map((text) => {
-      const header = hunkHeader.exec(text);
-      if (header) {
-        oldLine = Number(header[1]);
-        newLine = Number(header[2]);
-        inHunk = true;
-        return text;
-      }
-      if (!inHunk || text === "") return text;
-      const kind = text[0];
-      if (kind === " ") {
-        return `${padOld(oldLine++)} ${padNew(newLine++)} | ${text}`;
-      }
-      if (kind === "-") {
-        return `${padOld(oldLine++)} ${padNew(undefined)} | ${text}`;
-      }
-      if (kind === "+") {
-        return `${padOld(undefined)} ${padNew(newLine++)} | ${text}`;
-      }
-      return text;
-    })
+  return parsed
+    .map((line) =>
+      line.old === undefined && line.new === undefined
+        ? line.text
+        : `${padOld(line.old)} ${padNew(line.new)} | ${line.text}`,
+    )
     .join("\n");
 }

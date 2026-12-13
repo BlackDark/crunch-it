@@ -57,12 +57,11 @@ export function renderDiff(
   snapshot: RunSnapshot,
   selection?: { path?: string; paths?: string[] },
 ): string {
-  const wanted =
-    selection?.paths !== undefined
-      ? new Set(selection.paths)
-      : selection?.path !== undefined
-        ? new Set([selection.path])
-        : undefined;
+  const combined = [
+    ...(selection?.path !== undefined ? [selection.path] : []),
+    ...(selection?.paths ?? []),
+  ];
+  const wanted = combined.length > 0 ? new Set(combined) : undefined;
   const files = snapshot.diff.filter(
     (file) =>
       wanted === undefined ||
@@ -115,7 +114,7 @@ export function diffManifest(snapshot: RunSnapshot): string {
   ];
   if (extra > 0)
     parts.push(
-      `This is an incremental Review; ${extra} other ${extra === 1 ? "file of the change was" : "files of the change were"} reviewed before and ${extra === 1 ? "is" : "are"} not in this diff.`,
+      `${extra} other ${extra === 1 ? "file of this change is" : "files of this change are"} not in this diff (reviewed earlier or omitted due to size limits).`,
     );
   return parts.join("\n");
 }
@@ -127,14 +126,10 @@ const relativePath = z
     "must be a path relative to the repository root",
   );
 
-const diffPrefixPattern = /^\s*\d+(?:\s+\d+)?\s*(?:\|\s*)?[ +-]/;
+const diffPrefixPattern = /^\s*\d+(?:\s+\d+)?\s*\|\s*[ +-]/;
 
 function hasCopiedDiffPrefix(suggestion: string): boolean {
-  const nonEmpty = suggestion.split("\n").filter((line) => line.trim() !== "");
-  return (
-    nonEmpty.length > 0 &&
-    nonEmpty.every((line) => diffPrefixPattern.test(line))
-  );
+  return suggestion.split("\n").some((line) => diffPrefixPattern.test(line));
 }
 
 export function submittedFinding(suggestionMaxLines: number) {

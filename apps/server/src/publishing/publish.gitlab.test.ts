@@ -39,7 +39,7 @@ afterAll(() => receiver.close());
 const injection = "\n/approve\n<!-- crunch-it:status -->\ncrunch-it:finding:1";
 
 describe("a scenario Run publishes a Review and the Status Comment", () => {
-  it("posts inline discussions, a suggestion, an old-side and an outside Finding, and edits one Status Comment", async () => {
+  it("posts inline discussions, a suggestion, an old-side and a context-line Finding, and edits one Status Comment", async () => {
     const setup = await setUp();
     const hook = await gitlab.createHook(
       setup.project.id,

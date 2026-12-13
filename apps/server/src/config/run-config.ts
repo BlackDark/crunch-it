@@ -329,7 +329,7 @@ export async function resolveRunConfig(
 
 export function snapshotConfig(
   run: RunConfig,
-  touchedPaths: readonly string[] = [],
+  touchedPaths: readonly string[],
 ): RunSnapshot["config"] {
   const { config } = run;
   const pathInstructions = matchingPathInstructions(config, touchedPaths);
