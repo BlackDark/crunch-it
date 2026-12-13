@@ -20,7 +20,7 @@
         "@hono/zod-validator": "0.9.1",
         "better-auth": "1.7.30",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.0",
+        "hono": "5.0.1",
         "postgres": "4.3.0",
         "yaml": "2.9.1",
         "zod": "4.6.7",
@@ -39,7 +39,7 @@
         "@tanstack/solid-router": "2.0.0-rc.12",
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
-        "hono": "5.0.0",
+        "hono": "5.0.1",
         "lucide": "1.89.0",
         "solid-js": "2.0.5",
         "tailwind-merge": "3.7.3",
@@ -767,7 +767,7 @@
 
     "highlight.js": ["highlight.js@10.7.3", "", {}, "sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A=="],
 
-    "hono": ["hono@5.0.0", "", {}, "sha512-+EP4+PFiq78pifh+iQKBQFkavoP37i+ZAPaV1cVdU+fpBRe25Sp1M2pwZb01Ixt5d3GL5Hndtv9V9pGHgw7hxw=="],
+    "hono": ["hono@5.0.1", "", {}, "sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw=="],
 
     "hosted-git-info": ["hosted-git-info@9.0.3", "", { "dependencies": { "lru-cache": "^11.1.0" } }, "sha512-Hc+ghLoSt6QaYZUv0WBiIvmMDZuZZ7oaDvdH8MbfOO4lOsxdXLEvuC6ePoGs9H1X9oCLyq6+NVN0MKqD+ydxyg=="],
 
