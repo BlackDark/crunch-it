@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/BlackDark/crunch-it/compare/v0.6.1...v0.7.0) (2026-12-13)
+
+
+### Features
+
+* **engine:** add commit context, eval harness, and review checklists ([#132](https://github.com/BlackDark/crunch-it/issues/132)) ([3838e2c](https://github.com/BlackDark/crunch-it/commit/3838e2cebc9ce8e6cdb494a1d53b082d9aa26bde))
+* **engine:** add confined ast_search and large-MR cohorting ([#136](https://github.com/BlackDark/crunch-it/issues/136)) ([741a436](https://github.com/BlackDark/crunch-it/commit/741a43630fbbd6fbfe7f38d839d05ea5cbad1ac7)), closes [#127](https://github.com/BlackDark/crunch-it/issues/127)
+* **engine:** improve review prompt, numbered diffs, and anchor checks ([#124](https://github.com/BlackDark/crunch-it/issues/124)) ([fe70fa7](https://github.com/BlackDark/crunch-it/commit/fe70fa74a2badc83371ff01a327dae28e6af7620)), closes [#122](https://github.com/BlackDark/crunch-it/issues/122)
+* **engine:** split review phases, isolate walkthrough, add verify pass ([#125](https://github.com/BlackDark/crunch-it/issues/125)) ([7931089](https://github.com/BlackDark/crunch-it/commit/793108962ded228567502630b2de827e42d6704d)), closes [#123](https://github.com/BlackDark/crunch-it/issues/123)
+
+
+### Refactoring
+
+* **deps:** update dependency @earendil-works/pi-coding-agent to v1.9.0 ([#135](https://github.com/BlackDark/crunch-it/issues/135)) ([ce162ec](https://github.com/BlackDark/crunch-it/commit/ce162ec98275eb354ca53d4f6282fe9f9f1c492e))
+* **deps:** update dependency hono to v5.0.1 ([#138](https://github.com/BlackDark/crunch-it/issues/138)) ([39043e5](https://github.com/BlackDark/crunch-it/commit/39043e53fc7d4324200da9237c798f80e942ce35))
+
+
+### Documentation
+
+* add GitLab review comment screenshots ([155d2af](https://github.com/BlackDark/crunch-it/commit/155d2afd76b542eff478450513d5ee2fe2a90412)), closes [#118](https://github.com/BlackDark/crunch-it/issues/118)
+
 ## [0.6.1](https://github.com/BlackDark/crunch-it/compare/v0.6.0...v0.6.1) (2026-12-12)
 
 
