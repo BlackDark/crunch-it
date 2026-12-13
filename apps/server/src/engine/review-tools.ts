@@ -126,7 +126,7 @@ const relativePath = z
     "must be a path relative to the repository root",
   );
 
-const diffPrefixPattern = /^\s*\d+(?:\s+\d+)?\s*\|\s*[ +-]/;
+const diffPrefixPattern = /^\s*(?:\d+\s+\d+\s*\|[ +-]|\d+\s*\|\s*[+-])/;
 
 function hasCopiedDiffPrefix(suggestion: string): boolean {
   return suggestion.split("\n").some((line) => diffPrefixPattern.test(line));

@@ -113,23 +113,22 @@ describe("submittedFinding", () => {
 
   it("rejects suggestions that include copied diff line-number prefixes without rejecting valid code", () => {
     const schema = submittedFinding(10);
-    expect(
-      schema.safeParse({
-        ...base,
-        suggestion: "  2 | +  for (let i = 0; i < n; i++) {}",
-      }).success,
-    ).toBe(false);
-    expect(
-      schema.safeParse({
-        ...base,
-        suggestion: "const x = 1;\n  2 | +const y = 2;",
-      }).success,
-    ).toBe(false);
+    for (const invalid of [
+      "  2 | +  for (let i = 0; i < n; i++) {}",
+      "const x = 1;\n  2 | +const y = 2;",
+      "  2 | -  oldLine();",
+      "10 12 |  unchangedContext();",
+    ]) {
+      expect(schema.safeParse({ ...base, suggestion: invalid }).success).toBe(
+        false,
+      );
+    }
     for (const valid of [
       "  for (let i = 0; i < n; i++) {}",
       "2024 - roadmap item",
       "001-initial schema",
       "42 + answer",
+      "const flags = (\n  42 | mask\n);",
     ]) {
       expect(schema.safeParse({ ...base, suggestion: valid }).success).toBe(
         true,
