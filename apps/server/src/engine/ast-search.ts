@@ -2,9 +2,17 @@ import { execFile } from "node:child_process";
 import { lstat, readFile } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import { Lang, parseAsync } from "@ast-grep/napi";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
+
+type AstGrepModule = typeof import("@ast-grep/napi");
+let astGrepModule: Promise<AstGrepModule> | undefined;
+
+/** Lazy-loads `@ast-grep/napi` so a native binding issue only affects `ast_search`. */
+function loadAstGrep(): Promise<AstGrepModule> {
+  astGrepModule ??= import("@ast-grep/napi");
+  return astGrepModule;
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -17,32 +25,38 @@ const maxScanMs = 15_000;
 export const astLanguages = ["ts", "tsx", "js", "html", "css"] as const;
 export type AstLanguage = (typeof astLanguages)[number];
 
+type BuiltInLangKey = "TypeScript" | "Tsx" | "JavaScript" | "Html" | "Css";
+
 const languageConfig: Record<
   AstLanguage,
-  { lang: Lang; extensions: readonly string[]; globs: readonly string[] }
+  {
+    langKey: BuiltInLangKey;
+    extensions: readonly string[];
+    globs: readonly string[];
+  }
 > = {
   ts: {
-    lang: Lang.TypeScript,
+    langKey: "TypeScript",
     extensions: [".ts", ".mts", ".cts"],
     globs: ["*.ts", "*.mts", "*.cts"],
   },
   tsx: {
-    lang: Lang.Tsx,
+    langKey: "Tsx",
     extensions: [".tsx", ".jsx"],
     globs: ["*.tsx", "*.jsx"],
   },
   js: {
-    lang: Lang.JavaScript,
+    langKey: "JavaScript",
     extensions: [".js", ".mjs", ".cjs", ".jsx"],
     globs: ["*.js", "*.mjs", "*.cjs", "*.jsx"],
   },
   html: {
-    lang: Lang.Html,
+    langKey: "Html",
     extensions: [".html", ".htm"],
     globs: ["*.html", "*.htm"],
   },
   css: {
-    lang: Lang.Css,
+    langKey: "Css",
     extensions: [".css"],
     globs: ["*.css"],
   },
@@ -128,6 +142,7 @@ export async function runAstSearch(
     }
   }
   const files = listed.files;
+  const { Lang, parseAsync } = await loadAstGrep();
 
   const hits: string[] = [];
   let bytes = 0;
@@ -149,7 +164,9 @@ export async function runAstSearch(
     const content = await readFile(file, "utf8").catch(() => undefined);
     if (content === undefined) continue;
     const lang =
-      params.language === "js" && ext === ".jsx" ? Lang.Tsx : spec.lang;
+      params.language === "js" && ext === ".jsx"
+        ? Lang.Tsx
+        : Lang[spec.langKey];
     const root = (await parseAsync(lang, content)).root();
     const matches = root.findAll(params.pattern);
     const rel = relative(repoRoot, file);

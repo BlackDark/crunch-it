@@ -38,13 +38,13 @@ export function diffChangedLines(patch: string): number {
   return count;
 }
 
-const testSegments = new Set(["__tests__", "test", "tests"]);
+const strippedSegments = new Set(["src", "__tests__", "test", "tests"]);
 
-/** Normalises a file's directory so source files and their neighbour tests stay together. */
+/** Normalises a file's directory so source files and their neighbour or top-level tests stay together. */
 export function moduleKey(path: string): string {
   const dir = dirname(path);
   if (dir === ".") return ".";
-  const parts = dir.split("/").filter((part) => !testSegments.has(part));
+  const parts = dir.split("/").filter((part) => !strippedSegments.has(part));
   return parts.length === 0 ? "." : parts.join("/");
 }
 
@@ -144,7 +144,19 @@ export function partitionSnapshot(
   }
   const nonEmpty = buckets.filter((b) => b.files.length > 0);
   if (nonEmpty.length <= 1) return [snapshot];
-  return nonEmpty.map((bucket) => cohortView(snapshot, bucket.files));
+  const views = nonEmpty.map((bucket) => cohortView(snapshot, bucket.files));
+  const assignedIds = new Set(
+    views.flatMap((v) => v.openFindings.map((f) => f.id)),
+  );
+  const orphaned = snapshot.openFindings.filter((f) => !assignedIds.has(f.id));
+  if (orphaned.length > 0) {
+    const last = views[views.length - 1] as RunSnapshot;
+    views[views.length - 1] = {
+      ...last,
+      openFindings: [...last.openFindings, ...orphaned],
+    };
+  }
+  return views;
 }
 
 const severityRank = (severity: Finding["severity"]) =>

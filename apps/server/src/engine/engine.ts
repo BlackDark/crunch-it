@@ -677,7 +677,7 @@ export async function executeRun(input: unknown, emit: Emit) {
             start.caps.maxTurns - budget.turns - tailReserve,
           );
           const availableTokens = Math.max(
-            remainingCohorts,
+            0,
             start.caps.maxTokens - budget.tokens - tailTokenReserve,
           );
           const cohortCap: PhaseCap = {

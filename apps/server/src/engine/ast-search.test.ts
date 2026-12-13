@@ -147,5 +147,15 @@ describe("ast_search", () => {
         {} as never,
       ),
     ).rejects.toThrow("Path not allowed or not found");
+
+    await expect(
+      ast.execute(
+        "10",
+        { pattern: "return $A", language: "ts" },
+        AbortSignal.abort(),
+        undefined,
+        {} as never,
+      ),
+    ).rejects.toThrow();
   });
 });

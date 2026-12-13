@@ -3,9 +3,9 @@ import { sampleSnapshot } from "../test-support/run-dir.ts";
 import { dedupeFindings, moduleKey, partitionSnapshot } from "./cohort.ts";
 
 describe("moduleKey", () => {
-  it("strips test directory segments so source and tests share a cohort", () => {
-    expect(moduleKey("src/auth/login.ts")).toBe("src/auth");
-    expect(moduleKey("src/auth/__tests__/login.test.ts")).toBe("src/auth");
+  it("strips src and test directory segments so source and tests share a cohort", () => {
+    expect(moduleKey("src/auth/login.ts")).toBe("auth");
+    expect(moduleKey("src/auth/__tests__/login.test.ts")).toBe("auth");
     expect(moduleKey("tests/auth/login.test.ts")).toBe("auth");
     expect(moduleKey("README.md")).toBe(".");
   });
@@ -32,6 +32,11 @@ describe("partitionSnapshot", () => {
           ...sampleOpen,
           id: "f-9",
           path: "pkg3/file3.ts",
+        },
+        {
+          ...sampleOpen,
+          id: "f-orphan",
+          path: "elsewhere/unmatched.ts",
         },
       ],
       config: {
@@ -64,6 +69,7 @@ describe("partitionSnapshot", () => {
     expect(pkg0Cohort?.openFindings.map((f) => f.path)).toContain(
       "pkg0/file0.ts",
     );
+    expect(cohorts.at(-1)?.openFindings.map((f) => f.id)).toContain("f-orphan");
 
     // Skewed diff counterexample: 6 x 1,000-line files + 60 tiny files must stay balanced, never [1,1,1,1,1,61].
     const hugePatch = `@@ -1,1 +1,1000 @@\n${"+const x = 1;\n".repeat(1000)}`;
