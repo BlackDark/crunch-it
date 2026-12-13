@@ -74,7 +74,15 @@ function addedDiffLines(snapshot: RunSnapshot): string {
       file.patch
         .split("\n")
         .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
-        .map((line) => line.slice(1).replace(/\/\/.*$/, "")),
+        .map((line) =>
+          line
+            .slice(1)
+            .replace(/\/\/.*$/, "")
+            .replace(
+              /(^|\s)#(?!!|include\b|define\b|if|endif\b|pragma\b).*$/,
+              "",
+            ),
+        ),
     )
     .join("\n");
 }

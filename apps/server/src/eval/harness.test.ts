@@ -126,11 +126,13 @@ describe("eval harness", () => {
     const report = await runEvalSuite(casesDir, model.models);
     expect(report.cases).toHaveLength(1);
     expect(report.cases[0]?.name).toBe("off-by-one");
+    expect(report.cases[0]?.usageByRole.review?.totalTokens).toBeGreaterThan(0);
     expect(report.summary).toMatchObject({
       recall: 1,
       precision: 1,
       mustNotFindViolations: 0,
       anchoredRate: 1,
+      erroredCases: 0,
     });
     const delta = diffReports(report, {
       ...report,

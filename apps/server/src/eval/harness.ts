@@ -12,6 +12,7 @@ import {
   type EngineEvent,
   type EngineModel,
   type Finding,
+  type Price,
   type RunSnapshot,
   runSnapshotSchema,
   severities,
@@ -52,13 +53,24 @@ export type CaseScore = {
   precision: number;
 };
 
+export type RoleUsageSummary = {
+  input: number;
+  output: number;
+  cachedTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  costUsd?: number;
+};
+
 export type CaseReport = {
   name: string;
   stopReason: string;
   error?: string;
   score: CaseScore;
   tokensByRole: Record<string, number>;
+  usageByRole: Record<string, RoleUsageSummary>;
   totalTokens: number;
+  costUsd?: number;
   verifyError?: string;
 };
 
@@ -70,6 +82,8 @@ export type EvalReport = {
     mustNotFindViolations: number;
     anchoredRate: number;
     totalTokens: number;
+    totalCostUsd?: number;
+    erroredCases: number;
   };
 };
 
@@ -154,6 +168,14 @@ export function summariseReport(cases: CaseReport[]): EvalReport {
     0,
   );
   const totalTokens = cases.reduce((s, c) => s + c.totalTokens, 0);
+  const erroredCases = cases.filter(
+    (c) => c.error !== undefined || c.stopReason === "error",
+  ).length;
+  const priced = cases.filter((c) => c.costUsd !== undefined);
+  const totalCostUsd =
+    priced.length > 0
+      ? priced.reduce((s, c) => s + (c.costUsd ?? 0), 0)
+      : undefined;
   const precision =
     findingsTotal === 0
       ? mustFindTotal === 0
@@ -168,6 +190,8 @@ export function summariseReport(cases: CaseReport[]): EvalReport {
       mustNotFindViolations,
       anchoredRate: findingsTotal === 0 ? 1 : anchoredCount / findingsTotal,
       totalTokens,
+      ...(totalCostUsd !== undefined ? { totalCostUsd } : {}),
+      erroredCases,
     },
   };
 }
@@ -180,7 +204,28 @@ export function diffReports(current: EvalReport, baseline: EvalReport) {
       current.summary.mustNotFindViolations -
       baseline.summary.mustNotFindViolations,
     tokensDelta: current.summary.totalTokens - baseline.summary.totalTokens,
+    ...(current.summary.totalCostUsd !== undefined &&
+    baseline.summary.totalCostUsd !== undefined
+      ? {
+          costDelta:
+            current.summary.totalCostUsd - baseline.summary.totalCostUsd,
+        }
+      : {}),
   };
+}
+
+function usageCostUsd(
+  usage: RoleUsageSummary,
+  price?: Price,
+): number | undefined {
+  if (!price) return undefined;
+  return (
+    (usage.input * price.input +
+      usage.output * price.output +
+      usage.cachedTokens * price.cacheRead +
+      usage.cacheWriteTokens * price.cacheWrite) /
+    1_000_000
+  );
 }
 
 export type EvalModels = {
@@ -191,7 +236,12 @@ export type EvalModels = {
 export async function runEvalCase(
   caseDir: string,
   models: EvalModels,
-  options: { verify?: boolean; maxTurns?: number; maxTokens?: number } = {},
+  options: {
+    verify?: boolean;
+    maxTurns?: number;
+    maxTokens?: number;
+    prices?: Record<string, Price>;
+  } = {},
 ): Promise<CaseReport> {
   const rawSnapshot = JSON.parse(
     readFileSync(join(caseDir, "snapshot.json"), "utf8"),
@@ -251,15 +301,39 @@ export async function runEvalCase(
     );
 
     const tokensByRole: Record<string, number> = {};
-    for (const u of usage)
+    const usageByRole: Record<string, RoleUsageSummary> = {};
+    let costUsd: number | undefined;
+    for (const u of usage) {
       tokensByRole[u.role] = (tokensByRole[u.role] ?? 0) + u.totalTokens;
+      const prev = usageByRole[u.role] ?? {
+        input: 0,
+        output: 0,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 0,
+      };
+      const entryCost = usageCostUsd(u, options.prices?.[u.model]);
+      if (entryCost !== undefined) costUsd = (costUsd ?? 0) + entryCost;
+      usageByRole[u.role] = {
+        input: prev.input + u.input,
+        output: prev.output + u.output,
+        cachedTokens: prev.cachedTokens + u.cachedTokens,
+        cacheWriteTokens: prev.cacheWriteTokens + u.cacheWriteTokens,
+        totalTokens: prev.totalTokens + u.totalTokens,
+        ...(entryCost !== undefined || prev.costUsd !== undefined
+          ? { costUsd: (prev.costUsd ?? 0) + (entryCost ?? 0) }
+          : {}),
+      };
+    }
     const totalTokens = usage.reduce((sum, u) => sum + u.totalTokens, 0);
     return {
       name: basename(caseDir),
       stopReason,
       score: scoreCase(snapshot, findings, expected),
       tokensByRole,
+      usageByRole,
       totalTokens,
+      ...(costUsd !== undefined ? { costUsd } : {}),
       ...(verifyError ? { verifyError } : {}),
     };
   } finally {
@@ -270,7 +344,12 @@ export async function runEvalCase(
 export async function runEvalSuite(
   casesDir: string,
   models: EvalModels,
-  options: { verify?: boolean; maxTurns?: number; maxTokens?: number } = {},
+  options: {
+    verify?: boolean;
+    maxTurns?: number;
+    maxTokens?: number;
+    prices?: Record<string, Price>;
+  } = {},
 ): Promise<EvalReport> {
   const dirs = readdirSync(casesDir, { withFileTypes: true })
     .filter(
@@ -300,6 +379,7 @@ export async function runEvalSuite(
           precision: 0,
         },
         tokensByRole: {},
+        usageByRole: {},
         totalTokens: 0,
       });
     }

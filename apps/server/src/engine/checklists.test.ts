@@ -36,7 +36,7 @@ describe("matchedChecklists", () => {
           oldPath: "src/cache.ts",
           newPath: "src/cache.ts",
           patch:
-            "@@ -1,1 +1,2 @@\n const cache = new Map();\n+cache.delete(key); // update token cache",
+            "@@ -1,1 +1,3 @@\n const cache = new Map();\n+cache.delete(key); // update token cache\n+# chmod password comment",
         },
       ],
     };

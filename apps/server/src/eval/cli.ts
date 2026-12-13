@@ -51,6 +51,7 @@ if (!loaded.ok || !loaded.value.models) {
 
 const report = await runEvalSuite(resolve(args.casesDir), loaded.value.models, {
   verify: args.verify,
+  prices: loaded.value.prices,
 });
 
 for (const c of report.cases) {
@@ -59,8 +60,16 @@ for (const c of report.cases) {
     `${c.name.padEnd(24)} stop=${c.stopReason.padEnd(10)} recall=${pct(c.score.recall).padStart(4)} precision=${pct(c.score.precision).padStart(4)} violations=${c.score.mustNotFindViolations} tokens=${c.totalTokens}`,
   );
 }
+const costSuffix =
+  report.summary.totalCostUsd !== undefined
+    ? ` cost=$${report.summary.totalCostUsd.toFixed(4)}`
+    : "";
+const errorSuffix =
+  report.summary.erroredCases > 0
+    ? ` errored=${report.summary.erroredCases} (excluded from pooled recall)`
+    : "";
 console.log(
-  `\nSummary: recall=${Math.round(report.summary.recall * 100)}% precision=${Math.round(report.summary.precision * 100)}% anchored=${Math.round(report.summary.anchoredRate * 100)}% violations=${report.summary.mustNotFindViolations} tokens=${report.summary.totalTokens}`,
+  `\nSummary: recall=${Math.round(report.summary.recall * 100)}% precision=${Math.round(report.summary.precision * 100)}% anchored=${Math.round(report.summary.anchoredRate * 100)}% violations=${report.summary.mustNotFindViolations} tokens=${report.summary.totalTokens}${costSuffix}${errorSuffix}`,
 );
 
 if (args.baseline) {
