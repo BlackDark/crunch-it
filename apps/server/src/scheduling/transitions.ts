@@ -109,7 +109,11 @@ function afterRejected(run: SettlingRun, retry: "never" | "fallback") {
 
 export function afterEnding(run: SettlingRun, ending: Ending): Transition {
   if (run.state === "publishing") {
-    if (ending.state === "completed" || ending.state === "superseded")
+    if (
+      ending.state === "completed" ||
+      ending.state === "superseded" ||
+      ending.state === "budget_exceeded"
+    )
       return stay(run, ending.state);
     if (ending.state === "shutdown")
       return { ...stay(run, "publishing"), delayMs: 0 };
