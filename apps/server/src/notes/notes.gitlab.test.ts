@@ -80,6 +80,11 @@ describe("a reply in a bot Thread", () => {
     );
     expect(toolResults).toContain(`# ${setup.project.path.split("/")[1]}`);
     expect(JSON.stringify(thread.notes)).not.toContain("README");
+    const [status] = await statusNotes(setup);
+    expect(status?.body).toMatch(
+      /\| 2 \| [^|]+\| reply `[0-9a-f]{8}` \| ✅ completed \|/,
+    );
+    expect(status?.body).toContain("**Reviewed** · 1 open finding");
   });
 });
 

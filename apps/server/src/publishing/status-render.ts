@@ -154,6 +154,8 @@ function verdictLine(review: ReviewSummary) {
   }
 }
 
+export const footerPrefix = "<sub>crunch-it";
+
 function footer(view: StatusView) {
   const reviewed = view.review?.headSha;
   const sha = reviewed ?? view.current.headSha;
@@ -163,7 +165,7 @@ function footer(view: StatusView) {
   const prices = view.cost?.changeRequest.calls
     ? " · prices are estimates"
     : "";
-  return `<sub>crunch-it${commit}${prices}</sub>`;
+  return `${footerPrefix}${commit}${prices}</sub>`;
 }
 
 function location(finding: OpenFinding) {
@@ -232,7 +234,12 @@ function historyRow(run: RunLine) {
   return `| ${run.number} | ${utcStamp(run.startedAt)} | ${runKinds[run.kind] ?? run.kind}${sha} | ${runStates[run.state] ?? run.state} | ${tokens} | ${cost} |`;
 }
 
-function historySection(view: StatusView) {
+export const historySummaryPrefix = "<details><summary>Run history";
+
+/** The Run history: one row per Run, the Change Request's totals, and the current Run's model calls. */
+export function historySection(
+  view: Pick<StatusView, "current" | "history" | "cost">,
+) {
   const runs = [view.current, ...view.history];
   const changeRequest = view.cost?.changeRequest;
   const summary = changeRequest?.calls

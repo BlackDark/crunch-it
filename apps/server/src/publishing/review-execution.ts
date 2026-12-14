@@ -62,6 +62,7 @@ import {
 import {
   latestOverview,
   type RunFailure,
+  syncRunHistory,
   updateStatusComment,
 } from "./status-comment.ts";
 import { syncThreads } from "./thread-state.ts";
@@ -167,6 +168,29 @@ async function publishReplyRun(
   if (!planned) return undefined;
   const plan = await control.startPublishing(async () => planned);
   return publishStaged(deps, context, run, plan, { lease, view });
+}
+
+/**
+ * Best effort: the replies are already posted, so neither a returned error
+ * nor a throw from the cost read, the lock or the history query may change
+ * the reply Run's outcome.
+ */
+async function syncReplyHistory(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: Parameters<typeof syncRunHistory>[2],
+) {
+  try {
+    const synced = await syncRunHistory(
+      deps.sql,
+      context,
+      run,
+      await runCost(deps.sql, run),
+    );
+    if (!synced.ok) console.error(`status comment: ${synced.error}`);
+  } catch (error) {
+    console.error(`status comment: ${(error as Error).message}`);
+  }
 }
 
 /** A failure that is not the last attempt goes to retry_wait. */
@@ -633,7 +657,18 @@ export function reviewExecution(
         run.changeRequestId,
         lease.signal,
       );
-      if (!executed.writeStatus) return executed.outcome;
+      if (!executed.writeStatus) {
+        if (run.kind === "reply" && closing.ok && !lease.signal.aborted)
+          await syncReplyHistory(
+            deps,
+            {
+              ...closing.value,
+              statusCommentId: context.value.statusCommentId,
+            },
+            { ...run, state: state ?? executed.outcome.state },
+          );
+        return executed.outcome;
+      }
       if (closing.ok && !lease.signal.aborted) {
         const ended = await updateStatus(
           deps,

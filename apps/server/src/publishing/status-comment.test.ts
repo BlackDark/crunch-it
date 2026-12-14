@@ -6,7 +6,7 @@ import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { runCost } from "./run-cost.ts";
-import { updateStatusComment } from "./status-comment.ts";
+import { syncRunHistory, updateStatusComment } from "./status-comment.ts";
 
 const botUserId = 20;
 const head = "a71d2c0f00000000000000000000000000000000";
@@ -76,11 +76,12 @@ async function setup() {
     startedMinutesAgo: number | null,
     plan?: object,
     stopReason: string | null = null,
+    kind = "review",
   ) {
     const [row] = await sql<{ id: string }[]>`
       insert into run (change_request_id, project_path, kind, state, head_sha, not_before,
         max_wait_at, started_at, plan, stop_reason)
-      values (${changeRequestId}, 'group/app', 'review', ${state}, ${head}, now(), now(),
+      values (${changeRequestId}, 'group/app', ${kind}, ${state}, ${head}, now(), now(),
         ${startedMinutesAgo === null ? null : sql`now() - ${`${startedMinutesAgo} minutes`}::interval`},
         ${plan ? sql.json(plan as never) : null}, ${stopReason})
       returning id`;
@@ -373,5 +374,145 @@ describe("updateStatusComment", () => {
       expect(body).toContain("effort 2/5");
       expect(body).not.toContain("Unpublished");
     }
+  });
+});
+
+describe("syncRunHistory", () => {
+  const call = (
+    s: Awaited<ReturnType<typeof setup>>,
+    runId: number,
+    cost: number,
+  ) =>
+    s.sql`
+      insert into model_call (run_id, role, model, input_tokens, output_tokens,
+        cached_tokens, cache_write_tokens, cost)
+      values (${runId}, 'summary', 'scenario-summary', 1000, 100, 0, 0, ${cost})`;
+
+  it("adds a reply Run and its cost to the Run history, and leaves the rest of the comment alone", async () => {
+    const s = await setup();
+    const review = await s.run("completed", 30, {
+      kind: "review",
+      headSha: head,
+      resolve: [],
+      verdict: "requested_changes",
+      walkthrough: "- Adds a loop.",
+    });
+    await call(s, review, 0.09);
+    await s.finding("Off by one", "high", 41, review);
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: {
+        id: review,
+        kind: "review",
+        state: "completed",
+        headSha: head,
+      },
+      notices: ["Review notice."],
+      cost: await runCost(s.sql, {
+        id: review,
+        changeRequestId: s.changeRequestId,
+      }),
+      simulated: false,
+    });
+    const before = s.gitlab.notes[0]?.body ?? "";
+    const reply = await s.run("completed", 5, undefined, null, "reply");
+    await call(s, reply, 0.005);
+
+    const synced = await syncRunHistory(
+      s.sql,
+      s.context,
+      {
+        id: reply,
+        changeRequestId: s.changeRequestId,
+        kind: "reply",
+        state: "completed",
+        headSha: head,
+      },
+      await runCost(s.sql, { id: reply, changeRequestId: s.changeRequestId }),
+    );
+
+    expect(synced.ok).toBe(true);
+    const after = s.gitlab.notes[0]?.body ?? "";
+    const history = "<details><summary>Run history";
+    expect(after).toContain(
+      "<details><summary>Run history: 2,200 tokens · ≈ $0.095</summary>",
+    );
+    expect(after).toMatch(
+      /\| 2 \| [^|]+\| reply `a71d2c0f` \| ✅ completed \| 1,100 \| ≈ \$0\.0050 \|/,
+    );
+    expect(after).toMatch(
+      /\| 1 \| [^|]+\| review `a71d2c0f` \| ✅ completed \| 1,100 \| ≈ \$0\.090 \|/,
+    );
+    expect(after.slice(0, after.indexOf(history))).toBe(
+      before.slice(0, before.indexOf(history)),
+    );
+    expect(after.slice(after.indexOf("<sub>"))).toBe(
+      before.slice(before.indexOf("<sub>")),
+    );
+  });
+
+  it("adds the Run history before the footer when the comment has none yet", async () => {
+    const s = await setup();
+    const failed = await s.run("failed", 30);
+    await updateStatusComment(s.sql, s.context, {
+      changeRequestId: s.changeRequestId,
+      create: true,
+      current: { id: failed, kind: "review", state: "failed", headSha: head },
+      notices: [],
+      simulated: false,
+      failure: { error: "boom", attempt: 3, maxAttempts: 3 },
+    });
+    const before = s.gitlab.notes[0]?.body ?? "";
+    expect(before).not.toContain("Run history");
+    const reply = await s.run("completed", 5, undefined, null, "reply");
+    await call(s, reply, 0.005);
+
+    const synced = await syncRunHistory(
+      s.sql,
+      s.context,
+      {
+        id: reply,
+        changeRequestId: s.changeRequestId,
+        kind: "reply",
+        state: "completed",
+        headSha: head,
+      },
+      await runCost(s.sql, { id: reply, changeRequestId: s.changeRequestId }),
+    );
+
+    expect(synced.ok).toBe(true);
+    const after = s.gitlab.notes[0]?.body ?? "";
+    const history = after.indexOf("<details><summary>Run history");
+    expect(history).toBeGreaterThan(0);
+    expect(after.indexOf("<sub>crunch-it")).toBeGreaterThan(history);
+    expect(after).toMatch(
+      /\| 2 \| [^|]+\| reply `a71d2c0f` \| ✅ completed \|/,
+    );
+    expect(after.slice(0, history)).toBe(
+      before.slice(0, before.indexOf("<sub>")),
+    );
+  });
+
+  it("creates no Status Comment when the Change Request has none", async () => {
+    const s = await setup();
+    const reply = await s.run("completed", 5, undefined, null, "reply");
+    await call(s, reply, 0.005);
+
+    const synced = await syncRunHistory(
+      s.sql,
+      s.context,
+      {
+        id: reply,
+        changeRequestId: s.changeRequestId,
+        kind: "reply",
+        state: "completed",
+        headSha: head,
+      },
+      await runCost(s.sql, { id: reply, changeRequestId: s.changeRequestId }),
+    );
+
+    expect(synced.ok).toBe(true);
+    expect(s.gitlab.notes).toEqual([]);
   });
 });
