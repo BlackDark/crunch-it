@@ -270,6 +270,15 @@ describe("Change Request and Run details", () => {
         error: "timeout",
       },
     );
+    const capped = await e.run(
+      await e.changeRequest(app),
+      "2026-12-02T10:00:00Z",
+      [],
+      {
+        state: "budget_exceeded",
+        error: "turn cap of 8 per discussion reached",
+      },
+    );
     const hidden = await e.run(
       await e.changeRequest(web),
       "2026-12-02T10:00:00Z",
@@ -289,6 +298,10 @@ describe("Change Request and Run details", () => {
     expect(await runDetail(e.sql, e.projects, recovered)).toMatchObject({
       error: "timeout",
       errorFromEarlierAttempt: true,
+    });
+    expect(await runDetail(e.sql, e.projects, capped)).toMatchObject({
+      error: "turn cap of 8 per discussion reached",
+      errorFromEarlierAttempt: false,
     });
     expect((await runDetail(e.sql, e.projects, hidden))?.error).toBe(null);
     expect(await runDetail(e.sql, [app], hidden)).toBe(undefined);

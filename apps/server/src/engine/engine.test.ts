@@ -798,6 +798,86 @@ describe("replies", () => {
       },
     });
   });
+
+  const reads = (n: number) =>
+    Array.from({ length: n }, () => ({
+      toolCalls: [{ name: "list_threads", args: {} }],
+    }));
+
+  it("applies the turn cap per discussion, so three answers of three turns fit a cap of 3", async () => {
+    const answer = (text: string) => [
+      ...reads(1),
+      { toolCalls: [submitted(text)] },
+      { text: "done" },
+    ];
+    const { model, request, env } = await setup(
+      {
+        replies: [...answer("One."), ...answer("Two."), ...answer("Three.")],
+      },
+      {
+        kind: "reply",
+        discussionIds: ["d-1", "d-2", "d-3"],
+        caps: { maxTurns: 3, maxTokens: 1_000_000 },
+      },
+      sampleSnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        replies: [
+          { discussionId: "d-1", text: "One." },
+          { discussionId: "d-2", text: "Two." },
+          { discussionId: "d-3", text: "Three." },
+        ],
+      },
+    });
+    expect(model.requests).toHaveLength(9);
+  });
+
+  it("keeps the replies already submitted when one discussion runs out of turns, and goes on with the next", async () => {
+    const { request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [submitted("One.")] },
+          { text: "done" },
+          ...reads(3),
+          { toolCalls: [submitted("Three.")] },
+          { text: "done" },
+        ],
+      },
+      {
+        kind: "reply",
+        discussionIds: ["d-1", "d-2", "d-3"],
+        caps: { maxTurns: 3, maxTokens: 1_000_000 },
+      },
+      sampleSnapshot,
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "budget_exceeded",
+        message:
+          "turn cap of 3 per discussion reached before 1 of 3 discussions got a reply",
+        replies: [
+          { discussionId: "d-1", text: "One." },
+          { discussionId: "d-3", text: "Three." },
+        ],
+      },
+    });
+  });
 });
 
 describe("model errors", () => {
