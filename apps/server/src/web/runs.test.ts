@@ -5,6 +5,7 @@ import { claimNext } from "../scheduling/claim.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import type { VisibleProject } from "./access.ts";
 import {
+  acknowledgeRun,
   activeRuns,
   attentionRuns,
   type FinishedQuery,
@@ -385,5 +386,82 @@ describe("finished Runs", () => {
 
     expect(attention.total).toBe(6);
     expect(attention.runs.map((r) => r.id)).toEqual(recent.slice(0, 5));
+  });
+});
+
+describe("acknowledging a Run", () => {
+  const maintainer = async () => 40;
+
+  it("hides it from Needs attention for everyone, lists it as acknowledged, and shows it again after undo", async () => {
+    const e = await estate();
+    const cr = await e.changeRequest(e.app);
+    const handled = await e.run(cr, { state: "failed", dueInMs: 0 });
+    const open = await e.run(cr, { state: "budget_exceeded", dueInMs: 0 });
+    const now = new Date();
+    const listed = async (acknowledged: boolean) =>
+      (
+        await finishedRuns(e.sql, [e.app], {
+          since: new Date(now.getTime() - 86_400_000),
+          until: new Date(now.getTime() + 60_000),
+          attention: true,
+          acknowledged,
+          page: 1,
+        })
+      ).rows.map((r) => ({ id: r.id, by: r.acknowledgedBy }));
+
+    expect(
+      await acknowledgeRun(e.sql, [e.app], maintainer, handled, "ada"),
+    ).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    await acknowledgeRun(e.sql, [e.app], maintainer, handled, "bob");
+
+    expect(
+      (await attentionRuns(e.sql, [e.app], now)).runs.map((r) => r.id),
+    ).toEqual([open]);
+    expect(await listed(false)).toEqual([{ id: open, by: null }]);
+    expect(await listed(true)).toEqual([{ id: handled, by: "ada" }]);
+
+    await acknowledgeRun(e.sql, [e.app], maintainer, handled, null);
+    expect((await attentionRuns(e.sql, [e.app], now)).total).toBe(2);
+  });
+
+  it("refuses a Developer, a Run of a hidden Project and a Run that needs no attention", async () => {
+    const e = await estate();
+    const failedWeb = await e.run(await e.changeRequest(e.web), {
+      state: "failed",
+      dueInMs: 0,
+    });
+    const failedSecret = await e.run(await e.changeRequest(e.secret), {
+      state: "failed",
+      dueInMs: 0,
+    });
+    const completed = await e.run(await e.changeRequest(e.app), {
+      state: "completed",
+      dueInMs: 0,
+    });
+
+    expect(
+      await acknowledgeRun(e.sql, [e.web], maintainer, failedWeb, "dev"),
+    ).toEqual({
+      ok: false,
+      error: "forbidden",
+    });
+    expect(
+      await acknowledgeRun(
+        e.sql,
+        [e.app, e.web],
+        maintainer,
+        failedSecret,
+        "ada",
+      ),
+    ).toEqual({ ok: false, error: "not found" });
+    expect(
+      await acknowledgeRun(e.sql, [e.app], maintainer, completed, "ada"),
+    ).toEqual({
+      ok: false,
+      error: "not needing attention",
+    });
   });
 });

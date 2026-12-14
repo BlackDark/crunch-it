@@ -4,6 +4,7 @@ import { changeRequestUrl } from "../publishing/forge-context.ts";
 import { modelCallGroups } from "../usage/model-usage.ts";
 import { authorFilter } from "../usage/usage.ts";
 import { editLevel, type VisibleProject } from "./access.ts";
+import { needsAttention } from "./attention.ts";
 
 export const changeRequestSorts = [
   "cost",
@@ -295,6 +296,9 @@ export async function runDetail(
       startedAt: Date | null;
       finishedAt: Date | null;
       error: string | null;
+      attention: boolean;
+      acknowledgedAt: Date | null;
+      acknowledgedBy: string | null;
       changeRequestId: string;
       iid: number;
       title: string | null;
@@ -305,6 +309,8 @@ export async function runDetail(
     select r.id, r.kind, r.state, r.stop_reason as "stopReason", r.attempt,
       r.max_attempts as "maxAttempts", r.created_at as "createdAt",
       r.started_at as "startedAt", r.finished_at as "finishedAt", r.error,
+      ${needsAttention(sql)} as attention, r.acknowledged_at as "acknowledgedAt",
+      r.acknowledged_by as "acknowledgedBy",
       cr.id as "changeRequestId", cr.iid, cr.title, p.id as "projectId",
       p.path as "projectPath"
     from run r
@@ -353,6 +359,14 @@ export async function runDetail(
     triggers: triggers.map((t) => t.kind),
     error: seesErrors && error !== null ? error : null,
     errorFromEarlierAttempt: errorOfEarlierAttempt.has(run.state),
+    /** Set for a Run that needs attention: who acknowledged it, and whether this viewer may. */
+    attention: run.attention
+      ? {
+          acknowledgedAt: run.acknowledgedAt,
+          acknowledgedBy: run.acknowledgedBy,
+          canAcknowledge: seesErrors,
+        }
+      : null,
     changeRequest: { id: Number(changeRequestId), iid, title },
     project: { id: Number(projectId), path: projectPath },
     findings: findings.map((f) => ({ ...f, id: Number(f.id) })),

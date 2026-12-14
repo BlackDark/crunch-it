@@ -33,6 +33,7 @@ import {
   ErrorCard,
   ErrorState,
   FilteredEmptyState,
+  InlineError,
 } from "../../components/states.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
@@ -56,6 +57,7 @@ import {
 } from "../../lib/labels.ts";
 import { ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
+import { useAcknowledgeRuns } from "../../lib/run-actions.ts";
 import { m } from "../../paraglide/messages.js";
 
 const states = [
@@ -76,6 +78,7 @@ export const Route = createFileRoute("/_app/runs/")({
     state: z.enum(states).optional().catch(undefined),
     stopReason: z.enum(stopReasons).optional().catch(undefined),
     attention: z.boolean().optional().catch(undefined),
+    acknowledged: z.boolean().optional().catch(undefined),
     author: z.string().min(1).optional().catch(undefined),
     page: z.number().int().positive().default(1).catch(1),
   }),
@@ -299,8 +302,24 @@ function FinishedRuns() {
     state: search().state,
     stopReason: search().stopReason,
     attention: search().attention === true,
+    acknowledged: search().attention === true && search().acknowledged === true,
     page: search().page,
   });
+  const acknowledge = useAcknowledgeRuns();
+  const editable = () =>
+    new Set(
+      projects
+        .projects()
+        .filter((p) => p.canEdit)
+        .map((p) => p.id),
+    );
+  /** The listed Runs this viewer may acknowledge, or take back with the toggle on. */
+  const actionable = () =>
+    list.isSuccess
+      ? list.data.rows
+          .filter((run) => editable().has(run.project.id))
+          .map((run) => run.id)
+      : [];
   const list = useQuery(() => finishedQuery(query()));
   const filtered = () =>
     Boolean(
@@ -313,6 +332,8 @@ function FinishedRuns() {
   // Every filter starts again on the first page.
   const filter = (change: Record<string, unknown>) =>
     navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
+  /** The acknowledged Runs leave the list, so the page they were on may now be past its end. */
+  const backToFirstPage = () => filter({});
 
   return (
     <Card>
@@ -344,7 +365,10 @@ function FinishedRuns() {
           aria-pressed={search().attention ? "true" : "false"}
           class="col-span-2 aria-pressed:bg-critical/10 aria-pressed:ring-critical/30"
           onClick={() =>
-            filter({ attention: search().attention ? undefined : true })
+            filter({
+              attention: search().attention ? undefined : true,
+              acknowledged: undefined,
+            })
           }
         >
           <Icon
@@ -359,6 +383,41 @@ function FinishedRuns() {
             <Icon icon={X} class="size-3.5 text-ink-3" />
           </Show>
         </Button>
+        <Show when={search().attention}>
+          <Button
+            variant="secondary"
+            aria-pressed={search().acknowledged ? "true" : "false"}
+            class="aria-pressed:bg-raised aria-pressed:ring-line-strong"
+            onClick={() =>
+              filter({ acknowledged: search().acknowledged ? undefined : true })
+            }
+          >
+            {m.runs_acknowledged()}
+          </Button>
+          <Show when={actionable().length > 0}>
+            <Button
+              variant="secondary"
+              disabled={acknowledge.isPending}
+              onClick={() =>
+                acknowledge
+                  .mutate({
+                    ids: actionable(),
+                    acknowledged: !search().acknowledged,
+                  })
+                  .finally(backToFirstPage)
+                  .catch(() => {})
+              }
+            >
+              {search().acknowledged
+                ? m.runs_unacknowledge_shown({ count: actionable().length })
+                : m.runs_acknowledge_shown({ count: actionable().length })}
+            </Button>
+          </Show>
+          <InlineError
+            error={acknowledge.isError ? acknowledge.error : undefined}
+            class="col-span-2"
+          />
+        </Show>
         <Select
           label={m.col_state()}
           value={search().state ?? "all"}
@@ -430,6 +489,7 @@ function FinishedRuns() {
                         state: undefined,
                         stopReason: undefined,
                         attention: undefined,
+                        acknowledged: undefined,
                         author: undefined,
                       })
                     }

@@ -206,6 +206,9 @@ export const run = pgTable(
     ),
     stopReason: text("stop_reason"),
     error: text("error"),
+    /** A Maintainer marked this Run that needs attention as handled. */
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    acknowledgedBy: text("acknowledged_by"),
     createdAt: createdAt(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

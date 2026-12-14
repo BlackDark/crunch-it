@@ -232,6 +232,7 @@ export const finishedQuery = (
     state?: FinishedState;
     stopReason?: RunStopReason;
     attention: boolean;
+    acknowledged?: boolean;
     page: number;
   },
 ) =>
@@ -247,6 +248,7 @@ export const finishedQuery = (
               ? {}
               : { stopReason: query.stopReason }),
             ...(query.attention ? { attention: "true" } : {}),
+            ...(query.acknowledged ? { acknowledged: "true" } : {}),
             page: String(query.page),
           },
         }),
@@ -330,6 +332,15 @@ export const restoreReset = (resetId: number) =>
   read<{ restored: number; overCap: number }>(
     api.resets[":id"].restore.$post({ param: { id: String(resetId) } }),
   );
+
+/** Marks a Run that needs attention as handled, or takes the mark back. */
+export const acknowledgeRun = (id: number, acknowledged: boolean) => {
+  const route = api.runs[":id"].acknowledge;
+  const param = { param: { id: String(id) } };
+  return read<{ ok: true }>(
+    acknowledged ? route.$post(param) : route.$delete(param),
+  );
+};
 
 export const changeLearning = (id: number, action: LearningAction) =>
   read<{ ok: true }>(
