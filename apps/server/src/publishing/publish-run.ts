@@ -11,6 +11,7 @@ import {
 } from "@crunch-it/core";
 import type postgres from "postgres";
 import type { Sql } from "../db/client.ts";
+import type { RunReport } from "../engine/client.ts";
 import type { GitlabResult } from "../forge/gitlab.ts";
 import { webLearningUrl } from "../learnings/learning-command.ts";
 import { markApplied } from "../learnings/learning-store.ts";
@@ -56,9 +57,52 @@ export type ReplyRunPlan = {
   replies: Reply[];
   /** Learnings the replies applied; unset in older plans. */
   appliedLearnings?: number[];
+  /** The cap that stopped the Run before it answered every discussion. */
+  cap?: string;
 };
 /** What a Run in `publishing` stores, so another pod can resume it. */
 export type RunPlan = ReviewRunPlan | ReplyRunPlan;
+
+type ReplyReport = Pick<
+  RunReport,
+  "stopReason" | "message" | "replies" | "appliedLearnings"
+>;
+
+/**
+ * The plan of a reply Run: the replies the engine submitted, also when a cap
+ * stopped it, and a stop note in each `triggered` discussion left without one,
+ * so no note that asked goes unanswered. Unset when there is nothing to post.
+ */
+export function replyPlan(
+  report: ReplyReport,
+  triggered: string[],
+  botUsername: string | null,
+): ReplyRunPlan | undefined {
+  const capped = report.stopReason === "budget_exceeded";
+  if (report.stopReason !== "completed" && !capped) return undefined;
+  const answered = new Set(report.replies.map((r) => r.discussionId));
+  const stopNotes = capped
+    ? triggered
+        .filter((discussionId) => !answered.has(discussionId))
+        .map((discussionId) => ({
+          discussionId,
+          text: replyStopNote(botUsername),
+        }))
+    : [];
+  const replies = [...report.replies, ...stopNotes];
+  if (replies.length === 0) return undefined;
+  return {
+    kind: "reply",
+    replies,
+    appliedLearnings: report.appliedLearnings,
+    ...(capped ? { cap: report.message } : {}),
+  };
+}
+
+function replyStopNote(botUsername: string | null) {
+  const ask = botUsername ? `\`@${botUsername} <question>\`` : "a new mention";
+  return `I stopped before I could answer this one: the reply Run reached its budget. Ask again with ${ask}.`;
+}
 
 export type Published = { outcome: RunOutcome; notice?: string };
 
@@ -412,5 +456,13 @@ export async function publishPlan(
   if (!posted.ok) return failure(posted);
   if (deps.host.learningsAllowed)
     await markApplied(deps.sql, plan.appliedLearnings ?? []);
+  if (plan.cap !== undefined)
+    return {
+      outcome: {
+        state: "budget_exceeded",
+        stopReason: "budget_exceeded",
+        error: plan.cap,
+      },
+    };
   return { outcome: { state: "completed" } };
 }

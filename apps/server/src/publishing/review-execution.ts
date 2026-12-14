@@ -44,6 +44,7 @@ import {
   publishPlan,
   type ReviewPolicy,
   type RunPlan,
+  replyPlan,
   stageReview,
 } from "./publish-run.ts";
 import { reconcilePending } from "./reconcile.ts";
@@ -102,47 +103,69 @@ async function publish(
   control: RunControl,
   view: RunState,
 ): Promise<RunOutcome | undefined> {
+  if (run.kind === "reply")
+    return publishReplyRun(deps, context, run, report, {
+      lease,
+      control,
+      view,
+    });
   if (report.stopReason !== "completed") return undefined;
-  if (run.kind === "reply" && report.replies.length === 0) return undefined;
-  let plan: RunPlan | undefined;
-  if (run.kind === "reply") {
-    plan = await control.startPublishing(async () => ({
-      kind: "reply" as const,
-      replies: report.replies,
-      appliedLearnings: report.appliedLearnings,
-    }));
-  } else {
-    if (report.verifyError !== undefined)
-      view.notices.push(
-        `Finding verification was skipped (${report.verifyError}); unverified Findings were published.`,
-      );
-    const findings = await fingerprintFindings(
-      context,
-      { headSha: prepared.headSha, baseSha: prepared.refs.base_sha },
-      report.findings,
+  if (report.verifyError !== undefined)
+    view.notices.push(
+      `Finding verification was skipped (${report.verifyError}); unverified Findings were published.`,
     );
-    if (!findings.ok) return { state: "failed", error: findings.error };
-    plan = await control.startPublishing((tx) =>
-      stageReview(tx, run, {
-        headSha: prepared.headSha,
-        targetBranch: prepared.targetBranch,
-        diffs: prepared.diffs,
-        touchedPaths: prepared.touchedPaths,
-        policy: configured.policy,
-        findings: findings.value,
-        select: (fresh) => selectFindings(configured.runConfig.config, fresh),
-        resolutions: report.resolutions,
-        walkthrough: report.walkthrough,
-        guide: report.guide,
-        effortLabels: configured.runConfig.config.labels.effort,
-        learnings: {
-          applied: report.appliedLearnings,
-          proposals: report.proposals,
-          offered: configured.learnings.dismissedFindings.map((f) => f.id),
-        },
-      }),
-    );
-  }
+  const findings = await fingerprintFindings(
+    context,
+    { headSha: prepared.headSha, baseSha: prepared.refs.base_sha },
+    report.findings,
+  );
+  if (!findings.ok) return { state: "failed", error: findings.error };
+  const plan = await control.startPublishing((tx) =>
+    stageReview(tx, run, {
+      headSha: prepared.headSha,
+      targetBranch: prepared.targetBranch,
+      diffs: prepared.diffs,
+      touchedPaths: prepared.touchedPaths,
+      policy: configured.policy,
+      findings: findings.value,
+      select: (fresh) => selectFindings(configured.runConfig.config, fresh),
+      resolutions: report.resolutions,
+      walkthrough: report.walkthrough,
+      guide: report.guide,
+      effortLabels: configured.runConfig.config.labels.effort,
+      learnings: {
+        applied: report.appliedLearnings,
+        proposals: report.proposals,
+        offered: configured.learnings.dismissedFindings.map((f) => f.id),
+      },
+    }),
+  );
+  return publishStaged(deps, context, run, plan, { lease, view });
+}
+
+/**
+ * Publishes the reply plan of a finished or capped reply Run; the plan keeps
+ * the cap, so the Run ends `budget_exceeded` also when another pod resumes
+ * its publishing.
+ */
+async function publishReplyRun(
+  deps: ReviewExecutionDeps,
+  context: ForgeContext,
+  run: ClaimedRun,
+  report: RunReport,
+  {
+    lease,
+    control,
+    view,
+  }: { lease: Lease; control: RunControl; view: RunState },
+): Promise<RunOutcome | undefined> {
+  const triggered =
+    report.stopReason === "budget_exceeded"
+      ? await triggeredDiscussions(deps.sql, run.id)
+      : [];
+  const planned = replyPlan(report, triggered, context.botUsername);
+  if (!planned) return undefined;
+  const plan = await control.startPublishing(async () => planned);
   return publishStaged(deps, context, run, plan, { lease, view });
 }
 
