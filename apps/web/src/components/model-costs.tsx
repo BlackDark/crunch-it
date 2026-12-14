@@ -1,17 +1,13 @@
 import { useQuery } from "@tanstack/solid-query";
 import { ChevronRight } from "lucide";
 import { createSignal, For, Loading, Show } from "solid-js";
-import {
-  type ModelRow,
-  modelsQuery,
-  tokensOf,
-  type UsageWindow,
-} from "../lib/api.ts";
+import { type ModelRow, modelsQuery, type UsageWindow } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
-import { compact, cost, count, percent } from "../lib/format.ts";
+import { cost, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { EmptyLine, EmptyState } from "./states.tsx";
+import { TokenTotal } from "./token-total.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -189,7 +185,7 @@ export function ModelCostView(props: {
                       </td>
                     </Show>
                     <td class="px-3 py-2.5 text-right text-ink-2 max-md:hidden">
-                      {compact(tokensOf(row()))}
+                      <TokenTotal row={row()} />
                     </td>
                     <td class="px-3 py-2.5 text-right max-lg:hidden">
                       <ShareBar share={share(row())} />
@@ -222,7 +218,7 @@ export function ModelCostView(props: {
                             </td>
                           </Show>
                           <td class="px-3 py-2 text-right max-md:hidden">
-                            {compact(tokensOf(pair()))}
+                            <TokenTotal row={pair()} />
                           </td>
                           <td class="px-3 py-2 text-right max-lg:hidden">
                             <ShareBar share={share(pair())} />

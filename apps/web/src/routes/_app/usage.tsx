@@ -40,6 +40,7 @@ import {
   ErrorCard,
   FilteredEmptyState,
 } from "../../components/states.tsx";
+import { TokenTotal } from "../../components/token-total.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Segmented } from "../../components/ui/segmented.tsx";
@@ -554,7 +555,7 @@ function UsageTable(props: {
             <tr>
               {header("key", keyLabel(), "left", 2)}
               {header("runs", m.col_runs(), "right", 2)}
-              <GroupHeader span={4} hidden="max-xl:hidden">
+              <GroupHeader span={5} hidden="max-xl:hidden">
                 {m.col_tokens()}
               </GroupHeader>
               <GroupHeader span={1} hidden="xl:hidden">
@@ -574,7 +575,12 @@ function UsageTable(props: {
             <tr>
               <PartHeader hidden="max-xl:hidden">{m.col_input()}</PartHeader>
               <PartHeader hidden="max-xl:hidden">{m.col_output()}</PartHeader>
-              <PartHeader hidden="max-xl:hidden">{m.col_cache()}</PartHeader>
+              <PartHeader hidden="max-xl:hidden">
+                {m.col_cache_read()}
+              </PartHeader>
+              <PartHeader hidden="max-xl:hidden">
+                {m.col_cache_write()}
+              </PartHeader>
               {header("tokens", m.col_total())}
               <PartHeader hidden="max-lg:hidden">{m.col_open()}</PartHeader>
               <PartHeader hidden="max-lg:hidden">{m.col_fixed()}</PartHeader>
@@ -607,12 +613,13 @@ function UsageTable(props: {
                     {compact(row().tokens_output)}
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
-                    {compact(
-                      row().tokens_cache_read + row().tokens_cache_write,
-                    )}
+                    {compact(row().tokens_cache_read)}
+                  </td>
+                  <td class="px-3 py-2.5 text-right text-ink-2 max-xl:hidden">
+                    {compact(row().tokens_cache_write)}
                   </td>
                   <td class="px-3 py-2.5 text-right">
-                    {compact(tokensOf(row()))}
+                    <TokenTotal row={row()} />
                   </td>
                   <td class="px-3 py-2.5 text-right text-ink-2 max-lg:hidden">
                     {count(row().findings_open)}
