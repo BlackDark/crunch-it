@@ -369,6 +369,22 @@ function trackUsage(
   });
 }
 
+/**
+ * A reply Run's turn cap holds per discussion it answers, as each
+ * discussion's phase cap. The Run's own cap stays one turn above their sum,
+ * since it trips on reaching its value and the phase caps bind first.
+ */
+function withReplyTurns(start: EngineStartParsed): EngineStartParsed {
+  if (start.kind !== "reply") return start;
+  return {
+    ...start,
+    caps: {
+      ...start.caps,
+      maxTurns: start.caps.maxTurns * start.discussionIds.length + 1,
+    },
+  };
+}
+
 const verifyMaxTurns = 15;
 const walkthroughReserveTurns = 2;
 const walkthroughReserveTokens = 8_000;
@@ -543,7 +559,8 @@ export async function executeRun(input: unknown, emit: Emit) {
       message,
       ...(modelError ? { modelError } : {}),
     });
-  const start = engineStartSchema.parse(input);
+  const parsed = engineStartSchema.parse(input);
+  const start = withReplyTurns(parsed);
   const snapshot = readSnapshot(join(start.runDir, "snapshot"));
   const built = await createSession(start);
   const reviews = start.kind !== "reply";
@@ -573,7 +590,7 @@ export async function executeRun(input: unknown, emit: Emit) {
         ]
       : []),
     ...learningTools(snapshot, emit, reviews),
-    ...(reviews ? [] : replyTools(() => answering, replies)),
+    ...(reviews ? [] : replyTools(() => answering, replies, emit)),
   ];
   const budget: RunBudget = { turns: 0, tokens: 0 };
   const askSession = async (
@@ -872,26 +889,48 @@ export async function executeRun(input: unknown, emit: Emit) {
       return end("completed", reviewMessage);
     }
 
+    const perDiscussionTurns = parsed.caps.maxTurns;
+    let unanswered = 0;
     for (const discussionId of start.discussionIds) {
       answering = discussionId;
-      const reply = await askSession(
-        activeSession as AgentSession,
-        activePhase,
-        withLearnings(
-          `${prompt(snapshot.config, "reply", { language, discussionId })}\n\n${replyRule}`,
-          snapshot,
-        ),
-      );
-      if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
-      if (!reply.ok) return end("error", reply.error, reply.modelError);
+      const discussionCap: PhaseCap = {
+        maxTurns: perDiscussionTurns,
+        turns: 0,
+        tokens: 0,
+      };
+      activePhaseCap = discussionCap;
+      let reply: Awaited<ReturnType<typeof askSession>>;
+      try {
+        reply = await askSession(
+          activeSession as AgentSession,
+          activePhase,
+          withLearnings(
+            `${prompt(snapshot.config, "reply", { language, discussionId })}\n\n${replyRule}`,
+            snapshot,
+          ),
+        );
+      } finally {
+        activePhaseCap = undefined;
+      }
       const text = replies.get(discussionId);
+      if (budget.exceeded) return end("budget_exceeded", budget.exceeded);
+      if (discussionCap.exceeded) {
+        // The worker answers a discussion left without a reply with a stop note.
+        if (text === undefined) unanswered += 1;
+        continue;
+      }
+      if (!reply.ok) return end("error", reply.error, reply.modelError);
       if (text === undefined)
         return end(
           "error",
           `the model answered discussion ${discussionId} without calling submit_reply`,
         );
-      emit({ version: 1, type: "reply", discussionId, text });
     }
+    if (unanswered > 0)
+      return end(
+        "budget_exceeded",
+        `turn cap of ${perDiscussionTurns} per discussion reached before ${unanswered} of ${start.discussionIds.length} discussions got a reply`,
+      );
     return end("completed", "");
   } finally {
     activeSession?.dispose();

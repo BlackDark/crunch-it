@@ -36,15 +36,14 @@ const published = ["open", "fixed", "dismissed"] as const;
 
 /**
  * States in which `run.error` survives from an earlier attempt: it is never
- * cleared, so it belongs to the Run's end only when the Run failed or waits
- * for a retry.
+ * cleared, so it belongs to the Run's end only when the Run failed, waits for
+ * a retry, or stopped at a cap, which stores the cap it reached.
  */
 const errorOfEarlierAttempt = new Set([
   "completed",
   "skipped",
   "cancelled",
   "superseded",
-  "budget_exceeded",
   "running",
   "publishing",
 ]);

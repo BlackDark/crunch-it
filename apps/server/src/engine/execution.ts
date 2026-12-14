@@ -257,7 +257,10 @@ export function engineExecution(
       return {
         state: outcomes[stopReason],
         stopReason: stopReason === "completed" ? undefined : stopReason,
-        error: stopReason === "error" ? message : undefined,
+        error:
+          stopReason === "error" || stopReason === "budget_exceeded"
+            ? message
+            : undefined,
       };
     } finally {
       await prepared.value.release();

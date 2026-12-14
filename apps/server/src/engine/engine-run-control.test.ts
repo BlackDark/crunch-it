@@ -41,6 +41,40 @@ describe("engine run control", () => {
     });
   });
 
+  it("keeps a reply submitted before an abort on its closing turn", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [{ name: "submit_reply", args: { text: "An answer." } }],
+          },
+          { text: "never sent", delayMs: 30_000 },
+        ],
+      },
+      { kind: "reply", discussionIds: ["d-1"] },
+      sampleSnapshot,
+    );
+    const controller = new AbortController();
+
+    const running = runEngine({
+      start: request,
+      connect: childProcess(env),
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
+      timeout: 15_000,
+    });
+    controller.abort();
+
+    expect(await running).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "cancelled",
+        replies: [{ discussionId: "d-1", text: "An answer." }],
+      },
+    });
+  });
+
   it("sends a role on a named provider to that provider's model through its baseUrl", async () => {
     const { model, request, env } = await setup({
       replies: [{ text: "done" }, { text: "Walkthrough." }],

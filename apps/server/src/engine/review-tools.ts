@@ -363,11 +363,13 @@ export function judgeTools(
 /**
  * `submit_reply` for reply Runs: the text it receives is posted as is, so the
  * answer does not depend on what the model writes around it. The engine asks
- * about one discussion at a time, and the tool answers that one, once.
+ * about one discussion at a time, and the tool answers that one, once. The
+ * reply is emitted right away, so a cap reached on a later turn keeps it.
  */
 export function replyTools(
   current: () => string | undefined,
   replies: Map<string, string>,
+  emit: Emit,
 ): AnyTool[] {
   return [
     tool({
@@ -381,7 +383,10 @@ export function replyTools(
         }),
       run: ({ text }) => {
         const discussionId = current();
-        if (discussionId !== undefined) replies.set(discussionId, text);
+        if (discussionId !== undefined) {
+          replies.set(discussionId, text);
+          emit({ version: 1, type: "reply", discussionId, text });
+        }
         return "Reply recorded. You are done.";
       },
     }),
