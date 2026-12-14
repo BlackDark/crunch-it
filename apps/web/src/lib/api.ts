@@ -150,6 +150,21 @@ export const tokensOf = (row: {
   row.tokens_cache_read +
   row.tokens_cache_write;
 
+/**
+ * Cache reads over the input-side tokens (input, cache read and cache write):
+ * how much of the prompt the model read from its cache. Unset when the row
+ * has no input-side tokens.
+ */
+export const cacheReadShare = (row: {
+  tokens_input: number;
+  tokens_cache_read: number;
+  tokens_cache_write: number;
+}) => {
+  const inputSide =
+    row.tokens_input + row.tokens_cache_read + row.tokens_cache_write;
+  return inputSide === 0 ? undefined : row.tokens_cache_read / inputSide;
+};
+
 export const runsOf = (row: UsageRow) =>
   row.runs_review + row.runs_full_review + row.runs_reply + row.runs_cleanup;
 
