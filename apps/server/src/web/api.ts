@@ -19,6 +19,7 @@ import {
 } from "../usage/usage.ts";
 import {
   editLevel,
+  liveRole,
   type Viewer,
   type VisibleProject,
   viewerOf,
@@ -47,6 +48,8 @@ import {
 } from "./learnings.ts";
 import { dayMs, overviewOf } from "./overview.ts";
 import {
+  type AcknowledgeError,
+  acknowledgeRun,
   activeRuns,
   finishedRuns,
   finishedStates,
@@ -97,10 +100,18 @@ const finishedParams = range.extend({
   state: z.enum(finishedStates).optional(),
   stopReason: z.enum(runStopReasons).optional(),
   attention: z.stringbool().default(false),
+  acknowledged: z.stringbool().default(false),
   author,
   page,
 });
 const rowId = z.object({ id: z.coerce.number().int().positive() });
+
+const acknowledgeStatus = {
+  "not found": 404,
+  forbidden: 403,
+  "not needing attention": 409,
+  "no forge answer": 503,
+} as const satisfies Record<AcknowledgeError, number>;
 
 /** A JSON body; a refusal names the first problem, like every other error. */
 const json = <T extends z.ZodType>(schema: T) =>
@@ -331,6 +342,24 @@ export function webApi(deps: WebApiDeps) {
           if (!detail) return c.json({ error: "not found" }, 404);
           return c.json(detail);
         })
+        .on(
+          ["POST", "DELETE"],
+          "/runs/:id/acknowledge",
+          zValidator("param", rowId),
+          async (c) => {
+            const viewer = c.get("viewer");
+            const done = await acknowledgeRun(
+              sql,
+              await projectsOf(viewer),
+              (projectId) => liveRole(access, viewer, projectId),
+              c.req.valid("param").id,
+              c.req.method === "POST" ? viewer.username : null,
+            );
+            if (done.ok) return c.json({ ok: true });
+            const status = acknowledgeStatus[done.error];
+            return c.json({ error: done.error }, status);
+          },
+        )
         .get("/projects/:id", zValidator("param", rowId), async (c) => {
           const viewer = c.get("viewer");
           const projects = await projectsOf(viewer);

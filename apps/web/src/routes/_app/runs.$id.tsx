@@ -10,7 +10,8 @@ import { ArrowLink, BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
 import { QueueReason } from "../../components/queue-reason.tsx";
 import { RunStateBadge, SeverityBadge } from "../../components/run-state.tsx";
-import { EmptyLine } from "../../components/states.tsx";
+import { EmptyLine, InlineError } from "../../components/states.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { activeRunStates, runQuery } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
@@ -24,6 +25,7 @@ import {
   stopReasonWhy,
   triggerLabel,
 } from "../../lib/labels.ts";
+import { useAcknowledgeRuns } from "../../lib/run-actions.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/runs/$id")({
@@ -186,6 +188,11 @@ function RunBody() {
             />
           )}
         </Show>
+        <Show when={run.data.attention}>
+          {(attention) => (
+            <RunAttention id={run.data.id} attention={attention()} />
+          )}
+        </Show>
         <Facts items={facts()} />
         <Show when={showEmpty() || run.data.findings.length > 0}>
           <Card>
@@ -270,6 +277,42 @@ const tones = {
 };
 
 /** A note above the Run's facts: why it failed or stopped. */
+/** Whether someone handled this Run that needs attention, and the button to say so or take it back. */
+function RunAttention(props: {
+  id: number;
+  attention: {
+    acknowledgedAt: string | null;
+    acknowledgedBy: string | null;
+    canAcknowledge: boolean;
+  };
+}) {
+  const acknowledge = useAcknowledgeRuns();
+  const done = () => props.attention.acknowledgedAt !== null;
+  const toggle = () =>
+    acknowledge.mutate({ ids: [props.id], acknowledged: !done() });
+  return (
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-card px-4 py-3 ring-1 ring-line ring-inset sm:px-5">
+      <p class="text-sm text-ink-2">
+        {done()
+          ? m.run_acknowledged({
+              by: props.attention.acknowledgedBy ?? m.author_unknown(),
+              at: date(props.attention.acknowledgedAt ?? ""),
+            })
+          : m.run_needs_attention()}
+      </p>
+      <Show when={props.attention.canAcknowledge}>
+        <Button size="sm" disabled={acknowledge.isPending} onClick={toggle}>
+          {done() ? m.run_acknowledge_undo() : m.run_acknowledge()}
+        </Button>
+      </Show>
+      <InlineError
+        error={acknowledge.isError ? acknowledge.error : undefined}
+        class="basis-full"
+      />
+    </div>
+  );
+}
+
 function RunNotice(
   props: ParentProps<{
     tone: keyof typeof tones;

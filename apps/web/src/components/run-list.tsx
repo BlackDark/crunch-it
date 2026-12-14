@@ -3,6 +3,7 @@ import { For, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import { cost, dateTime } from "../lib/format.ts";
 import { findingsCount, runKindLabel, stopReasonNote } from "../lib/labels.ts";
+import { m } from "../paraglide/messages.js";
 import { ChangeRequestTitle } from "./change-request-title.tsx";
 import { ProjectPath } from "./project-path.tsx";
 import { useQueueReason } from "./queue-reason.tsx";
@@ -98,6 +99,9 @@ type RunRow = {
   state: string;
   stopReason: string | null;
   createdAt: string;
+  /** Shown when set: who took the Run off the attention list, and when. */
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
   cost: number;
   costIsLowerBound: boolean;
   findings?: number;
@@ -124,6 +128,18 @@ function RunListRow(props: { run: RunRow }) {
         ? [{ path: props.run.project.path, class: "max-sm:hidden" }]
         : []),
       { text: dateTime(props.run.createdAt) },
+      ...(props.run.acknowledgedAt
+        ? [
+            {
+              text: m.runs_acknowledged_by({
+                by: props.run.acknowledgedBy ?? m.author_unknown(),
+                at: dateTime(props.run.acknowledgedAt),
+              }),
+              class: "text-ink-2",
+              shrink: true,
+            },
+          ]
+        : []),
       ...((props.run.findings ?? 0) > 0
         ? [{ text: findingsCount(props.run.findings ?? 0) }]
         : []),

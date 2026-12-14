@@ -1423,3 +1423,84 @@ describe("web Runs page", () => {
     ).toBe(400);
   });
 });
+
+describe("web Run acknowledgement", () => {
+  async function failedRun(s: Setup, project: string) {
+    const [cr] = await s.sql<{ id: string }[]>`
+      insert into change_request (project_id, iid, state)
+      values (${s.projects[project] ?? 0}, 1, 'opened') returning id`;
+    const [run] = await s.sql<{ id: string }[]>`
+      insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+      values (${cr?.id ?? 0}, ${project}, 'review', 'failed', now(), now()) returning id`;
+    return Number(run?.id);
+  }
+  const acknowledgement = async (s: Setup, id: number) =>
+    (
+      await s.sql`
+        select acknowledged_by as by, acknowledged_at is not null as at
+        from run where id = ${id}`
+    )[0];
+
+  it("lets a Maintainer acknowledge a Run and take it back", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await failedRun(s, "acme/app");
+    const { cookie } = await signIn(s);
+
+    expect((await post(s, `/api/runs/${id}/acknowledge`, cookie)).status).toBe(
+      200,
+    );
+    expect(await acknowledgement(s, id)).toEqual({ by: "ada", at: true });
+    const undo = await s.app.request(`/api/runs/${id}/acknowledge`, {
+      method: "DELETE",
+      headers: { cookie, origin: publicUrl },
+    });
+    expect(undo.status).toBe(200);
+    expect(await acknowledgement(s, id)).toEqual({ by: null, at: false });
+  });
+
+  it("checks the role live, so a demoted Maintainer is refused", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 40);
+    const id = await failedRun(s, "acme/app");
+    const { cookie } = await signIn(s);
+    await get(s, "/api/projects", cookie);
+    s.gitlab.roles.set(8, 30);
+
+    expect((await post(s, `/api/runs/${id}/acknowledge`, cookie)).status).toBe(
+      403,
+    );
+    s.gitlab.failing.add(8);
+    s.gitlab.roles.set(8, 40);
+    expect((await post(s, `/api/runs/${id}/acknowledge`, cookie)).status).toBe(
+      503,
+    );
+    expect(await acknowledgement(s, id)).toEqual({ by: null, at: false });
+  });
+
+  it("refuses a Developer, another origin, and a Run of a Project the viewer cannot see", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    const id = await failedRun(s, "acme/app");
+    const hidden = await failedRun(s, "other/secret");
+    const { cookie } = await signIn(s);
+
+    expect((await post(s, `/api/runs/${id}/acknowledge`, cookie)).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await post(
+          s,
+          `/api/runs/${id}/acknowledge`,
+          cookie,
+          "https://evil.example.com",
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await post(s, `/api/runs/${hidden}/acknowledge`, cookie)).status,
+    ).toBe(404);
+    expect(await acknowledgement(s, id)).toEqual({ by: null, at: false });
+  });
+});

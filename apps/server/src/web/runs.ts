@@ -1,3 +1,4 @@
+import type { Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { runState } from "../db/schema.ts";
 import { claimable, claimOrder, dueRuns } from "../scheduling/queue.ts";
@@ -14,6 +15,49 @@ import { pageSize, runCostColumns } from "./change-requests.ts";
 export const finishedStates =
   terminalRunStates satisfies readonly (typeof runState.enumValues)[number][];
 export type FinishedState = (typeof finishedStates)[number];
+
+/** Needs attention and nobody acknowledged it yet. */
+const awaitsAttention = (sql: Sql) =>
+  sql`(${needsAttention(sql)} and r.acknowledged_at is null)`;
+
+export type AcknowledgeError =
+  | "not found"
+  | "forbidden"
+  | "no forge answer"
+  | "not needing attention";
+
+/**
+ * Marks a Run that needs attention as handled, for everyone, or takes the mark
+ * back. Only a Maintainer of its Project or an admin may: `projects` (the
+ * viewer's cached levels) hides Projects they cannot see as not found, and
+ * `role` reads their level live before the write, so a demotion counts at
+ * once; unset means the Forge did not answer. A second acknowledgement keeps
+ * the first one's time and name.
+ */
+export async function acknowledgeRun(
+  sql: Sql,
+  projects: VisibleProject[],
+  role: (projectId: number) => Promise<number | undefined>,
+  runId: number,
+  by: string | null,
+): Promise<Result<void, AcknowledgeError>> {
+  const [row] = await sql<{ projectId: string; attention: boolean }[]>`
+    select cr.project_id as "projectId", ${needsAttention(sql)} as attention
+    from run r join change_request cr on cr.id = r.change_request_id
+    where r.id = ${runId}`;
+  const project = projects.find((p) => p.id === Number(row?.projectId));
+  if (!row || !project) return { ok: false, error: "not found" };
+  if (project.accessLevel < editLevel) return { ok: false, error: "forbidden" };
+  if (!row.attention) return { ok: false, error: "not needing attention" };
+  const level = await role(project.id);
+  if (level === undefined) return { ok: false, error: "no forge answer" };
+  if (level < editLevel) return { ok: false, error: "forbidden" };
+  await sql`
+    update run set acknowledged_at = ${by === null ? null : sql`coalesce(acknowledged_at, now())`},
+      acknowledged_by = ${by === null ? null : sql`coalesce(acknowledged_by, ${by})`}
+    where id = ${runId}`;
+  return { ok: true, value: undefined };
+}
 
 /**
  * Why a Run waits. `worker`: `claimNext` could claim it now and it has a
@@ -204,6 +248,8 @@ export type FinishedQuery = {
   state?: FinishedState;
   stopReason?: RunStopReason;
   attention: boolean;
+  /** With `attention`: the acknowledged Runs instead of those still waiting. */
+  acknowledged?: boolean;
   /** Only Runs of Change Requests this user opened; `null` for unknown. */
   author?: string | null;
   page: number;
@@ -221,6 +267,8 @@ type FinishedRow = {
   projectPath: string;
   createdAt: Date;
   finishedAt: Date | null;
+  acknowledgedAt: Date | null;
+  acknowledgedBy: string | null;
   durationMs: number | null;
   cost: number;
   costIsLowerBound: boolean;
@@ -246,8 +294,16 @@ const finishedColumns = (sql: Sql) => sql`
   cr.id as "changeRequestId", cr.iid, cr.title, p.id as "projectId",
   p.path as "projectPath", r.created_at as "createdAt",
   r.finished_at as "finishedAt",
+  r.acknowledged_at as "acknowledgedAt", r.acknowledged_by as "acknowledgedBy",
   (extract(epoch from r.finished_at - r.started_at) * 1000)::float8 as "durationMs",
   ${runCostColumns(sql)}`;
+
+function attentionFilter(sql: Sql, query: FinishedQuery) {
+  if (!query.attention) return sql`true`;
+  return query.acknowledged
+    ? sql`(${needsAttention(sql)} and r.acknowledged_at is not null)`
+    : awaitsAttention(sql);
+}
 
 /**
  * Finished Runs of the visible Projects created in `[since, until)`, newest
@@ -270,7 +326,7 @@ export async function finishedRuns(
       and r.state in ${sql(query.state ? [query.state] : finishedStates)}
       and r.created_at >= ${query.since} and r.created_at < ${query.until}
       and ${query.stopReason ? sql`r.stop_reason = ${query.stopReason}` : sql`true`}
-      and ${query.attention ? needsAttention(sql) : sql`true`}
+      and ${attentionFilter(sql, query)}
       and ${authorFilter(sql, query)}
     order by r.created_at desc, r.id desc
     limit ${pageSize} offset ${(query.page - 1) * pageSize}`;
@@ -281,7 +337,7 @@ export async function finishedRuns(
   };
 }
 
-/** The newest five Runs of the last seven days that need attention, and how many there are. */
+/** The newest five Runs of the last seven days that need attention and nobody acknowledged, and how many there are. */
 export async function attentionRuns(
   sql: Sql,
   projects: VisibleProject[],
@@ -294,7 +350,7 @@ export async function attentionRuns(
     join change_request cr on cr.id = r.change_request_id
     join project p on p.id = cr.project_id
     where cr.project_id = any(${projects.map((p) => p.id)})
-      and r.created_at >= ${since} and ${needsAttention(sql)}
+      and r.created_at >= ${since} and ${awaitsAttention(sql)}
     order by r.created_at desc, r.id desc
     limit 5`;
   return {
