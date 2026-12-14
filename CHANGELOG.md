@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.1](https://github.com/BlackDark/crunch-it/compare/v0.7.0...v0.7.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **engine:** cap reply turns per discussion and keep submitted replies ([8448575](https://github.com/BlackDark/crunch-it/commit/844857575433b5bb8775b31514d6c798f28cf83b)), closes [#146](https://github.com/BlackDark/crunch-it/issues/146)
+* **publishing:** post what a capped reply Run answered, and a stop note ([422cc8e](https://github.com/BlackDark/crunch-it/commit/422cc8e2d7d4bbc3d866e35b46d6807dc289447b)), closes [#146](https://github.com/BlackDark/crunch-it/issues/146)
+* **web:** show the cap a budget_exceeded Run reached in its stop notice ([bc7cd95](https://github.com/BlackDark/crunch-it/commit/bc7cd956f55fe3207fc7ace0f2d9b6f169da7c5e))
+
 ## [0.7.0](https://github.com/BlackDark/crunch-it/compare/v0.6.1...v0.7.0) (2026-12-13)
 
 
