@@ -167,7 +167,7 @@ function RunBody() {
         }
       />
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
-        <Show when={run.data.error}>
+        <Show when={run.data.state !== "budget_exceeded" && run.data.error}>
           {(error) => (
             <RunError
               error={error()}
@@ -181,6 +181,7 @@ function RunBody() {
             <RunStop
               reason={run.data.stopReason ?? ""}
               why={text()}
+              cap={run.data.state === "budget_exceeded" ? run.data.error : null}
               project={run.data.project}
             />
           )}
@@ -324,11 +325,16 @@ function RunError(props: { error: string; state: string; earlier: boolean }) {
 function RunStop(props: {
   reason: string;
   why: string;
+  /** The cap a `budget_exceeded` Run reached, for a Maintainer. */
+  cap: string | null;
   project: { id: number; path: string };
 }) {
   return (
     <RunNotice tone="neutral" icon={Info} title={stopReasonLabel(props.reason)}>
       <p class="mt-1 text-sm text-ink-2">{props.why}</p>
+      <Show when={props.cap}>
+        {(cap) => <p class="mt-1 font-mono text-xs text-ink">{cap()}</p>}
+      </Show>
       <Show when={spendCapStopReasons.has(props.reason)}>
         <ArrowLink
           to="/projects/$id"

@@ -464,7 +464,7 @@
   "why_group_daily_cap": "A group above the Project reached its daily cap. Reviews start again at 00:00 UTC.",
   "why_group_monthly_cap": "A group above the Project reached its monthly cap. Reviews start again on the 1st at 00:00 UTC.",
   "why_hourly_cap": "This Change Request reached its cap on Runs or cost over the last hour. No Run starts while its last hour is over the cap.",
-  "why_budget_exceeded": "The Review went over its cap on tokens or cost and stopped. Its partial Findings were dropped and nothing was published.",
+  "why_budget_exceeded": "The Run went over a cap on turns, tokens or cost and stopped. A Review drops its partial Findings and publishes nothing; a reply Run posts the replies it finished and a stop note in each discussion it did not reach.",
   "why_head_not_in_merge_request": "The commit it reviewed is no longer part of the Change Request.",
   "why_head_moved_before_drafts": "New commits arrived before it published its Findings, so it stopped.",
   "why_head_moved_before_bulk_publish": "New commits arrived before it published its Findings, so it stopped.",
