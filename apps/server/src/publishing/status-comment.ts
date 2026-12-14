@@ -10,6 +10,9 @@ import type { MergeRequestTarget } from "./publish-review.ts";
 import type { ReviewRunPlan } from "./publish-run.ts";
 import { type RunCost, runTotals } from "./run-cost.ts";
 import {
+  footerPrefix,
+  historySection,
+  historySummaryPrefix,
   isPausedAlert,
   type OpenFinding,
   pausedAlert,
@@ -321,6 +324,77 @@ export function syncPausedBox(
   return withStatusLock(sql, changeRequestId, () =>
     editPausedBox(sql, context, changeRequestId),
   );
+}
+
+/**
+ * Replaces the Run history of an existing Status Comment after a reply Run,
+ * so its cost counts at once, leaving the rest as the last Review wrote it.
+ * A Change Request without one gets none: only a Run start creates it. It
+ * holds the Status Comment lock, like `syncPausedBox`.
+ */
+export function syncRunHistory(
+  sql: Sql,
+  context: ForgeContext,
+  run: {
+    id: number;
+    changeRequestId: number;
+    kind: string;
+    state: string;
+    headSha: string | null;
+  },
+  cost: RunCost,
+): Promise<Result<void>> {
+  return withStatusLock(sql, run.changeRequestId, () =>
+    editRunHistory(sql, context, run, cost),
+  );
+}
+
+async function editRunHistory(
+  sql: Sql,
+  context: ForgeContext,
+  run: Parameters<typeof syncRunHistory>[2],
+  cost: RunCost,
+): Promise<Result<void>> {
+  const found = await findStatusComment(context, context.statusCommentId);
+  if (!found.ok) return found;
+  if (found.value === undefined) return { ok: true, value: undefined };
+  const { forge, projectId, iid } = context;
+  const note = await forge.note(projectId, iid, found.value);
+  if (!note.ok)
+    return note.status === 404 ? { ok: true, value: undefined } : note;
+  const { id, changeRequestId, ...current } = run;
+  const runs = await runLines(sql, changeRequestId, {
+    id,
+    ...current,
+    totals: cost.run,
+  });
+  const history = historySection({ ...runs, cost });
+  const body = replaceHistory(note.value.body, history);
+  if (body === undefined || body === note.value.body)
+    return { ok: true, value: undefined };
+  const edited = await forge.editNote(projectId, iid, found.value, body);
+  if (!edited.ok && edited.status !== 404) return edited;
+  return { ok: true, value: undefined };
+}
+
+/**
+ * The body with its Run history swapped, or added before the footer when it
+ * has none yet (a first Review that failed before any model call); unset
+ * when the body has neither. The history is the last section before the
+ * footer, so the last match is ours even when a walkthrough above it quotes
+ * the same summary.
+ */
+function replaceHistory(body: string, history: string) {
+  const start = body.lastIndexOf(historySummaryPrefix);
+  if (start < 0) {
+    const footer = body.lastIndexOf(footerPrefix);
+    if (footer < 0) return undefined;
+    return `${body.slice(0, footer)}${history}\n\n${body.slice(footer)}`;
+  }
+  const close = "</details>";
+  const end = body.indexOf(close, start);
+  if (end < 0) return undefined;
+  return body.slice(0, start) + history + body.slice(end + close.length);
 }
 
 async function editPausedBox(
