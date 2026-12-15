@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0](https://github.com/BlackDark/crunch-it/compare/v0.7.1...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **publishing:** count a reply Run's cost in the Status Comment when it ends ([25968b6](https://github.com/BlackDark/crunch-it/commit/25968b6f1cfb7132cc49b19d87d8da8d50ae3b6f)), closes [#150](https://github.com/BlackDark/crunch-it/issues/150)
+* **web:** acknowledge Runs that need attention ([8e227f1](https://github.com/BlackDark/crunch-it/commit/8e227f1d7720076343ef682e2fd7f2fd6b27105e)), closes [#151](https://github.com/BlackDark/crunch-it/issues/151)
+* **web:** show the token split behind each token total ([00d742a](https://github.com/BlackDark/crunch-it/commit/00d742a2b86bf2d30c8e06dc5f2d8c0bc61d267e)), closes [#152](https://github.com/BlackDark/crunch-it/issues/152)
+
+
+### Refactoring
+
+* **deps:** pin dependency @ast-grep/napi to 0.51.4 ([#139](https://github.com/BlackDark/crunch-it/issues/139)) ([23c0d51](https://github.com/BlackDark/crunch-it/commit/23c0d51e162033bf4dfd6ef29e82a111d6c39884))
+* **web:** move the attention rule into its own module ([195706d](https://github.com/BlackDark/crunch-it/commit/195706d0d14fa019c7d22d368003937500963284))
+
 ## [0.7.1](https://github.com/BlackDark/crunch-it/compare/v0.7.0...v0.7.1) (2026-12-14)
 
 
