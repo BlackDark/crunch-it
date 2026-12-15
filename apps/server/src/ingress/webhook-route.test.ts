@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { type ProjectSetup, seedProject } from "../test-support/project.ts";
 import {
+  ignored,
   noteEventChannel,
   type ScheduledEvent,
   webhookApp,
@@ -36,7 +37,7 @@ async function ingress(setup: ProjectSetup = {}) {
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   connections.push(sql);
 
-  const { forgeInstanceId, projectId } = await seedProject(sql, setup);
+  const { forgeInstanceId, projectId, groupId } = await seedProject(sql, setup);
 
   const scheduled: ScheduledEvent[] = [];
   const app = webhookApp({
@@ -57,15 +58,23 @@ async function ingress(setup: ProjectSetup = {}) {
       id?: string;
       timestamp?: number;
       secret?: WebhookKeyring["current"];
+      /** Signs with the group's token and posts to the group route. */
+      asGroup?: boolean;
     } = {},
   ) {
     const id = options.id ?? `msg_${++deliveries}`;
     const timestamp = options.timestamp ?? Math.floor(Date.now() / 1000);
-    const token = deriveSigningToken(options.secret ?? keyring.current, {
-      forgeInstanceId,
-      projectId,
-    });
-    return app.request(options.path ?? `/webhooks/${projectId}`, {
+    const token = deriveSigningToken(
+      options.secret ?? keyring.current,
+      options.asGroup && groupId !== undefined
+        ? { forgeInstanceId, groupId }
+        : { forgeInstanceId, projectId },
+    );
+    const path =
+      options.asGroup && groupId !== undefined
+        ? `/webhooks/groups/${groupId}`
+        : `/webhooks/${projectId}`;
+    return app.request(options.path ?? path, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -94,7 +103,7 @@ async function ingress(setup: ProjectSetup = {}) {
       order by e.id`;
   }
 
-  return { sql, app, projectId, deliver, events, scheduled };
+  return { sql, app, projectId, groupId, deliver, events, scheduled };
 }
 
 describe("POST /webhooks/:project", () => {
@@ -442,5 +451,92 @@ describe("POST /webhooks/:project", () => {
       expect(response.status).toBe(413);
       expect(await events()).toEqual([]);
     });
+  });
+});
+
+describe("POST /webhooks/groups/:group", () => {
+  it("stores an event of a Project the group covers, as its own hook would", async () => {
+    const { deliver, events, scheduled } = await ingress({ group: {} });
+
+    const response = await deliver(await fixture("merge-request-open"), {
+      asGroup: true,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await events()).toEqual([
+      expect.objectContaining({ kind: "merge_request", outcome: "scheduled" }),
+    ]);
+    expect(scheduled).toEqual([expect.objectContaining({ trigger: "review" })]);
+  });
+
+  it("stores a comment of a covered Project", async () => {
+    const { deliver, events } = await ingress({ group: {} });
+
+    await deliver(await fixture("merge-request-open"), { asGroup: true });
+    await deliver(await fixture("note-merge-request-individual"), {
+      asGroup: true,
+    });
+
+    expect((await events()).map((row) => row.kind)).toEqual([
+      "merge_request",
+      "note",
+    ]);
+  });
+
+  it.each([
+    [
+      "a Project not onboarded yet",
+      { group: {}, externalId: 9 },
+      ignored.notInGroup,
+    ],
+    ["a Project with its own hook", {}, ignored.notInGroup],
+    ["a disabled Project", { group: {}, enabled: false }, ignored.disabled],
+  ])("answers 200 and stores nothing for %s", async (_, setup, reason) => {
+    const { deliver, events, sql } = await ingress({ group: {}, ...setup });
+    if (!("group" in setup))
+      await sql`update project set group_id = null, register_webhook = true`;
+
+    const response = await deliver(await fixture("merge-request-open"), {
+      asGroup: true,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(reason);
+    expect(await events()).toEqual([]);
+  });
+
+  it("rejects a Project's token, a disabled group and an unknown group", async () => {
+    const own = await ingress({ group: {} });
+    const projectSigned = await own.deliver(
+      await fixture("merge-request-open"),
+      { path: `/webhooks/groups/${own.groupId}` },
+    );
+    expect(projectSigned.status).toBe(401);
+    expect(
+      (
+        await own.deliver(await fixture("merge-request-open"), {
+          asGroup: true,
+          path: "/webhooks/groups/999999",
+        })
+      ).status,
+    ).toBe(404);
+    expect(await own.events()).toEqual([]);
+
+    const off = await ingress({ group: { enabled: false } });
+    const disabled = await off.deliver(await fixture("merge-request-open"), {
+      asGroup: true,
+    });
+    expect(disabled.status).toBe(404);
+    expect(await off.events()).toEqual([]);
+  });
+
+  it("ignores a covered Project's own hook, so an old one left in place reviews nothing twice", async () => {
+    const { deliver, events } = await ingress({ group: {} });
+
+    const response = await deliver(await fixture("merge-request-open"));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(ignored.coveredByGroup);
+    expect(await events()).toEqual([]);
   });
 });

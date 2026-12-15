@@ -32,23 +32,63 @@ type ProjectRow = {
   forgeInstanceId: BigintId;
   externalId: BigintId;
   enabled: boolean;
+  groupId: BigintId | null;
   botUserId: BigintId | null;
 };
 
+type Project = {
+  id: number;
+  forgeInstanceId: number;
+  externalId: number;
+  enabled: boolean;
+  groupId: number | null;
+  botUserId: number | null;
+};
+
+const projectColumns = (sql: Sql) => sql`
+  p.id, p.forge_instance_id as "forgeInstanceId", p.external_id as "externalId",
+  p.enabled, p.group_id as "groupId", c.bot_user_id as "botUserId"`;
+
+const toProject = (row: ProjectRow): Project => ({
+  id: Number(row.id),
+  forgeInstanceId: Number(row.forgeInstanceId),
+  externalId: Number(row.externalId),
+  enabled: row.enabled,
+  groupId: row.groupId === null ? null : Number(row.groupId),
+  botUserId: row.botUserId === null ? null : Number(row.botUserId),
+});
+
 async function findProject(sql: Sql, id: number) {
   const [row] = await sql<ProjectRow[]>`
-    select p.id, p.forge_instance_id as "forgeInstanceId",
-           p.external_id as "externalId", p.enabled,
-           c.bot_user_id as "botUserId"
+    select ${projectColumns(sql)}
     from project p join forge_credential c on c.id = p.credential_id
     where p.id = ${id}`;
+  return row && toProject(row);
+}
+
+async function findProjectOnForge(
+  sql: Sql,
+  forgeInstanceId: number,
+  externalId: number,
+) {
+  const [row] = await sql<ProjectRow[]>`
+    select ${projectColumns(sql)}
+    from project p join forge_credential c on c.id = p.credential_id
+    where p.forge_instance_id = ${forgeInstanceId} and p.external_id = ${externalId}`;
+  return row && toProject(row);
+}
+
+async function findGroup(sql: Sql, id: number) {
+  const [row] = await sql<
+    { id: BigintId; forgeInstanceId: BigintId; enabled: boolean }[]
+  >`
+    select id, forge_instance_id as "forgeInstanceId", enabled
+    from forge_group where id = ${id}`;
   return (
     row && {
       id: Number(row.id),
       forgeInstanceId: Number(row.forgeInstanceId),
-      externalId: Number(row.externalId),
       enabled: row.enabled,
-      botUserId: row.botUserId === null ? null : Number(row.botUserId),
     }
   );
 }
@@ -129,48 +169,130 @@ async function store(
 export const secretTokenHint =
   "secret token sent, expected a signing token: put the crunch-it webhook token value into the hook's Signing token field and clear Secret token";
 
+/**
+ * Answers for deliveries crunch-it ignores on purpose. They get 200, so GitLab
+ * does not count them as failures and disable the hook, and the body says why.
+ */
+export const ignored = {
+  coveredByGroup:
+    "ignored: this project gets its events through its group webhook",
+  notInGroup:
+    "ignored: project not onboarded through this group webhook (yet: onboarding runs every 10 minutes)",
+  disabled: "ignored: project disabled",
+} as const;
+
+type Delivery = {
+  headers: Record<string, string | undefined>;
+  body: Uint8Array;
+};
+
+/** Parses a verified delivery and stores it for `project`, whose GitLab id it must name. */
+async function accept(
+  deps: WebhookDeps,
+  project: Project,
+  delivery: Delivery,
+  payload: unknown,
+) {
+  const parsed = parseGitlabPayload(payload);
+  if (!parsed) return { status: 400, text: "unsupported payload" } as const;
+  if (parsed.projectExternalId !== project.externalId)
+    return { status: 400, text: "payload names another project" } as const;
+  const decision = parsed.decide(project.botUserId);
+  if (decision.kind !== "drop") {
+    const deliveryId = delivery.headers["webhook-id"] ?? "";
+    await store(deps, project.id, deliveryId, payload, decision);
+  }
+  return { status: 200, text: "ok" } as const;
+}
+
+function signingProblem(delivery: Delivery) {
+  if (
+    delivery.headers["webhook-signature"] === undefined &&
+    delivery.headers["x-gitlab-token"] !== undefined
+  )
+    return secretTokenHint;
+  return undefined;
+}
+
+/** The GitLab project id a payload names, before it is parsed for storing. */
+const payloadProjectId = (payload: unknown) => {
+  const id = (payload as { project?: { id?: unknown } } | undefined)?.project
+    ?.id;
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : undefined;
+};
+
+const limit = bodyLimit({
+  maxSize: maxBodyBytes,
+  onError: (c) => c.text("payload too large", 413),
+});
+
 export function webhookApp(deps: WebhookDeps) {
-  return new Hono().post(
-    "/webhooks/:project",
-    bodyLimit({
-      maxSize: maxBodyBytes,
-      onError: (c) => c.text("payload too large", 413),
-    }),
-    async (c) => {
+  return new Hono()
+    .post("/webhooks/groups/:group", limit, async (c) => {
+      const groupId = Number(c.req.param("group"));
+      const group = Number.isSafeInteger(groupId)
+        ? await findGroup(deps.sql, groupId)
+        : undefined;
+      if (!group) return c.text("unknown group", 404);
+
+      const delivery = {
+        headers: c.req.header(),
+        body: new Uint8Array(await c.req.arrayBuffer()),
+      };
+      const hint = signingProblem(delivery);
+      if (hint) return c.text(hint, 401);
+      const verified = verifyWebhook(
+        deps.keyring,
+        { forgeInstanceId: group.forgeInstanceId, groupId: group.id },
+        delivery,
+        new Date(),
+      );
+      if (!verified.ok) return c.text(verified.error, 401);
+      if (!group.enabled) return c.text("group disabled", 404);
+
+      const payload = parseJson(delivery.body);
+      const externalId = payloadProjectId(payload);
+      if (externalId === undefined) return c.text("unsupported payload", 400);
+      const project = await findProjectOnForge(
+        deps.sql,
+        group.forgeInstanceId,
+        externalId,
+      );
+      if (!project || project.groupId !== group.id)
+        return c.text(ignored.notInGroup);
+      if (!project.enabled) return c.text(ignored.disabled);
+      const answer = await accept(deps, project, delivery, payload);
+      return c.text(answer.text, answer.status);
+    })
+    .post("/webhooks/:project", limit, async (c) => {
       const projectId = Number(c.req.param("project"));
       const project = Number.isSafeInteger(projectId)
         ? await findProject(deps.sql, projectId)
         : undefined;
       if (!project) return c.text("unknown project", 404);
 
-      const body = new Uint8Array(await c.req.arrayBuffer());
-      if (
-        c.req.header("webhook-signature") === undefined &&
-        c.req.header("x-gitlab-token") !== undefined
-      )
-        return c.text(secretTokenHint, 401);
+      const delivery = {
+        headers: c.req.header(),
+        body: new Uint8Array(await c.req.arrayBuffer()),
+      };
+      const hint = signingProblem(delivery);
+      if (hint) return c.text(hint, 401);
       const verified = verifyWebhook(
         deps.keyring,
         { forgeInstanceId: project.forgeInstanceId, projectId: project.id },
-        { headers: c.req.header(), body },
+        delivery,
         new Date(),
       );
       if (!verified.ok) return c.text(verified.error, 401);
       if (!project.enabled) return c.text("project disabled", 404);
+      if (project.groupId !== null) return c.text(ignored.coveredByGroup);
 
-      const payload = parseJson(body);
-      const parsed = parseGitlabPayload(payload);
-      if (!parsed) return c.text("unsupported payload", 400);
-      if (parsed.projectExternalId !== project.externalId) {
-        return c.text("payload names another project", 400);
-      }
-
-      const decision = parsed.decide(project.botUserId);
-      if (decision.kind !== "drop") {
-        const deliveryId = c.req.header("webhook-id") ?? "";
-        await store(deps, project.id, deliveryId, payload, decision);
-      }
-      return c.text("ok");
-    },
-  );
+      const answer = await accept(
+        deps,
+        project,
+        delivery,
+        parseJson(delivery.body),
+      );
+      return c.text(answer.text, answer.status);
+    });
 }

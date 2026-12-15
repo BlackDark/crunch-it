@@ -163,6 +163,22 @@ describe("host config allow-list", () => {
     ).toEqual([]);
   });
 
+  it("needs no public URL for a group that takes its events through a group webhook", () => {
+    const grouped = {
+      ...forge,
+      projects: [],
+      groups: [{ group: "team", credential: "bot", groupWebhook: true }],
+    };
+    expect(
+      issuesFor({
+        command: "worker",
+        databaseUrl,
+        webhookSecret,
+        forges: [grouped],
+      }),
+    ).toEqual([]);
+  });
+
   it("rejects an entry naming an unknown credential", () => {
     const broken = {
       ...forge,

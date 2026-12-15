@@ -6,10 +6,15 @@ import {
   type Result,
   trimSlashes,
 } from "@crunch-it/core";
-import { and, eq, sql as expression, notInArray } from "drizzle-orm";
+import { and, eq, sql as expression, inArray, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import type { Sql } from "../db/client.ts";
-import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
+import {
+  forgeCredential,
+  forgeGroup,
+  forgeInstance,
+  project,
+} from "../db/schema.ts";
 import {
   type GitlabClient,
   type GitlabProject,
@@ -27,14 +32,18 @@ export type OnboardingReport = {
   onboarded: string[];
   disabled: string[];
   errors: string[];
-  /** Projects with `registerWebhook: false`: their hook is set up by hand at this URL. */
+  /** Projects with `registerWebhook: false` and `groupWebhook` groups: their hook is set up by hand at this URL. */
   manualHooks: { path: string; url: string }[];
 };
+
+type WantedGroup = { externalId: number; path: string };
 
 type Wanted = {
   gitlab: GitlabProject;
   credential: string;
   registerWebhook: boolean;
+  /** The `groupWebhook` group whose hook carries this Project's events. */
+  group?: WantedGroup;
 };
 
 export function currentMasterKey(config: HostConfig): MasterKey | undefined {
@@ -48,11 +57,20 @@ export function webhookUrl(config: HostConfig, projectId: number) {
   return `${trimSlashes(base)}/webhooks/${projectId}`;
 }
 
+const groupHookPath = (groupId: number) => `/webhooks/groups/${groupId}`;
+
 /** The webhook URL for messages to an admin: says so when publicUrl is unset instead of printing a bare path. */
-export function shownWebhookUrl(config: HostConfig, projectId: number) {
+export function shownWebhookUrl(
+  config: HostConfig,
+  target: { projectId: number } | { groupId: number },
+) {
+  const path =
+    "projectId" in target
+      ? `/webhooks/${target.projectId}`
+      : groupHookPath(target.groupId);
   return config.publicUrl
-    ? webhookUrl(config, projectId)
-    : `<publicUrl>/webhooks/${projectId} (publicUrl is not set)`;
+    ? `${trimSlashes(config.publicUrl)}${path}`
+    : `<publicUrl>${path} (publicUrl is not set)`;
 }
 
 export function clientFor(
@@ -120,11 +138,20 @@ async function upsertCredential(
   };
 }
 
+type AllowList = { projects: Wanted[]; groups: WantedGroup[] };
+
+/** GitLab fires a group hook only for Projects in the group's namespace tree, not for Projects shared into it. */
+const insideGroup = (project: GitlabProject, group: WantedGroup) =>
+  project.path_with_namespace
+    .toLowerCase()
+    .startsWith(`${group.path.toLowerCase()}/`);
+
 async function resolveAllowList(
   forge: ForgeConfig,
   clients: Map<string, GitlabClient>,
-): Promise<Result<Wanted[]>> {
+): Promise<Result<AllowList>> {
   const wanted = new Map<number, Wanted>();
+  const groups = new Map<number, WantedGroup>();
   const client = (name: string) => clients.get(name) as GitlabClient;
 
   for (const entry of forge.projects) {
@@ -138,20 +165,78 @@ async function resolveAllowList(
     });
   }
   for (const entry of forge.groups) {
-    const listed = await client(
-      entry.discoveryCredential ?? entry.credential,
-    ).groupProjects(entry.group, entry.includeSubgroups);
+    const reader = client(entry.discoveryCredential ?? entry.credential);
+    const listed = await reader.groupProjects(
+      entry.group,
+      entry.includeSubgroups,
+    );
     if (!listed.ok) return listed;
+    let group: WantedGroup | undefined;
+    if (entry.groupWebhook) {
+      const found = await reader.group(entry.group);
+      if (!found.ok) return found;
+      group = { externalId: found.value.id, path: found.value.full_path };
+      groups.set(group.externalId, group);
+    }
     for (const gitlab of listed.value) {
       if (gitlab.archived || wanted.has(gitlab.id)) continue;
+      const covering = group && insideGroup(gitlab, group) ? group : undefined;
       wanted.set(gitlab.id, {
         gitlab,
         credential: entry.credential,
-        registerWebhook: entry.registerWebhook,
+        registerWebhook: entry.registerWebhook && covering === undefined,
+        group: covering,
       });
     }
   }
-  return { ok: true, value: [...wanted.values()] };
+  return {
+    ok: true,
+    value: { projects: [...wanted.values()], groups: [...groups.values()] },
+  };
+}
+
+/** Stores the `groupWebhook` groups and disables those no longer listed; returns their row ids by GitLab id. */
+async function syncGroups(
+  db: Db,
+  config: HostConfig,
+  forgeInstanceId: number,
+  groups: WantedGroup[],
+  report: OnboardingReport,
+) {
+  const ids = new Map<number, number>();
+  for (const group of groups) {
+    const values = {
+      forgeInstanceId,
+      externalId: group.externalId,
+      path: group.path,
+      enabled: true,
+    };
+    const [row] = await db
+      .insert(forgeGroup)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [forgeGroup.forgeInstanceId, forgeGroup.externalId],
+        set: values,
+      })
+      .returning();
+    if (row === undefined) continue;
+    ids.set(group.externalId, row.id);
+    report.manualHooks.push({
+      path: row.path,
+      url: shownWebhookUrl(config, { groupId: row.id }),
+    });
+  }
+  const kept = groups.map((group) => group.externalId);
+  await db
+    .update(forgeGroup)
+    .set({ enabled: false })
+    .where(
+      and(
+        eq(forgeGroup.forgeInstanceId, forgeInstanceId),
+        kept.length > 0 ? notInArray(forgeGroup.externalId, kept) : undefined,
+      ),
+    );
+  return ids;
 }
 
 async function ensureWebhook(
@@ -268,8 +353,16 @@ async function syncForge(
 
   const wanted = await resolveAllowList(forge, clients);
   if (!wanted.ok) return wanted;
+  const groupIds = await syncGroups(
+    db,
+    config,
+    instance.value.id,
+    wanted.value.groups,
+    report,
+  );
 
-  for (const entry of wanted.value) {
+  for (const entry of wanted.value.projects) {
+    const groupId = entry.group && groupIds.get(entry.group.externalId);
     const values = {
       forgeInstanceId: instance.value.id,
       credentialId: credentialIds.get(entry.credential) as number,
@@ -277,6 +370,7 @@ async function syncForge(
       path: entry.gitlab.path_with_namespace,
       defaultBranch: entry.gitlab.default_branch,
       registerWebhook: entry.registerWebhook,
+      groupId: groupId ?? null,
       enabled: true,
       ...(entry.registerWebhook ? {} : { webhookId: null }),
     };
@@ -300,15 +394,15 @@ async function syncForge(
         report.errors.push(`${row.path}: ${hooked.error}`);
         continue;
       }
-    } else
+    } else if (row.groupId === null)
       report.manualHooks.push({
         path: row.path,
-        url: shownWebhookUrl(config, row.id),
+        url: shownWebhookUrl(config, { projectId: row.id }),
       });
     report.onboarded.push(row.path);
   }
 
-  const keptIds = wanted.value.map((entry) => entry.gitlab.id);
+  const keptIds = wanted.value.projects.map((entry) => entry.gitlab.id);
   const removed = await db
     .select({ project, baseUrl: forgeInstance.baseUrl })
     .from(project)
@@ -351,6 +445,25 @@ async function disableRemovedForges(
       ),
     );
   await disableAll(db, orphaned, env, report);
+  await db
+    .update(forgeGroup)
+    .set({ enabled: false })
+    .where(
+      configured.length > 0
+        ? notInArray(
+            forgeGroup.forgeInstanceId,
+            db
+              .select({ id: forgeInstance.id })
+              .from(forgeInstance)
+              .where(
+                inArray(
+                  expression<string>`rtrim(${forgeInstance.baseUrl}, '/')`,
+                  configured,
+                ),
+              ),
+          )
+        : undefined,
+    );
 }
 
 export async function syncAllowList({
