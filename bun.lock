@@ -14,7 +14,7 @@
     "apps/server": {
       "name": "@crunch-it/server",
       "dependencies": {
-        "@ast-grep/napi": "^0.51.3",
+        "@ast-grep/napi": "0.51.4",
         "@crunch-it/core": "workspace:*",
         "@earendil-works/pi-coding-agent": "1.9.0",
         "@hono/bun": "1.0.1",
