@@ -112,6 +112,8 @@ const forgeSchema = z.strictObject({
           group: z.string().min(1),
           includeSubgroups: z.boolean().default(false),
           discoveryCredential: credentialName.optional(),
+          /** Events come through one group webhook an Owner registered by hand; no Project hooks. */
+          groupWebhook: z.boolean().optional(),
           budgets: groupBudgetsSchema.optional(),
         })
         .superRefine((entry, ctx) => {
@@ -334,10 +336,12 @@ export const hostConfigSchema = z
         "must be at least 2 with webhookPreviousSecret",
       );
     }
-    const registers = config.forges.some((forge) =>
-      [...forge.groups, ...forge.projects].some(
-        (entry) => entry.registerWebhook,
-      ),
+    const registers = config.forges.some(
+      (forge) =>
+        forge.projects.some((entry) => entry.registerWebhook) ||
+        forge.groups.some(
+          (entry) => entry.registerWebhook && !entry.groupWebhook,
+        ),
     );
     if (
       registers &&

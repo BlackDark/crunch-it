@@ -238,6 +238,8 @@ export function gitlabClient(
     currentUser: () => single<{ id: number; username: string }>("GET", "user"),
     project: (path: string) =>
       single<GitlabProject>("GET", `projects/${id(path)}`),
+    group: (path: string) =>
+      single<{ id: number; full_path: string }>("GET", `groups/${id(path)}`),
     groupProjects: (group: string, includeSubgroups: boolean) =>
       all<GitlabProject>(
         `groups/${id(group)}/projects?archived=false&include_subgroups=${includeSubgroups}`,

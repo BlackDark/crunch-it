@@ -52,6 +52,23 @@ export const forgeCredential = pgTable(
   (table) => [unique().on(table.forgeInstanceId, table.name)],
 );
 
+/** A group in the allow-list that sends events through one group webhook. */
+export const forgeGroup = pgTable(
+  "forge_group",
+  {
+    id: id(),
+    forgeInstanceId: bigint("forge_instance_id", { mode: "number" })
+      .notNull()
+      .references(() => forgeInstance.id),
+    externalId: bigint("external_id", { mode: "number" }).notNull(),
+    path: text("path").notNull(),
+    signingKeyVersion: integer("signing_key_version"),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (table) => [unique().on(table.forgeInstanceId, table.externalId)],
+);
+
 export const project = pgTable(
   "project",
   {
@@ -68,6 +85,10 @@ export const project = pgTable(
     registerWebhook: boolean("register_webhook").notNull(),
     webhookId: bigint("webhook_id", { mode: "number" }),
     signingKeyVersion: integer("signing_key_version"),
+    /** Set when the Project's events come through this group's webhook instead of its own. */
+    groupId: bigint("group_id", { mode: "number" }).references(
+      () => forgeGroup.id,
+    ),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: createdAt(),
   },

@@ -12,7 +12,12 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { forgeCredential, forgeInstance, project } from "../db/schema.ts";
+import {
+  forgeCredential,
+  forgeGroup,
+  forgeInstance,
+  project,
+} from "../db/schema.ts";
 import { runCli } from "../test-support/cli.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import {
@@ -66,6 +71,7 @@ type Settings = {
     includeSubgroups?: boolean;
     discoveryCredential?: string;
     registerWebhook?: boolean;
+    groupWebhook?: boolean;
   }[];
   webhookSecretVersion?: number;
   webhookSecret?: string;
@@ -471,6 +477,34 @@ describe("onboarding a project on GitLab CE", () => {
     expect(await db.select().from(forgeCredential)).toEqual([
       expect.objectContaining({ botUserId: bot.userId }),
     ]);
+  });
+
+  it("a groupWebhook entry reads the group's id and registers no Project hook, even with a Maintainer token", async () => {
+    const first = await gitlab.createProject(group.id, "first");
+    const subgroup = await gitlab.createGroup("sub", group.id);
+    const nested = await gitlab.createProject(subgroup.id, "nested");
+    const bot = await gitlab.createGroupAccessToken(
+      group.id,
+      accessLevel.maintainer,
+      ["api"],
+    );
+
+    await onboard({
+      credentials: { bot: bot.token },
+      groups: [
+        {
+          group: group.full_path,
+          credential: "bot",
+          includeSubgroups: true,
+          groupWebhook: true,
+        },
+      ],
+    });
+
+    const [stored] = await db.select().from(forgeGroup);
+    expect(stored?.externalId).toBe(group.id);
+    expect(await gitlab.hooks(first.id)).toEqual([]);
+    expect(await gitlab.hooks(nested.id)).toEqual([]);
   });
 
   it("a group entry skips archived projects and includes subgroups only when asked", async () => {

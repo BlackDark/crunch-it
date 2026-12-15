@@ -176,6 +176,13 @@
       "when": 1797264504135,
       "tag": "0024_run_acknowledged",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797333516791,
+      "tag": "0025_group_webhook",
+      "breakpoints": true
     }
   ]
 }

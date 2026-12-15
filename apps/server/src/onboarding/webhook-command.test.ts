@@ -41,12 +41,45 @@ describe("crunch-it webhook", () => {
     expect(result.stdout).toContain("Merge request events and Comments");
   });
 
+  it("token prints a group webhook's URL and token, and sends a covered Project to its group", async () => {
+    const databaseUrl = await createMigratedTestDatabase();
+    const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    onTestFinished(() => sql.end());
+    const { forgeInstanceId, groupId } = await seedProject(sql, { group: {} });
+    const env = {
+      DATABASE_URL: databaseUrl,
+      CRUNCH_IT_WEBHOOK_SECRET: masterSecret,
+      CRUNCH_IT_PUBLIC_URL: "https://crunch.example.com",
+    };
+
+    const group = await runCli(["webhook", "token", "acme"], env);
+    const covered = await runCli(["webhook", "token", "acme/app"], env);
+    const synced = await runCli(["webhook", "sync"], env);
+
+    const token = deriveSigningToken(
+      { secret: masterSecret, version: 1 },
+      { forgeInstanceId, groupId: groupId ?? 0 },
+    );
+    expect(group).toMatchObject({ code: 0, stderr: "" });
+    expect(group.stdout.split("\n").slice(0, 2)).toEqual([
+      `URL: https://crunch.example.com/webhooks/groups/${groupId}`,
+      `Signing token: ${token}`,
+    ]);
+    expect(group.stdout).toContain("as an Owner");
+    expect(covered).toMatchObject({ code: 1, stdout: "" });
+    expect(covered.stderr).toContain("crunch-it webhook token acme");
+    expect(synced).toMatchObject({
+      code: 0,
+      stdout: "acme (group webhook): key version 1\n",
+    });
+  });
+
   it("token fails for a project that is not onboarded", async () => {
     const result = await webhookCli(["token", "nobody/nothing"]);
     expect(result).toMatchObject({
       code: 1,
       stdout: "",
-      stderr: "unknown project nobody/nothing\n",
+      stderr: "unknown project or group nobody/nothing\n",
     });
   });
 

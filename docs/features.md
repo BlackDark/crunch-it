@@ -30,7 +30,7 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 
 ## Operations
 
-- Webhook driven with signed per-project secrets and rotation.
+- Webhook driven with signed per-project secrets and rotation, or one signed group webhook for a whole group (GitLab Premium).
 - Runs survive crashes: publishing resumes from a stored plan, expired leases are reaped, and failed Runs retry with backoff.
 - A Prometheus `/metrics` endpoint on its own port with queue depth, Run outcomes and durations, Findings, tokens and cost, read from Postgres so every replica agrees.
 - `crunch-it usage` reports cost, tokens, Runs and Findings per Project, group subtree or day, and cost and tokens per model or Purpose, as a table, CSV or JSON.

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   deriveSigningToken,
@@ -36,6 +37,18 @@ describe("deriveSigningToken", () => {
       deriveSigningToken({ ...keyring.current, version: 5 }, scope),
     ]);
     expect(tokens.size).toBe(4);
+  });
+
+  it("gives a group a token no Project with the same row id shares", () => {
+    const group = { forgeInstanceId: 7, groupId: 42 };
+    expect(deriveSigningToken(keyring.current, group)).not.toBe(
+      deriveSigningToken(keyring.current, scope),
+    );
+    expect(
+      deriveSigningToken({ secret: "master-secret-one", version: 3 }, group),
+    ).toBe(
+      `whsec_${createHmac("sha256", "master-secret-one").update("group:7:42:3").digest("base64")}`,
+    );
   });
 });
 

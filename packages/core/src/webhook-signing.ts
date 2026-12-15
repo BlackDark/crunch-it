@@ -3,7 +3,10 @@ import type { Result } from "./result.ts";
 
 export type MasterKey = { secret: string; version: number };
 export type WebhookKeyring = { current: MasterKey; previous?: MasterKey };
-export type SigningScope = { forgeInstanceId: number; projectId: number };
+/** A Project's hook, or a group hook covering every Project of one allow-list group. */
+export type SigningScope =
+  | { forgeInstanceId: number; projectId: number }
+  | { forgeInstanceId: number; groupId: number };
 export type WebhookDelivery = {
   headers: Record<string, string | undefined>;
   body: string | Uint8Array;
@@ -12,9 +15,19 @@ export type WebhookDelivery = {
 const tokenPrefix = "whsec_";
 const toleranceSeconds = 5 * 60;
 
+/**
+ * A Project's message stays `<forge>:<project>:<version>` so existing hooks
+ * keep their tokens; a group's carries a `group:` prefix, so a group row and
+ * a Project row with the same id never share a token.
+ */
+const signingMessage = (scope: SigningScope, version: number) =>
+  "projectId" in scope
+    ? `${scope.forgeInstanceId}:${scope.projectId}:${version}`
+    : `group:${scope.forgeInstanceId}:${scope.groupId}:${version}`;
+
 export function deriveSigningToken(key: MasterKey, scope: SigningScope) {
   const derivedKey = createHmac("sha256", key.secret)
-    .update(`${scope.forgeInstanceId}:${scope.projectId}:${key.version}`)
+    .update(signingMessage(scope, key.version))
     .digest();
   return `${tokenPrefix}${derivedKey.toString("base64")}`;
 }

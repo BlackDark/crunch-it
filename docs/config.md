@@ -75,11 +75,13 @@ forges:
     credentials:
       bot: { tokenEnv: GITLAB_BOT_TOKEN }
       reader: { tokenEnv: GITLAB_READ_TOKEN }
+      data-bot: { tokenEnv: GITLAB_DATA_TOKEN }
     projects:
       - { project: team/app, credential: bot }
       - { project: team/legacy, credential: bot, registerWebhook: false }
     groups:
       - { group: platform, credential: bot, discoveryCredential: reader, includeSubgroups: true }
+      - { group: data, credential: data-bot, includeSubgroups: true, groupWebhook: true }
 ```
 
 A credential names the environment variable that holds the token, and `forge_credential` stores only that name. Archived projects are skipped. Subgroups are included only with `includeSubgroups: true` on the entry. A Project named by a `projects` entry and also found through a group keeps the `projects` entry's settings. The `worker` (or `all`) runs onboarding at start and every 10 minutes, one replica at a time under a Postgres advisory lock. Each run stores the raw `GET /metadata` response and its version on `forge_instance`, reads the Bot User id and username from each credential's `GET /user`, creates or updates `project` rows, and registers a webhook again when it is gone from the Forge. If the allow-list cannot be read (a failed group or project lookup), the run disables nothing. Rotating a project access token keeps its Bot User on GitLab, so it needs only the new value in the environment variable.
@@ -88,7 +90,14 @@ A credential names the environment variable that holds the token, and `forge_cre
 - A manually registered webhook uses the same signing token (`crunch-it webhook token <project>`). The legacy secret token header is not supported (`docs/backlog.md`).
 - Registering a webhook needs Maintainer role on GitLab. Reviewing needs only Developer. A `404` from the member lookup means the user is not a member. A failed fetch of `crunch-it-settings` or `.crunch-it.yml` (anything but a 404, which means the file is absent) fails the Run for retry, so a 502 never drops a tightening layer. A project can set `registerWebhook: false` so an operator registers the hook by hand and the Bot User keeps the lower role.
 - Group discovery and reading `crunch-it-settings` can use a separate read-only credential (`discoveryCredential` on a group entry), because a project access token sees only its own project.
+- A group entry with `groupWebhook: true` takes its Projects' events through one GitLab group webhook (Premium and Ultimate) instead of a hook per Project, so the Bot User can stay Developer and a new Project needs no hook. Its Projects get no Project hook and onboarding stores the group in `forge_group`, also while it has no Project yet. GitLab sends a group hook only for Projects in the group's own namespace tree, so a Project shared into the group from elsewhere is not covered: it keeps the entry's `registerWebhook` and needs its own hook. A group hook needs Owner on the group, so an operator registers it by hand (see Register a group hook by hand); the worker logs its URL like a manual Project hook. A new Project in the group is reviewed from the next onboarding run on (at most 10 minutes); events before that are ignored. Removing the entry disables the group, and its route answers `404`.
 - A webhook for a Project not on the allow-list, for a disabled project, or whose payload names another project than its URL is rejected. Removing a project marks it disabled and stops its events. Removing a forge from `forges` disables all its projects the same way. It deletes the webhook only when `registerWebhook` is true. When the hook cannot be deleted, for example because the credential's environment variable is gone with the forge, the project is still disabled, the hook stays on the Forge with its id kept on the project row, and the onboarding run reports the error. Switching a project to `registerWebhook: false` forgets the hook the service registered, so `crunch-it webhook sync` does not try to update it with a token that may lack the Maintainer role. That hook stays on the Forge until the operator deletes it; delete it before switching back to `registerWebhook: true`, which registers a new one. Forges match by `baseUrl` without a trailing slash, and a forge left in `forges` without credentials counts as removed.
+
+### Register a group hook by hand
+
+For a group entry with `groupWebhook: true`, `crunch-it webhook token <group path>` prints the group hook's URL (`<publicUrl>/webhooks/groups/<group id>`, the service's own `forge_group` row id) and its signing token. That token is derived like a Project's, over a group scope, so it never matches a Project token. An Owner of the group adds it under the group's Settings > Webhooks with the same fields as a Project hook: the token in **Signing token**, **Secret token** empty, triggers **Merge request events** and **Comments**, SSL verification on.
+
+The group route verifies the signature, then takes the Project from the payload. It stores the event only for an enabled Project that onboarding found through this group. An event for any other Project gets `200` and a reason (GitLab shows it in the hook's Recent events), so events crunch-it ignores on purpose never count towards GitLab disabling the hook. A Project's own hook still answers for a Project the group covers, but with `200` and stores nothing, so an old Project hook left in place does not review a change twice; delete it once the group hook works. `crunch-it webhook token <project>` for such a Project names its group, and `crunch-it webhook sync` records the new key version for groups too (the hook keeps working through the previous secret until an Owner pastes the new token).
 
 ### Register a hook by hand
 
