@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/BlackDark/crunch-it/compare/v0.8.0...v0.9.0) (2026-12-15)
+
+
+### Features
+
+* **ingress:** receive events through a GitLab group webhook ([365549c](https://github.com/BlackDark/crunch-it/commit/365549ce59c14201f2921cd09073844de47dd57d)), closes [#157](https://github.com/BlackDark/crunch-it/issues/157)
+
 ## [0.8.0](https://github.com/BlackDark/crunch-it/compare/v0.7.1...v0.8.0) (2026-12-15)
 
 
