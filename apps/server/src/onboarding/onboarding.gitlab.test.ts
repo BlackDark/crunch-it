@@ -69,6 +69,7 @@ type Settings = {
     group: string;
     credential: string;
     includeSubgroups?: boolean;
+    includeShared?: boolean;
     discoveryCredential?: string;
     registerWebhook?: boolean;
     groupWebhook?: boolean;
@@ -545,5 +546,44 @@ describe("onboarding a project on GitLab CE", () => {
       groups: [{ ...entry, registerWebhook: false, includeSubgroups: true }],
     });
     expect(await paths()).toEqual([active.path, nested.path].sort());
+  });
+
+  it("a group entry leaves out Projects shared into the group and its subgroups with includeShared false", async () => {
+    const subgroup = await gitlab.createGroup("sub", group.id);
+    const nested = await gitlab.createProject(subgroup.id, "nested");
+    const other = await gitlab.createGroup(uniqueName("crunch-it-other"));
+    const shared = await gitlab.createProject(other.id, "shared");
+    const sharedIntoSubgroup = await gitlab.createProject(other.id, "deeper");
+    await gitlab.shareProject(shared.id, group.id, accessLevel.developer);
+    await gitlab.shareProject(
+      sharedIntoSubgroup.id,
+      subgroup.id,
+      accessLevel.developer,
+    );
+    const bot = await gitlab.createGroupAccessToken(
+      group.id,
+      accessLevel.developer,
+      ["api"],
+    );
+    const onboardedWith = async (extra: { includeShared?: boolean }) => {
+      const report = await onboard({
+        credentials: { bot: bot.token },
+        groups: [
+          {
+            group: group.full_path,
+            credential: "bot",
+            registerWebhook: false,
+            includeSubgroups: true,
+            ...extra,
+          },
+        ],
+      });
+      return report.onboarded;
+    };
+
+    expect(await onboardedWith({})).toContain(shared.path);
+    expect(await onboardedWith({ includeShared: false })).toEqual([
+      nested.path,
+    ]);
   });
 });

@@ -166,10 +166,7 @@ async function resolveAllowList(
   }
   for (const entry of forge.groups) {
     const reader = client(entry.discoveryCredential ?? entry.credential);
-    const listed = await reader.groupProjects(
-      entry.group,
-      entry.includeSubgroups,
-    );
+    const listed = await reader.groupProjects(entry.group, entry);
     if (!listed.ok) return listed;
     let group: WantedGroup | undefined;
     if (entry.groupWebhook) {

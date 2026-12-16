@@ -234,6 +234,7 @@ async function setUp(options: Options = {}): Promise<Setup> {
               credential: "bot",
               discoveryCredential: "reader",
               includeSubgroups: true,
+              includeShared: true,
               registerWebhook: false,
             },
           ],

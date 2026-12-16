@@ -240,9 +240,12 @@ export function gitlabClient(
       single<GitlabProject>("GET", `projects/${id(path)}`),
     group: (path: string) =>
       single<{ id: number; full_path: string }>("GET", `groups/${id(path)}`),
-    groupProjects: (group: string, includeSubgroups: boolean) =>
+    groupProjects: (
+      group: string,
+      include: { includeSubgroups: boolean; includeShared: boolean },
+    ) =>
       all<GitlabProject>(
-        `groups/${id(group)}/projects?archived=false&include_subgroups=${includeSubgroups}`,
+        `groups/${id(group)}/projects?archived=false&include_subgroups=${include.includeSubgroups}&with_shared=${include.includeShared}`,
       ),
     hook: (projectId: number, hookId: number) =>
       single<GitlabHook>("GET", `projects/${projectId}/hooks/${hookId}`),
