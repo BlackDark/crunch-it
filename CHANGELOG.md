@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/BlackDark/crunch-it/compare/v0.9.0...v0.10.0) (2026-12-16)
+
+
+### Features
+
+* **onboarding:** leave Projects shared into a group out with includeShared ([92c5977](https://github.com/BlackDark/crunch-it/commit/92c597769db917d94e198563680b0ae054fc2393)), closes [#161](https://github.com/BlackDark/crunch-it/issues/161)
+
+
+### Bug Fixes
+
+* **onboarding:** stop retrying a webhook GitLab refused with 403 ([#162](https://github.com/BlackDark/crunch-it/issues/162)) ([005ee48](https://github.com/BlackDark/crunch-it/commit/005ee48b5945e7d66ab3864648004e65f317a024)), closes [#160](https://github.com/BlackDark/crunch-it/issues/160)
+
 ## [0.9.0](https://github.com/BlackDark/crunch-it/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
