@@ -53,7 +53,7 @@ async function setup() {
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   onTestFinished(() => sql.end());
   const gitlab = await fakeGitlab({ id: 30, full_path: "acme" });
-  const refusedHooks = new Set<number>();
+  const refusedHooks = new Map<number, string>();
   const onboard = (groups: unknown[]) =>
     syncAllowList({
       sql,
@@ -170,16 +170,14 @@ describe("onboarding a Project whose webhook cannot be created", () => {
 
     const manualHooks = [
       {
+        refusal: expect.stringContaining("403"),
         path: "acme/app",
         url: expect.stringMatching(
           /^https:\/\/crunch\.example\.com\/webhooks\/\d+$/,
         ),
       },
     ];
-    expect(first.errors).toEqual([
-      expect.stringMatching(/^acme\/app: .*403.*not retried/),
-    ]);
-    expect(first.manualHooks).toEqual(manualHooks);
+    expect(first).toMatchObject({ errors: [], manualHooks });
     expect(second).toMatchObject({ errors: [], manualHooks });
     expect(s.gitlab.createHookCalls).toBe(1);
   });

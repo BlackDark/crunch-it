@@ -27,19 +27,21 @@ type ProjectRow = typeof project.$inferSelect;
 
 const onboardingLockId = 7_319_840_311_046_002n;
 
+/** GitLab's 403 answer by Project row id, for Projects whose webhook it refused to create. */
+export type RefusedHooks = Map<number, string>;
 export type OnboardingDeps = {
   sql: Sql;
   config: HostConfig;
   env: Env;
-  /** Row ids of Projects whose webhook GitLab refused with 403; shared by all runs of one process, so a restart tries them again. */
-  refusedHooks: Set<number>;
+  /** Shared by all runs of one process, so a restart tries them again. */
+  refusedHooks: RefusedHooks;
 };
 export type OnboardingReport = {
   onboarded: string[];
   disabled: string[];
   errors: string[];
   /** Projects with `registerWebhook: false` or a refused webhook, and `groupWebhook` groups: their hook is set up by hand at this URL. */
-  manualHooks: { path: string; url: string }[];
+  manualHooks: { path: string; url: string; refusal?: string }[];
 };
 
 type WantedGroup = { externalId: number; path: string };
@@ -250,7 +252,7 @@ async function ensureWebhook(
   config: HostConfig,
   row: ProjectRow,
   client: GitlabClient,
-  refusedHooks: Set<number>,
+  refusedHooks: RefusedHooks,
 ): Promise<Result<void>> {
   const key = currentMasterKey(config);
   if (key === undefined)
@@ -269,13 +271,8 @@ async function ensureWebhook(
     webhookUrl(config, row.id),
     token,
   );
-  if (!created.ok && created.status === 403) {
-    refusedHooks.add(row.id);
-    return {
-      ok: false,
-      error: `${created.error}; not retried until the worker restarts`,
-    };
-  }
+  if (!created.ok && created.status === 403)
+    refusedHooks.set(row.id, created.error);
   if (!created.ok) return created;
   await db
     .update(project)
@@ -339,7 +336,7 @@ async function syncForge(
   config: HostConfig,
   forge: ForgeConfig,
   env: Env,
-  refusedHooks: Set<number>,
+  refusedHooks: RefusedHooks,
   report: OnboardingReport,
 ): Promise<Result<void>> {
   const clients = new Map<string, GitlabClient>();
@@ -406,16 +403,18 @@ async function syncForge(
         clients.get(entry.credential) as GitlabClient,
         refusedHooks,
       );
-      if (!hooked.ok) {
+      if (!hooked.ok && !refusedHooks.has(row.id)) {
         report.errors.push(`${row.path}: ${hooked.error}`);
-        if (!refusedHooks.has(row.id)) continue;
+        continue;
       }
     }
-    const hookedByHand = !row.registerWebhook || refusedHooks.has(row.id);
+    const refusal = refusedHooks.get(row.id);
+    const hookedByHand = !row.registerWebhook || refusal !== undefined;
     if (hookedByHand && row.groupId === null)
       report.manualHooks.push({
         path: row.path,
         url: shownWebhookUrl(config, { projectId: row.id }),
+        refusal,
       });
     report.onboarded.push(row.path);
   }

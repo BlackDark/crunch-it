@@ -122,7 +122,7 @@ async function onboard(settings: Settings) {
     sql,
     config: workerConfig(settings),
     env: tokenEnv(settings),
-    refusedHooks: new Set(),
+    refusedHooks: new Map(),
   });
   if (report.errors.length > 0) throw new Error(report.errors.join("\n"));
   return report;
@@ -361,7 +361,7 @@ describe("onboarding a project on GitLab CE", () => {
         ],
       }),
       env: {},
-      refusedHooks: new Set(),
+      refusedHooks: new Map(),
     });
 
     expect(report.errors).toEqual([
