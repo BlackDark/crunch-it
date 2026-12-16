@@ -11,9 +11,13 @@ type FakeProject = {
   archived?: boolean;
 };
 
-/** The reads onboarding makes, for one group whose project list the test sets. */
+/** The calls onboarding makes, for one group whose project list and webhook answer the test sets. */
 async function fakeGitlab(group: { id: number; full_path: string }) {
-  const state = { projects: [] as FakeProject[] };
+  const state = {
+    projects: [] as FakeProject[],
+    createHookStatus: 201 as 201 | 403 | 500,
+    createHookCalls: 0,
+  };
   const app = new Hono()
     .get("/api/v4/metadata", (c) => c.json({ version: "19.6.2-ee" }))
     .get("/api/v4/user", (c) =>
@@ -32,7 +36,13 @@ async function fakeGitlab(group: { id: number; full_path: string }) {
           ...p,
         })),
       ),
-    );
+    )
+    .post("/api/v4/projects/:project/hooks", (c) => {
+      state.createHookCalls++;
+      return state.createHookStatus === 201
+        ? c.json({ id: 900 }, 201)
+        : c.json({ message: "refused" }, state.createHookStatus);
+    });
   const server = Bun.serve({ fetch: app.fetch, port: 0 });
   onTestFinished(() => server.stop(true));
   return Object.assign(state, { baseUrl: `http://127.0.0.1:${server.port}` });
@@ -55,6 +65,7 @@ async function setup() {
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   onTestFinished(() => sql.end());
   const gitlab = await fakeGitlab({ id: 30, full_path: "acme" });
+  const refusedHooks = new Map<number, string>();
   const onboard = (groups: unknown[]) =>
     syncAllowList({
       sql,
@@ -72,6 +83,7 @@ async function setup() {
         ],
       }),
       env: { BOT_TOKEN: "bot-token" },
+      refusedHooks,
     });
   const groups = () =>
     sql<{ id: string; path: string; enabled: boolean }[]>`
@@ -168,5 +180,47 @@ describe("onboarding a groupWebhook entry", () => {
     expect(await s.groups()).toEqual([
       expect.objectContaining({ path: "acme", enabled: false }),
     ]);
+  });
+});
+
+describe("onboarding a Project whose webhook cannot be created", () => {
+  const ownHooks = { group: "acme", credential: "bot" };
+
+  it("asks for a manual hook after a 403 and does not call GitLab again in later runs", async () => {
+    const s = await setup();
+    s.gitlab.projects = [{ id: 1, path_with_namespace: "acme/app" }];
+    s.gitlab.createHookStatus = 403;
+
+    const first = await s.onboard([ownHooks]);
+    const second = await s.onboard([ownHooks]);
+
+    const manualHooks = [
+      {
+        refusal: expect.stringContaining("403"),
+        path: "acme/app",
+        url: expect.stringMatching(
+          /^https:\/\/crunch\.example\.com\/webhooks\/\d+$/,
+        ),
+      },
+    ];
+    expect(first).toMatchObject({ errors: [], manualHooks });
+    expect(second).toMatchObject({ errors: [], manualHooks });
+    expect(s.gitlab.createHookCalls).toBe(1);
+  });
+
+  it("retries any other failure on the next run", async () => {
+    const s = await setup();
+    s.gitlab.projects = [{ id: 1, path_with_namespace: "acme/app" }];
+    s.gitlab.createHookStatus = 500;
+    const failed = await s.onboard([ownHooks]);
+    s.gitlab.createHookStatus = 201;
+
+    const retried = await s.onboard([ownHooks]);
+
+    expect(failed).toMatchObject({
+      errors: [expect.stringContaining("500")],
+      manualHooks: [],
+    });
+    expect(retried).toMatchObject({ errors: [], onboarded: ["acme/app"] });
   });
 });

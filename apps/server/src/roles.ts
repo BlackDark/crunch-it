@@ -14,7 +14,10 @@ import { healthApp } from "./health.ts";
 import { webhookApp } from "./ingress/webhook-route.ts";
 import { metricsApp } from "./metrics/metrics.ts";
 import { startNoteWorker } from "./notes/note-worker.ts";
-import { syncAllowList } from "./onboarding/onboarding.ts";
+import {
+  type OnboardingReport,
+  syncAllowList,
+} from "./onboarding/onboarding.ts";
 import { startBuilder } from "./profile/builder.ts";
 import {
   createProfileStore,
@@ -37,18 +40,28 @@ function startOnboarding(sql: Sql, config: HostConfig) {
   // The worker cannot read hooks with a Developer role, so it only says where a hand-registered one must point, once per Project.
   // Keyed by URL: it carries the Project's id, where a path can repeat across Forges.
   const logged = new Set<string>();
-  const logManualHooks = (hooks: { path: string; url: string }[]) => {
-    for (const { path, url } of hooks) {
+  const logManualHooks = (hooks: OnboardingReport["manualHooks"]) => {
+    for (const { path, url, refusal } of hooks) {
       if (logged.has(url)) continue;
       logged.add(url);
+      if (refusal !== undefined)
+        console.error(
+          `onboarding: ${path}: ${refusal}; not retried until the worker restarts`,
+        );
       console.log(
         `onboarding: ${path} expects a webhook registered by hand at ${url}; \`crunch-it webhook token ${path}\` prints its settings`,
       );
     }
   };
+  const refusedHooks = new Map<number, string>();
   const sync = async () => {
     try {
-      const report = await syncAllowList({ sql, config, env: process.env });
+      const report = await syncAllowList({
+        sql,
+        config,
+        env: process.env,
+        refusedHooks,
+      });
       for (const error of report.errors) console.error(`onboarding: ${error}`);
       logManualHooks(report.manualHooks);
     } catch (error) {

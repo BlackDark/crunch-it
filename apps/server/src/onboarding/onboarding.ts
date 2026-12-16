@@ -27,13 +27,21 @@ type ProjectRow = typeof project.$inferSelect;
 
 const onboardingLockId = 7_319_840_311_046_002n;
 
-export type OnboardingDeps = { sql: Sql; config: HostConfig; env: Env };
+/** GitLab's 403 answer by Project row id, for Projects whose webhook it refused to create. */
+export type RefusedHooks = Map<number, string>;
+export type OnboardingDeps = {
+  sql: Sql;
+  config: HostConfig;
+  env: Env;
+  /** Shared by all runs of one process, so a restart tries them again. */
+  refusedHooks: RefusedHooks;
+};
 export type OnboardingReport = {
   onboarded: string[];
   disabled: string[];
   errors: string[];
-  /** Projects with `registerWebhook: false` and `groupWebhook` groups: their hook is set up by hand at this URL. */
-  manualHooks: { path: string; url: string }[];
+  /** Projects with `registerWebhook: false` or a refused webhook, and `groupWebhook` groups: their hook is set up by hand at this URL. */
+  manualHooks: { path: string; url: string; refusal?: string }[];
 };
 
 type WantedGroup = { externalId: number; path: string };
@@ -241,6 +249,7 @@ async function ensureWebhook(
   config: HostConfig,
   row: ProjectRow,
   client: GitlabClient,
+  refusedHooks: RefusedHooks,
 ): Promise<Result<void>> {
   const key = currentMasterKey(config);
   if (key === undefined)
@@ -259,6 +268,8 @@ async function ensureWebhook(
     webhookUrl(config, row.id),
     token,
   );
+  if (!created.ok && created.status === 403)
+    refusedHooks.set(row.id, created.error);
   if (!created.ok) return created;
   await db
     .update(project)
@@ -322,6 +333,7 @@ async function syncForge(
   config: HostConfig,
   forge: ForgeConfig,
   env: Env,
+  refusedHooks: RefusedHooks,
   report: OnboardingReport,
 ): Promise<Result<void>> {
   const clients = new Map<string, GitlabClient>();
@@ -380,21 +392,26 @@ async function syncForge(
       })
       .returning();
     if (row === undefined) continue;
-    if (row.registerWebhook) {
+    if (row.registerWebhook && !refusedHooks.has(row.id)) {
       const hooked = await ensureWebhook(
         db,
         config,
         row,
         clients.get(entry.credential) as GitlabClient,
+        refusedHooks,
       );
-      if (!hooked.ok) {
+      if (!hooked.ok && !refusedHooks.has(row.id)) {
         report.errors.push(`${row.path}: ${hooked.error}`);
         continue;
       }
-    } else if (row.groupId === null)
+    }
+    const refusal = refusedHooks.get(row.id);
+    const hookedByHand = !row.registerWebhook || refusal !== undefined;
+    if (hookedByHand && row.groupId === null)
       report.manualHooks.push({
         path: row.path,
         url: shownWebhookUrl(config, { projectId: row.id }),
+        refusal,
       });
     report.onboarded.push(row.path);
   }
@@ -467,6 +484,7 @@ export async function syncAllowList({
   sql,
   config,
   env,
+  refusedHooks,
 }: OnboardingDeps): Promise<OnboardingReport> {
   const db = drizzle(sql);
   const report: OnboardingReport = {
@@ -482,7 +500,14 @@ export async function syncAllowList({
     if (!held?.locked) return report;
     try {
       for (const forge of config.forges) {
-        const synced = await syncForge(db, config, forge, env, report);
+        const synced = await syncForge(
+          db,
+          config,
+          forge,
+          env,
+          refusedHooks,
+          report,
+        );
         if (!synced.ok) report.errors.push(`${forge.baseUrl}: ${synced.error}`);
       }
       await disableRemovedForges(db, config, env, report);
