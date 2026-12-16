@@ -46,9 +46,15 @@ function startOnboarding(sql: Sql, config: HostConfig) {
       );
     }
   };
+  const refusedHooks = new Set<number>();
   const sync = async () => {
     try {
-      const report = await syncAllowList({ sql, config, env: process.env });
+      const report = await syncAllowList({
+        sql,
+        config,
+        env: process.env,
+        refusedHooks,
+      });
       for (const error of report.errors) console.error(`onboarding: ${error}`);
       logManualHooks(report.manualHooks);
     } catch (error) {
