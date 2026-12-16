@@ -22,6 +22,7 @@ const group = (
   credential: "bot",
   registerWebhook: false,
   includeSubgroups: true,
+  includeShared: true,
   budgets,
 });
 

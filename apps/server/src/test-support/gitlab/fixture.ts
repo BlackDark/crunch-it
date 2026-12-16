@@ -140,6 +140,13 @@ export function gitlabAdmin() {
       };
     },
 
+    async shareProject(projectId: number, groupId: number, level: number) {
+      await api("POST", `projects/${projectId}/share`, {
+        group_id: groupId,
+        group_access: level,
+      });
+    },
+
     async archiveProject(projectId: number) {
       await api("POST", `projects/${projectId}/archive`);
     },

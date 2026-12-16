@@ -101,6 +101,7 @@ const entry = (group: string, extra: Partial<GroupEntry> = {}): GroupEntry => ({
   credential: "bot",
   registerWebhook: false,
   includeSubgroups: true,
+  includeShared: true,
   ...extra,
 });
 

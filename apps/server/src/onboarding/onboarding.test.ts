@@ -26,7 +26,7 @@ async function fakeGitlab(group: { id: number; full_path: string }) {
     )
     .get("/api/v4/groups/:group/projects", (c) =>
       c.json(
-        state.projects.map((p) => ({
+        listed(c.req.query("with_shared"), group, state).map((p) => ({
           default_branch: "main",
           archived: false,
           ...p,
@@ -36,6 +36,18 @@ async function fakeGitlab(group: { id: number; full_path: string }) {
   const server = Bun.serve({ fetch: app.fetch, port: 0 });
   onTestFinished(() => server.stop(true));
   return Object.assign(state, { baseUrl: `http://127.0.0.1:${server.port}` });
+}
+
+function listed(
+  withShared: string | undefined,
+  group: { full_path: string },
+  { projects }: { projects: FakeProject[] },
+) {
+  return projects.filter(
+    (p) =>
+      withShared !== "false" ||
+      p.path_with_namespace.startsWith(`${group.full_path}/`),
+  );
 }
 
 async function setup() {
@@ -118,6 +130,20 @@ describe("onboarding a groupWebhook entry", () => {
       { path: "acme-ops/lookalike", covered: false, registerWebhook: false },
       { path: "acme/app", covered: true, registerWebhook: false },
       { path: "other/shared", covered: false, registerWebhook: false },
+    ]);
+  });
+
+  it("leaves a shared Project out with includeShared false", async () => {
+    const s = await setup();
+    s.gitlab.projects = [
+      { id: 1, path_with_namespace: "acme/app" },
+      { id: 3, path_with_namespace: "other/shared" },
+    ];
+
+    await s.onboard([{ ...entry, includeShared: false }]);
+
+    expect(await s.projects()).toEqual([
+      { path: "acme/app", covered: true, registerWebhook: false },
     ]);
   });
 

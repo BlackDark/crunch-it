@@ -159,6 +159,7 @@ async function main() {
           {
             group: "acme",
             includeSubgroups: true,
+            includeShared: true,
             registerWebhook: false,
             credential: "bot",
             budgets: {

@@ -111,6 +111,8 @@ const forgeSchema = z.strictObject({
           ...allowListEntry,
           group: z.string().min(1),
           includeSubgroups: z.boolean().default(false),
+          /** Projects of other namespaces that are shared into the group. */
+          includeShared: z.boolean().default(true),
           discoveryCredential: credentialName.optional(),
           /** Events come through one group webhook an Owner registered by hand; no Project hooks. */
           groupWebhook: z.boolean().optional(),
