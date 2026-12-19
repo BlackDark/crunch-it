@@ -19,8 +19,7 @@ export const terminalRunStates = [
 ] as const;
 
 export type RunState =
-  | (typeof activeRunStates)[number]
-  | (typeof terminalRunStates)[number];
+  (typeof activeRunStates)[number] | (typeof terminalRunStates)[number];
 
 export type SettlingRun = {
   state: RunState;

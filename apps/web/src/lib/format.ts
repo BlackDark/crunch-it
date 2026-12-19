@@ -2,9 +2,7 @@ import { m } from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 
 type CachedFormatter =
-  | Intl.NumberFormat
-  | Intl.DateTimeFormat
-  | Intl.RelativeTimeFormat;
+  Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat;
 
 const cache = new Map<string, CachedFormatter>();
 function formatter<T extends CachedFormatter>(

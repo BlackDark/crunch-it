@@ -8,8 +8,7 @@ export type GitlabProject = {
 export type GitlabHook = { id: number; url: string };
 
 export type GitlabResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: string; status: number };
+  { ok: true; value: T } | { ok: false; error: string; status: number };
 
 export type DiffRefs = {
   base_sha: string;
