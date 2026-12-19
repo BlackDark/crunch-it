@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/BlackDark/crunch-it/compare/v0.10.0...v0.10.1) (2026-12-19)
+
+
+### Refactoring
+
+* **deps:** update dependencies (non-major) ([#172](https://github.com/BlackDark/crunch-it/issues/172)) ([3b565eb](https://github.com/BlackDark/crunch-it/commit/3b565ebcce3c9ee043737e8689ad4eab7466ef28))
+* **deps:** update dependency lucide to v1.93.0 ([#175](https://github.com/BlackDark/crunch-it/issues/175)) ([2ef36dd](https://github.com/BlackDark/crunch-it/commit/2ef36dd207ce2cfcef1f24dc3b6b11e5dc526746))
+
 ## [0.10.0](https://github.com/BlackDark/crunch-it/compare/v0.9.0...v0.10.0) (2026-12-16)
 
 
