@@ -21,10 +21,7 @@ const awaitsAttention = (sql: Sql) =>
   sql`(${needsAttention(sql)} and r.acknowledged_at is null)`;
 
 export type AcknowledgeError =
-  | "not found"
-  | "forbidden"
-  | "no forge answer"
-  | "not needing attention";
+  "not found" | "forbidden" | "no forge answer" | "not needing attention";
 
 /**
  * Marks a Run that needs attention as handled, for everyone, or takes the mark

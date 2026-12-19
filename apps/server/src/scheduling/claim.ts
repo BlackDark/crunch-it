@@ -29,8 +29,7 @@ export type Claim = {
 export type Settled = { key: LeaseKey; runId: number; state: RunState };
 
 export type Claimed =
-  | { kind: "run"; claim: Claim }
-  | { kind: "reaped"; reaped: Settled };
+  { kind: "run"; claim: Claim } | { kind: "reaped"; reaped: Settled };
 
 type Candidate = SettlingRun & {
   id: string;
