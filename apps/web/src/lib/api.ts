@@ -68,18 +68,9 @@ export type EffectiveSetting = ProjectSettings["settings"][number];
 export type LayerSource = NonNullable<EffectiveSetting["source"]>;
 type Authors = InferResponseType<typeof api.authors.$get, 200>;
 export type ChangeRequestSort =
-  | "cost"
-  | "total"
-  | "runs"
-  | "findings"
-  | "last"
-  | "author";
+  "cost" | "total" | "runs" | "findings" | "last" | "author";
 export type ChangeRequestState =
-  | "opened"
-  | "merged"
-  | "closed"
-  | "locked"
-  | "unknown";
+  "opened" | "merged" | "closed" | "locked" | "unknown";
 export type ModelRow = InferResponseType<typeof api.models.$get, 200>[number];
 type ModelBy = "model" | "purpose" | "model_purpose";
 export type PrecisionRow = InferResponseType<

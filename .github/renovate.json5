@@ -27,6 +27,13 @@
       automerge: true,
     },
     {
+      description: "pi review engine: own PRs so each version bump appears in the changelog",
+      matchPackageNames: ["/^@earendil-works\\/pi-/"],
+      groupName: null,
+      semanticCommitType: "deps",
+      semanticCommitScope: "engine",
+    },
+    {
       description: "Majors: one PR each, merged by hand",
       groupName: null,
       matchUpdateTypes: ["major"],

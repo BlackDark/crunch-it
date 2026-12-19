@@ -46,8 +46,7 @@ export type Thread = { discussionId: string; noteId: number };
 
 /** Why publishing stopped for a newer head: the check that saw it. */
 export type SupersededReason =
-  | "head_moved_before_drafts"
-  | "head_moved_before_bulk_publish";
+  "head_moved_before_drafts" | "head_moved_before_bulk_publish";
 
 export type Published =
   | { state: "published"; threads: Map<string, Thread> }
