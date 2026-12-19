@@ -14,7 +14,7 @@
     "check": "biome check . && tsc --noEmit && tsc --noEmit -p apps/web && bun --bun vitest run"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@types/node": "26.6.12",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
