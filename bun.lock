@@ -41,7 +41,7 @@
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
         "hono": "5.0.3",
-        "lucide": "1.92.0",
+        "lucide": "1.93.0",
         "solid-js": "2.0.5",
         "tailwind-merge": "3.7.3",
         "uplot": "1.6.32",
@@ -854,7 +854,7 @@
 
     "lru-cache": ["lru-cache@11.6.0", "", {}, "sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ=="],
 
-    "lucide": ["lucide@1.92.0", "", {}, "sha512-lrFI7fHp0kN2wwk2OUDIwNtXPT66m0skFX1f6HIfof6VoiVFad+Hg7cjykkZxg9NSx9kSdn9ekK9WxORXWJ9bA=="],
+    "lucide": ["lucide@1.93.0", "", {}, "sha512-oDmaNKZzOVLNzbzG/YlXIU8MsieGkblMnVbrFfOlejSOIlktr9sDNnDfYqPTZY+8TotuUn+7Qq87JSmvN+I0sg=="],
 
     "magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
 
