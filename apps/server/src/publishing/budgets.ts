@@ -303,6 +303,17 @@ export const isOverForgeLimit = (diff: GitlabDiff) =>
 export const forgeLimitNotice = (path: string) =>
   `\`${path.replaceAll("`", "")}\` is over GitLab's diff size limit, so this Review skips it.`;
 
+/** `numeric(…, 10)` texts summed exactly, as a number. */
+function costOf(costs: string[]): number {
+  const scale = 10;
+  const units = costs.reduce((sum, cost) => {
+    const [whole = "0", fraction = ""] = cost.split(".");
+    return sum + BigInt(whole + fraction.padEnd(scale, "0").slice(0, scale));
+  }, 0n);
+  const digits = units.toString().padStart(scale + 1, "0");
+  return Number(`${digits.slice(0, -scale)}.${digits.slice(-scale)}`);
+}
+
 export type CapStatus = {
   scope: "project" | "group";
   /** The Project's or the group's path. */
@@ -314,6 +325,8 @@ export type CapStatus = {
 /**
  * What each Project and each group with caps spent this UTC day and month,
  * against the caps a Run of it must pass. Groups appear once, outermost first.
+ * One query sums the month per Project path, over the given Projects and the
+ * capped groups only; groups add up their Projects.
  */
 export async function spendStatus(
   sql: Sql,
@@ -322,39 +335,73 @@ export async function spendStatus(
   projects: { id: number; path: string; externalId: number }[],
   now = new Date(),
 ): Promise<CapStatus[]> {
-  const window = {
-    day: new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-    ),
-    month: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-  };
+  const day = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const groups = new Map<string, GroupCaps>();
-  const statuses: CapStatus[] = [];
-  for (const project of projects) {
+  const capped = projects.map((project) => {
     const caps = runSpendCaps(host, forge.baseUrl, project);
     for (const group of caps.groups)
       if (!groups.has(group.group.toLowerCase()))
         groups.set(group.group.toLowerCase(), group);
-    statuses.push({
-      scope: "project",
-      name: project.path,
-      caps: caps.project,
-      spent: await spent(sql, sql`cr.project_id = ${project.id}`, window),
-    });
-  }
-  const groupStatuses: CapStatus[] = [];
-  for (const { group, caps } of groups.values())
-    groupStatuses.push({
-      scope: "group",
+    return { project, caps: caps.project };
+  });
+  if (projects.length === 0) return [];
+  const prefixes = [...groups.keys()].map(
+    (group) => `${group.replace(/[\\%_]/g, (c) => `\\${c}`)}/%`,
+  );
+  // Costs stay `numeric` text and add up as exact fixed-point units: float
+  // sums of the per-path subtotals can land just under a cap that
+  // spendingCap's single SQL sum reaches.
+  const rows = await sql<
+    {
+      projectId: string;
+      path: string;
+      dayCost: string;
+      dayTokens: number;
+      monthCost: string;
+      monthTokens: number;
+    }[]
+  >`
+    select cr.project_id as "projectId", lower(r.project_path) as path,
+      coalesce(sum(m.cost) filter (where m.created_at >= ${day}), 0)::numeric(30, 10)::text
+        as "dayCost",
+      coalesce(sum(${tokens(sql)})
+        filter (where m.cost is null and m.created_at >= ${day}), 0)::float8
+        as "dayTokens",
+      coalesce(sum(m.cost), 0)::numeric(30, 10)::text as "monthCost",
+      coalesce(sum(${tokens(sql)}) filter (where m.cost is null), 0)::float8
+        as "monthTokens"
+    from model_call m
+    join run r on r.id = m.run_id
+    join change_request cr on cr.id = r.change_request_id
+    join project p on p.id = cr.project_id
+    where m.created_at >= ${month} and p.forge_instance_id = ${forge.id}
+      and (cr.project_id = any(${projects.map((p) => p.id)})
+        or lower(r.project_path) like any(${prefixes}::text[]))
+    group by cr.project_id, lower(r.project_path)`;
+  const add = (selected: (typeof rows)[number][]): Spent => ({
+    dayCost: costOf(selected.map((row) => row.dayCost)),
+    dayTokens: selected.reduce((sum, row) => sum + row.dayTokens, 0),
+    monthCost: costOf(selected.map((row) => row.monthCost)),
+    monthTokens: selected.reduce((sum, row) => sum + row.monthTokens, 0),
+  });
+  const groupStatuses: CapStatus[] = [...groups.values()]
+    .map(({ group, caps }) => ({
+      scope: "group" as const,
       name: group,
       caps,
-      spent: await spent(
-        sql,
-        sql`p.forge_instance_id = ${forge.id}
-          and starts_with(lower(r.project_path), ${`${group.toLowerCase()}/`})`,
-        window,
+      spent: add(
+        rows.filter((row) => row.path.startsWith(`${group.toLowerCase()}/`)),
       ),
-    });
-  groupStatuses.sort((a, b) => a.name.length - b.name.length);
+    }))
+    .sort((a, b) => a.name.length - b.name.length);
+  const statuses: CapStatus[] = capped.map(({ project, caps }) => ({
+    scope: "project",
+    name: project.path,
+    caps,
+    spent: add(rows.filter((row) => Number(row.projectId) === project.id)),
+  }));
   return [...groupStatuses, ...statuses];
 }
