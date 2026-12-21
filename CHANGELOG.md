@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.11.0](https://github.com/BlackDark/crunch-it/compare/v0.10.1...v0.11.0) (2026-12-21)
+
+
+### Features
+
+* **web:** Budget caps page with filters ([90518a6](https://github.com/BlackDark/crunch-it/commit/90518a604ca07497d0a2029f8de2310be459f3ae))
+* **web:** hide silent skips from lists and counts by default ([41e8122](https://github.com/BlackDark/crunch-it/commit/41e81223c098104ce461f4fb3edd0e43fae74bed))
+* **web:** latest Reviews on the Overview ([275a531](https://github.com/BlackDark/crunch-it/commit/275a531f76cd5e4e4113029bf946328166ca6b4a))
+* **web:** page the Usage table 25 rows at a time ([c25a64e](https://github.com/BlackDark/crunch-it/commit/c25a64ed4dc798482e1880882e03a8684878705e))
+* **web:** sort Change Requests by their latest Run by default ([1f4f6ae](https://github.com/BlackDark/crunch-it/commit/1f4f6ae7ec04ad2ee9a60cc8ffd5c8d167b2dbc7))
+
+
+### Bug Fixes
+
+* **web:** keep the page when a filter's options load ([3c9601e](https://github.com/BlackDark/crunch-it/commit/3c9601eb14871709ff9392cfe81c01ef4924d666))
+
+
+### Performance
+
+* **server:** read the budget caps' spend in one query ([6a244eb](https://github.com/BlackDark/crunch-it/commit/6a244eb37f93bedf5506598defd5fd3bf2c167bc))
+
+
+### Refactoring
+
+* **deps:** update dependency lucide to v1.94.0 ([#177](https://github.com/BlackDark/crunch-it/issues/177)) ([ebd8e0d](https://github.com/BlackDark/crunch-it/commit/ebd8e0d558540534e83b8f18b88abd515d6dbe4f))
+* **server:** share the silent skip stop reasons ([c3aa8f0](https://github.com/BlackDark/crunch-it/commit/c3aa8f008fa01bcf894c95473bbf3f38f65d3d7b))
+
 ## [0.10.1](https://github.com/BlackDark/crunch-it/compare/v0.10.0...v0.10.1) (2026-12-19)
 
 
