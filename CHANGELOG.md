@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/BlackDark/crunch-it/compare/v0.11.0...v0.12.0) (2026-12-21)
+
+
+### Features
+
+* **server:** review files over GitLab's diff limit from the checkout ([#182](https://github.com/BlackDark/crunch-it/issues/182)) ([a9cf0e7](https://github.com/BlackDark/crunch-it/commit/a9cf0e75527a069f1ef8e5ecda9a90f47d8a1a48))
+* **web:** Budget caps in the navigation ([b0d5e28](https://github.com/BlackDark/crunch-it/commit/b0d5e28e5066b1097a3e6d17a7849904a0eed226))
+* **web:** page every list 25 rows at a time ([e611246](https://github.com/BlackDark/crunch-it/commit/e61124678d86ca7c76d7686e40f3974b5e5c8d14))
+
+
+### Bug Fixes
+
+* **web:** show the current data after a list returns to an earlier view ([f999a79](https://github.com/BlackDark/crunch-it/commit/f999a799ff7d3ba1ec270c8e9d4344a2efa765cc))
+
 ## [0.11.0](https://github.com/BlackDark/crunch-it/compare/v0.10.1...v0.11.0) (2026-12-21)
 
 
