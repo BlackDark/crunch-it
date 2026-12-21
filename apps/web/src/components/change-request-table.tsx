@@ -14,6 +14,7 @@ import { Pager } from "./pager.tsx";
 import { ProjectLink, ProjectPath } from "./project-path.tsx";
 import { ChangeRequestStateBadge } from "./run-state.tsx";
 import { SortHeader } from "./sort-button.tsx";
+import { Segmented } from "./ui/segmented.tsx";
 
 type Sorting = {
   sort: ChangeRequestSort;
@@ -112,7 +113,19 @@ export function ChangeRequestTable(
 
   return (
     <>
-      {/* Phones: one card per Change Request */}
+      {/* Phones: one card per Change Request, sorted by a control */}
+      <div class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 md:hidden">
+        <span class="text-xs text-ink-3">{m.sort_label()}</span>
+        <Segmented<ChangeRequestSort>
+          label={m.sort_label()}
+          value={props.sort}
+          onChange={(key) => props.onSort(key, "desc")}
+          options={[
+            { value: "last", label: m.col_last_run() },
+            { value: "cost", label: m.col_cost() },
+          ]}
+        />
+      </div>
       <ul class="divide-y divide-line border-t border-line md:hidden">
         <For each={rows()} keyed={(row) => row.id}>
           {(row) => (
