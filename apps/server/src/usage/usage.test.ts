@@ -236,6 +236,37 @@ describe("usageReport", () => {
     expect(stops).toEqual([]);
   });
 
+  it("leaves out silent skips only when asked, as the web app does", async () => {
+    const { sql } = await seed([
+      { path: "acme/app", createdAt: "2026-12-01T00:00:00Z" },
+      {
+        path: "acme/app",
+        state: "skipped",
+        stopReason: "ignored_author",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+      {
+        path: "acme/app",
+        state: "skipped",
+        stopReason: "daily_cap",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    ]);
+
+    const [all] = await report(sql, { forge: "https://a.test" });
+    const [shown] = await report(sql, {
+      forge: "https://a.test",
+      withoutSilentSkips: true,
+    });
+
+    expect(all).toMatchObject({ runs_review: 3, stop_ignored_author: 1 });
+    expect(shown).toMatchObject({
+      runs_review: 2,
+      stop_ignored_author: 0,
+      stop_daily_cap: 1,
+    });
+  });
+
   it("needs --forge only when the selection matches Runs on more than one Forge", async () => {
     const { sql } = await seed(estate);
 

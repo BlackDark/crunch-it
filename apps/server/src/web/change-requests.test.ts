@@ -50,13 +50,19 @@ async function estate() {
     changeRequestId: number,
     at: string,
     costs: (number | null)[],
-    fields: { state?: string; kind?: string; error?: string } = {},
+    fields: {
+      state?: string;
+      kind?: string;
+      error?: string;
+      stopReason?: string;
+    } = {},
   ) => {
     const [row] = await sql<{ id: string }[]>`
       insert into run (change_request_id, project_path, kind, state, error,
-        not_before, max_wait_at, created_at, started_at, finished_at)
+        stop_reason, not_before, max_wait_at, created_at, started_at, finished_at)
       values (${changeRequestId}, 'p', ${fields.kind ?? "review"},
-        ${fields.state ?? "completed"}, ${fields.error ?? null}, ${at}, ${at},
+        ${fields.state ?? "completed"}, ${fields.error ?? null},
+        ${fields.stopReason ?? null}, ${at}, ${at},
         ${at}, ${at}, ${new Date(Date.parse(at) + 90_000)})
       returning id`;
     for (const [i, cost] of costs.entries())
@@ -197,6 +203,35 @@ describe("changeRequestList", () => {
     expect(await ids({ search: "100%" })).toEqual([refund]);
     expect(await ids({ search: "_" })).toEqual([]);
     expect(await ids({}, [web])).toEqual([merged]);
+  });
+
+  it("leaves out silent skips and the Change Requests that have only those, unless asked", async () => {
+    const e = await estate();
+    const [app] = e.projects as [VisibleProject];
+    const ignore = { state: "skipped", stopReason: "ignored_author" };
+    const bot = await e.changeRequest(app);
+    await e.run(bot, "2026-12-05T10:00:00Z", [], ignore);
+    const reviewed = await e.changeRequest(app);
+    await e.run(reviewed, "2026-12-05T10:00:00Z", [1]);
+    await e.run(reviewed, "2026-12-06T10:00:00Z", [], ignore);
+
+    const shown = await changeRequestList(e.sql, e.projects, december);
+    const all = await changeRequestList(e.sql, e.projects, {
+      ...december,
+      silent: true,
+    });
+
+    expect(shown.rows).toEqual([
+      expect.objectContaining({
+        id: reviewed,
+        runs: 1,
+        lastRunAt: new Date("2026-12-05T10:00:00Z"),
+      }),
+    ]);
+    expect(all.rows.map((row) => [row.id, row.runs])).toEqual([
+      [reviewed, 2],
+      [bot, 1],
+    ]);
   });
 });
 

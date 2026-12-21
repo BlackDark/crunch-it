@@ -717,4 +717,24 @@ async function seedQueue(
       startedAgo: state === "budget_exceeded" ? hoursAgo * 3600 : undefined,
       cost: state === "budget_exceeded" ? 5.02 : undefined,
     });
+
+  // renovate-bot is an ignored author in acme's settings: each of its pushes
+  // leaves a silent skip, which the lists hide unless asked.
+  for (const [i, path] of [
+    "acme/platform/api-gateway",
+    "acme/web/storefront",
+    "acme/platform/billing",
+    "acme/data/pipeline",
+  ].entries()) {
+    const cr = await changeRequest(
+      path,
+      `chore(deps): update dependency ${["zod", "vite", "hono", "postgres"][i]}`,
+    );
+    for (const hoursAgo of [3 + i * 5, 26 + i * 7])
+      await run(cr, path, {
+        state: "skipped",
+        stopReason: "ignored_author",
+        due: -hoursAgo * 3600,
+      });
+  }
 }
