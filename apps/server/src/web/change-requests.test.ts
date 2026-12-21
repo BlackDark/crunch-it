@@ -128,9 +128,9 @@ describe("changeRequestList", () => {
     const e = await estate();
     const [app] = e.projects as [VisibleProject];
     const ids = [];
-    for (let i = 0; i < 53; i++) {
+    for (let i = 0; i < 28; i++) {
       const cr = await e.changeRequest(app);
-      await e.run(cr, "2026-12-05T10:00:00Z", [i === 52 ? 3 : 1]);
+      await e.run(cr, "2026-12-05T10:00:00Z", [i === 27 ? 3 : 1]);
       ids.push(cr);
     }
 
@@ -140,12 +140,12 @@ describe("changeRequestList", () => {
       page: 2,
     });
 
-    expect(one.total).toBe(53);
-    expect(one.rows).toHaveLength(50);
-    expect(one.rows[0]?.id).toBe(ids[52]);
+    expect(one.total).toBe(28);
+    expect(one.rows).toHaveLength(25);
+    expect(one.rows[0]?.id).toBe(ids[27]);
     const seen = [...one.rows, ...two.rows].map((row) => row.id);
-    expect(new Set(seen).size).toBe(53);
-    expect(seen.slice(1)).toEqual(ids.slice(0, 52).reverse());
+    expect(new Set(seen).size).toBe(28);
+    expect(seen.slice(1)).toEqual(ids.slice(0, 27).reverse());
     const ascending = await changeRequestList(e.sql, e.projects, {
       ...december,
       desc: false,

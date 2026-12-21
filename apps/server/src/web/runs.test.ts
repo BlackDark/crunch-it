@@ -301,11 +301,11 @@ describe("finished Runs", () => {
     const at = (day: number) =>
       `2026-12-${String(day).padStart(2, "0")}T10:00:00Z`;
     const ids = [];
-    for (let day = 1; day <= 26; day++)
+    for (let day = 1; day <= 14; day++)
       ids.push(
         await e.run(cr, { state: "completed", dueInMs: 0, createdAt: at(day) }),
       );
-    for (let day = 1; day <= 26; day++)
+    for (let day = 1; day <= 14; day++)
       ids.push(
         await e.run(cr, { state: "skipped", dueInMs: 0, createdAt: at(day) }),
       );
@@ -334,13 +334,13 @@ describe("finished Runs", () => {
 
     const one = await list({});
     const two = await list({ page: 2 });
-    expect(one.total).toBe(54);
+    expect(one.total).toBe(30);
     expect(one.rows.slice(0, 2).map((r) => r.id)).toEqual([capped, failed]);
     expect(one.rows[0]).toMatchObject({
       changeRequest: { iid: 2 },
       project: { path: "acme/web" },
     });
-    expect(new Set([...one.rows, ...two.rows].map((r) => r.id)).size).toBe(54);
+    expect(new Set([...one.rows, ...two.rows].map((r) => r.id)).size).toBe(30);
     expect((await list({ state: "failed" })).rows.map((r) => r.id)).toEqual([
       failed,
     ]);

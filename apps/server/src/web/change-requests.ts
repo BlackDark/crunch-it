@@ -25,7 +25,8 @@ export const changeRequestStates = [
   "unknown",
 ] as const;
 
-export const pageSize = 50;
+/** Rows per page of every web list; the browser-paged ones use the same. */
+export const pageSize = 25;
 
 /** Correlated cost and lower-bound columns for a `run r` select. */
 export const runCostColumns = (sql: Sql) => sql`
