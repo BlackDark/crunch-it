@@ -1,19 +1,12 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
-import { Check, ChevronDown, ChevronUp, Inbox, Lock, Wallet } from "lucide";
-import {
-  createMemo,
-  createSignal,
-  Errored,
-  For,
-  Loading,
-  Show,
-} from "solid-js";
+import { Check, Inbox, Lock, Wallet } from "lucide";
+import { createMemo, Errored, For, Loading, Show } from "solid-js";
 import {
   CapMeters,
+  fullestRatio,
   isReached,
   metersOf,
-  ratioOf,
 } from "../../components/cap-meter.tsx";
 import { CostChart } from "../../components/column-chart.tsx";
 import { Icon } from "../../components/icon.tsx";
@@ -129,11 +122,7 @@ function OverviewBody() {
   const caps = createMemo(() =>
     [...overview.data.caps]
       .filter((status) => metersOf(status).length > 0)
-      .sort(
-        (a, b) =>
-          Math.max(0, ...metersOf(b).map(ratioOf)) -
-          Math.max(0, ...metersOf(a).map(ratioOf)),
-      ),
+      .sort((a, b) => fullestRatio(b) - fullestRatio(a)),
   );
   const columns = () =>
     overview.data.costByDay.map((day, i, all) => ({
@@ -160,7 +149,6 @@ function OverviewBody() {
       ? m.caps_summary({ reached, total: caps().length })
       : m.caps_summary_none({ total: caps().length });
   };
-  const [showAllCaps, setShowAllCaps] = createSignal(false);
   const maxProject = () =>
     Math.max(0, ...overview.data.monthByProject.map((p) => p.costUsd));
 
@@ -283,10 +271,17 @@ function OverviewBody() {
             <CardHeader
               title={m.caps_title()}
               subtitle={caps().length > 0 ? capsSubtitle() : m.caps_subtitle()}
+              actions={
+                <Show when={caps().length > 3}>
+                  <ArrowLink to="/budgets">
+                    {m.caps_all({ count: count(caps().length) })}
+                  </ArrowLink>
+                </Show>
+              }
             />
             <div class="flex-1 divide-y divide-line px-5">
               <For
-                each={showAllCaps() ? caps() : caps().slice(0, 3)}
+                each={caps().slice(0, 3)}
                 keyed={(status) => `${status.scope}:${status.name}`}
                 fallback={
                   <EmptyState
@@ -299,22 +294,6 @@ function OverviewBody() {
                 {(status) => <CapMeters status={status()} />}
               </For>
             </div>
-            <Show when={caps().length > 3}>
-              <button
-                type="button"
-                class="flex items-center justify-center gap-1.5 border-t border-line px-5 py-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised/60 hover:text-ink"
-                aria-expanded={showAllCaps() ? "true" : "false"}
-                onClick={() => setShowAllCaps((v) => !v)}
-              >
-                {showAllCaps()
-                  ? m.caps_fewer()
-                  : m.caps_more({ count: caps().length - 3 })}
-                <Icon
-                  icon={showAllCaps() ? ChevronUp : ChevronDown}
-                  class="size-3.5"
-                />
-              </button>
-            </Show>
           </Card>
         </div>
         <div class="grid grid-cols-1 gap-4 lg:col-span-4 lg:gap-6">

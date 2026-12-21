@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppLearningsRouteImport } from './routes/_app/learnings'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
 import { Route as AppChangeRequestsIndexRouteImport } from './routes/_app/change-requests.index'
@@ -32,6 +33,11 @@ const SignInRoute = SignInRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBudgetsRoute = AppBudgetsRouteImport.update({
+  id: '/budgets',
+  path: '/budgets',
   getParentRoute: () => AppRoute,
 } as any)
 const AppLearningsRoute = AppLearningsRouteImport.update({
@@ -73,6 +79,7 @@ const AppRunsIdRoute = AppRunsIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/sign-in': typeof SignInRoute
+  '/budgets': typeof AppBudgetsRoute
   '/learnings': typeof AppLearningsRoute
   '/usage': typeof AppUsageRoute
   '/change-requests/$id': typeof AppChangeRequestsIdRoute
@@ -83,6 +90,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
+  '/budgets': typeof AppBudgetsRoute
   '/learnings': typeof AppLearningsRoute
   '/usage': typeof AppUsageRoute
   '/': typeof AppIndexRoute
@@ -96,6 +104,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/_app/budgets': typeof AppBudgetsRoute
   '/_app/learnings': typeof AppLearningsRoute
   '/_app/usage': typeof AppUsageRoute
   '/_app/': typeof AppIndexRoute
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/sign-in'
+    | '/budgets'
     | '/learnings'
     | '/usage'
     | '/change-requests/$id'
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
+    | '/budgets'
     | '/learnings'
     | '/usage'
     | '/'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/sign-in'
+    | '/_app/budgets'
     | '/_app/learnings'
     | '/_app/usage'
     | '/_app/'
@@ -168,6 +180,13 @@ declare module '@tanstack/solid-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/budgets': {
+      id: '/_app/budgets'
+      path: '/budgets'
+      fullPath: '/budgets'
+      preLoaderRoute: typeof AppBudgetsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/learnings': {
@@ -223,6 +242,7 @@ declare module '@tanstack/solid-router' {
 }
 
 interface AppRouteChildren {
+  AppBudgetsRoute: typeof AppBudgetsRoute
   AppLearningsRoute: typeof AppLearningsRoute
   AppUsageRoute: typeof AppUsageRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -234,6 +254,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppBudgetsRoute: AppBudgetsRoute,
   AppLearningsRoute: AppLearningsRoute,
   AppUsageRoute: AppUsageRoute,
   AppIndexRoute: AppIndexRoute,
