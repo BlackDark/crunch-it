@@ -61,6 +61,10 @@ export const ratioOf = (meter: Meter) =>
 const level = (ratio: number) =>
   ratio >= 1 ? "critical" : ratio >= 0.8 ? "warning" : "normal";
 
+/** How full a Project's or group's fullest cap is, for ordering. */
+export const fullestRatio = (status: CapStatus) =>
+  Math.max(0, ...metersOf(status).map(ratioOf));
+
 /** Whether any of a Project's or group's caps is reached. */
 export const isReached = (status: CapStatus) =>
   metersOf(status).some((meter) => ratioOf(meter) >= 1);
