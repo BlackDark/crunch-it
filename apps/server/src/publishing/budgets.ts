@@ -300,8 +300,8 @@ export function sizeCap(
 export const isOverForgeLimit = (diff: GitlabDiff) =>
   diff.collapsed === true || diff.too_large === true;
 
-export const forgeLimitNotice = (path: string) =>
-  `\`${path.replaceAll("`", "")}\` is over GitLab's diff size limit, so this Review skips it.`;
+export const forgeLimitNotice = (path: string, budgets: Budgets) =>
+  `\`${path.replaceAll("`", "")}\` is over GitLab's diff size limit, and its diff in the checkout is binary or over the cap of ${count(budgets.maxBytes)} bytes, so this Review skips it.`;
 
 /** `numeric(…, 10)` texts summed exactly, as a number. */
 function costOf(costs: string[]): number {

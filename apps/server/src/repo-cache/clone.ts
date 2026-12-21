@@ -145,3 +145,41 @@ export async function changedBlobs(
     .map(([, , oid = ""]) => oid);
   return { ok: true, value: oids };
 }
+
+/**
+ * The hunks between two commits for the given paths, shaped like GitLab's
+ * `diff` field: each file section from its first `@@`, without the
+ * `diff --git` headers. Empty when git shows no hunk, as for a binary file.
+ * Paths are literal, not pathspec patterns.
+ */
+export async function patchBetween(
+  gitDir: string,
+  from: string,
+  to: string,
+  paths: string[],
+): Promise<Result<string>> {
+  const diffed = await runGit({
+    gitDir,
+    args: [
+      "--literal-pathspecs",
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--find-renames",
+      from,
+      to,
+      "--",
+      ...paths,
+    ],
+  });
+  if (!diffed.ok) return diffed;
+  const hunks = diffed.value
+    .toString()
+    .split(/^diff --git /m)
+    .map((section) => {
+      const hunk = section.indexOf("\n@@");
+      return hunk < 0 ? "" : section.slice(hunk + 1);
+    });
+  return { ok: true, value: hunks.join("") };
+}

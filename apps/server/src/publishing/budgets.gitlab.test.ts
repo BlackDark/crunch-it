@@ -4,6 +4,7 @@ import type { Scenario } from "../engine/scenario-model.ts";
 import { createScheduler } from "../scheduling/scheduler.ts";
 import {
   botDiscussions,
+  diffs,
   finding,
   pushCommit,
   type Setup,
@@ -85,7 +86,42 @@ describe("size caps", () => {
     expect(reviewed).toMatchObject({ state: "completed", error: null });
     expect(JSON.stringify(reviewed.requests)).not.toContain("big.txt");
     expect(await statusBody(setup)).toContain(
-      "`big.txt` is over GitLab's diff size limit, so this Review skips it.",
+      "`big.txt` is over GitLab's diff size limit, and its diff in the checkout is binary or over the cap of 2,000,000 bytes, so this Review skips it.",
+    );
+  });
+
+  it("reviews a file over GitLab's diff limit from the checkout; GitLab takes no position on it", async () => {
+    const setup = await setUp();
+    const content = Array.from(
+      { length: 6000 },
+      (_, i) => `key${i}: ${"v".repeat(60)}`,
+    ).join("\n");
+    await pushCommit(setup, {
+      actions: [{ action: "create", file_path: "big.yaml", content }],
+    });
+    const compared = (await diffs(setup)).diffs.find(
+      (d) => d.new_path === "big.yaml",
+    );
+    expect(compared).toMatchObject({ diff: "", collapsed: true });
+    const reviewed = await run(
+      setup,
+      {
+        replies: [
+          {
+            toolCalls: [
+              submit(finding({ path: "big.yaml", message: "In big." })),
+            ],
+          },
+          ...quiet().replies,
+        ],
+      },
+      {},
+    );
+    expect(reviewed).toMatchObject({ state: "completed", error: null });
+    const [discussion] = await botDiscussions(setup);
+    expect(discussion?.notes[0]?.position).toBeUndefined();
+    expect(discussion?.notes[0]?.body).toContain(
+      "`big.yaml` line 9 (new side)",
     );
   });
 

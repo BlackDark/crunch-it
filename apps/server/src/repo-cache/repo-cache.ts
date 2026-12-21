@@ -10,6 +10,7 @@ import {
   fetchRefs,
   isAncestor,
   missingObjects,
+  patchBetween,
 } from "./clone.ts";
 import {
   directoryMode,
@@ -52,6 +53,8 @@ export type RunWorkspace = {
   snapshot: string;
   agent: string;
   tmp: string;
+  /** Hunks from the merge request base to the head, from the cached clone. */
+  patch(paths: string[]): Promise<Result<string>>;
   release(): Promise<void>;
 };
 
@@ -281,6 +284,8 @@ export function createRepoCache(options: RepoCacheOptions) {
       ok: true,
       value: {
         ...workspace,
+        patch: (paths) =>
+          patchBetween(gitDir, run.baseSha ?? run.headSha, run.headSha, paths),
         release: async () => {
           if (released) return;
           released = true;

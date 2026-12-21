@@ -1,6 +1,7 @@
 import type { Sql } from "../db/client.ts";
 import type { GitlabDiff, GitlabResult } from "../forge/gitlab.ts";
 import type { ClaimedRun } from "../scheduling/worker.ts";
+import { isOverForgeLimit } from "./budgets.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
 
 export type ReviewScope = {
@@ -34,13 +35,15 @@ function hunks(patch: string) {
  * The part of the current merge request diff that was not in the reviewed
  * one: each hunk with an added or removed line the reviewed diff of that file
  * did not have. A file whose reviewed changes were only taken back keeps its
- * whole diff, so its open Findings can still be resolved.
+ * whole diff, so its open Findings can still be resolved. A file GitLab sent
+ * without a diff is kept whole: only the checkout can tell what changed.
  */
 export function incrementalDiffs(
   current: GitlabDiff[],
   reviewed: GitlabDiff[],
 ): GitlabDiff[] {
   return current.flatMap((diff) => {
+    if (isOverForgeLimit(diff)) return [diff];
     const before =
       reviewed.find((r) => r.new_path === diff.new_path) ??
       reviewed.find((r) => r.old_path === diff.old_path);
