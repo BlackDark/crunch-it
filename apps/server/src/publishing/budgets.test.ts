@@ -1,7 +1,12 @@
 import { type Budgets, defaultBudgets, type HostConfig } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import { type SeedRun, seedRuns } from "../test-support/run-seed.ts";
-import { runSpendCaps, type SpendHost, spendingCap } from "./budgets.ts";
+import {
+  runSpendCaps,
+  type SpendHost,
+  spendingCap,
+  spendStatus,
+} from "./budgets.ts";
 
 type Forge = HostConfig["forges"][number];
 
@@ -446,5 +451,144 @@ describe("spendingCap", () => {
       projectExternalId: 1,
     });
     expect(result).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe("spendStatus", () => {
+  it("gives each capped group once, outermost first, then each Project, with its own spend", async () => {
+    const { sql } = await seedRuns([
+      {
+        path: "platform/a",
+        calls: [priced(3), priced(1, "2026-12-02T09:00:00Z")],
+      },
+      { path: "platform/b/c", calls: [{ ...priced(0), cost: null }] },
+      { path: "platform-ops/x", calls: [priced(7)] },
+      { path: "platform/a", forge: "https://b.test", calls: [priced(50)] },
+      { path: "platform/a", calls: [priced(9, "2026-11-30T09:00:00Z")] },
+    ]);
+    const projects = await sql<
+      { id: number; path: string; externalId: number }[]
+    >`
+      select p.id::int, p.path, p.external_id::int as "externalId"
+      from project p join forge_instance fi on fi.id = p.forge_instance_id
+      where fi.base_url = 'https://a.test' order by p.id`;
+    const [forgeRow] = await sql<{ id: number }[]>`
+      select id::int from forge_instance where base_url = 'https://a.test'`;
+    const config = host(
+      { dailyCostUsd: 10, dailyTokens: undefined },
+      forge({
+        groups: [
+          group("platform", {
+            monthlyCostUsd: 20,
+            subgroups: [{ group: "platform/b", dailyTokens: 100 }],
+          }),
+        ],
+      }),
+    );
+
+    const statuses = await spendStatus(
+      sql,
+      config,
+      { id: Number(forgeRow?.id), baseUrl: "https://a.test" },
+      projects,
+      now,
+    );
+
+    expect(statuses).toEqual([
+      {
+        scope: "group",
+        name: "platform",
+        caps: { monthlyCostUsd: 20 },
+        spent: { dayCost: 3, dayTokens: 27, monthCost: 4, monthTokens: 27 },
+      },
+      {
+        scope: "group",
+        name: "platform/b",
+        caps: { dailyTokens: 100 },
+        spent: { dayCost: 0, dayTokens: 27, monthCost: 0, monthTokens: 27 },
+      },
+      {
+        scope: "project",
+        name: "platform/a",
+        caps: { dailyCostUsd: 10 },
+        spent: { dayCost: 3, dayTokens: 0, monthCost: 4, monthTokens: 0 },
+      },
+      {
+        scope: "project",
+        name: "platform/b/c",
+        caps: { dailyCostUsd: 10 },
+        spent: { dayCost: 0, dayTokens: 27, monthCost: 0, monthTokens: 27 },
+      },
+      {
+        scope: "project",
+        name: "platform-ops/x",
+        caps: { dailyCostUsd: 10 },
+        spent: { dayCost: 7, dayTokens: 0, monthCost: 7, monthTokens: 0 },
+      },
+    ]);
+  });
+
+  it("reaches a group cap that Project subtotals meet only as exact sums", async () => {
+    const { sql } = await seedRuns([
+      { path: "platform/a", calls: [priced(0.3)] },
+      { path: "platform/b", calls: [priced(0.6)] },
+      ...Array.from({ length: 100 }, (_, i) => ({
+        path: `platform/c${i}`,
+        calls: [priced(215.71)],
+      })),
+    ]);
+    const projects = await sql<
+      { id: number; path: string; externalId: number }[]
+    >`
+      select id::int, path, external_id::int as "externalId" from project order by id`;
+    const [forgeRow] = await sql<
+      { id: number }[]
+    >`select id::int from forge_instance`;
+
+    const [platform] = await spendStatus(
+      sql,
+      host(
+        {},
+        forge({ groups: [group("platform", { monthlyCostUsd: 21_571.9 })] }),
+      ),
+      { id: Number(forgeRow?.id), baseUrl: "https://a.test" },
+      projects,
+      now,
+    );
+
+    expect(platform?.spent.monthCost).toBe(21_571.9);
+  });
+
+  it("counts only the given Projects and the capped groups", async () => {
+    const { sql } = await seedRuns([
+      { path: "platform/a", calls: [priced(1)] },
+      { path: "platform/b", calls: [priced(2)] },
+      { path: "other/x", calls: [priced(4)] },
+    ]);
+    const [a] = await sql<{ id: number; path: string; externalId: number }[]>`
+      select id::int, path, external_id::int as "externalId" from project
+      where path = 'platform/a'`;
+    const [forgeRow] = await sql<
+      { id: number }[]
+    >`select id::int from forge_instance`;
+    const forgeRef = { id: Number(forgeRow?.id), baseUrl: "https://a.test" };
+    const config = host(
+      {},
+      forge({ groups: [group("platform", { monthlyCostUsd: 10 })] }),
+    );
+    const statuses = await spendStatus(
+      sql,
+      config,
+      forgeRef,
+      a ? [a] : [],
+      now,
+    );
+    const none = await spendStatus(sql, config, forgeRef, [], now);
+
+    expect(statuses.map((s) => [s.name, s.spent.monthCost])).toEqual([
+      ["platform", 3],
+      ["platform/a", 1],
+    ]);
+    expect(none).toEqual([]);
   });
 });
