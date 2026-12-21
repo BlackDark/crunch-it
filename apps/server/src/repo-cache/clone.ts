@@ -145,3 +145,34 @@ export async function changedBlobs(
     .map(([, , oid = ""]) => oid);
   return { ok: true, value: oids };
 }
+
+/**
+ * The hunks between two commits for the given paths, shaped like GitLab's
+ * `diff` field: from the first `@@`, without the `diff --git` header. Empty
+ * when git shows no hunk, as for a binary file.
+ */
+export async function patchBetween(
+  gitDir: string,
+  from: string,
+  to: string,
+  paths: string[],
+): Promise<Result<string>> {
+  const diffed = await runGit({
+    gitDir,
+    args: [
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--find-renames",
+      from,
+      to,
+      "--",
+      ...paths,
+    ],
+  });
+  if (!diffed.ok) return diffed;
+  const text = diffed.value.toString();
+  const hunk = text.indexOf("\n@@");
+  return { ok: true, value: hunk < 0 ? "" : text.slice(hunk + 1) };
+}

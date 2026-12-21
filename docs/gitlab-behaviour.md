@@ -202,7 +202,7 @@ Consequence: the repo cache fetches objects by id with `fetch.negotiationAlgorit
 
 Observed for #13 with a root token on the same image. `POST .../approve` with the head `sha` answered 201; a second call answered 401 `{"message":"401 Unauthorized"}`. `POST .../unapprove` answered 201, and a second call 404. A merge request adding a 5 MB single-line file and a small one: `GET .../repository/compare` returned 1,882 bytes, with the big file as `diff: ""`, `collapsed: true`, `too_large: false`.
 
-Consequence: read `GET .../approvals` before approving or unapproving instead of treating 401 as success. The compare API never hands over a file over GitLab's diff limits, so the byte cap treats a collapsed or `too_large` file as over it and leaves it out with a notice.
+Consequence: read `GET .../approvals` before approving or unapproving instead of treating 401 as success. The compare API never hands over a file over GitLab's diff limits, so the worker diffs a collapsed or `too_large` file in its own checkout. GitLab refuses a diff position on such a file: `POST .../discussions` answers 400 `line_code can't be blank`. A Finding on it is posted as a discussion without a position that names the file and line (checked by `budgets.gitlab.test.ts`).
 
 ### Q24. Labels from `add_labels`
 

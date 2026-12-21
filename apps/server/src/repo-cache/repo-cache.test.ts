@@ -244,6 +244,21 @@ describe("the shared clone", () => {
     ).toThrow();
   });
 
+  it("gives the diff of one file from the merge request base, shaped like GitLab's", async () => {
+    const base = remote.commit({ "a.txt": "one\n", "b.txt": "b\n" });
+    remote.setBranch("main", base);
+    const head = remote.commit({ "a.txt": "two\n", "b.txt": "c\n" });
+    remote.setMergeRequest(1, head);
+
+    const opened = await cache().openRun(checkout(head, { baseSha: base }));
+
+    if (!opened.ok) throw new Error(JSON.stringify(opened.error));
+    expect(await opened.value.patch(["a.txt"])).toEqual({
+      ok: true,
+      value: "@@ -1 +1 @@\n-one\n+two\n",
+    });
+  });
+
   it("rebuilds a deleted cache on the next Run", async () => {
     const head = remote.commit({ "a.txt": "a" });
     remote.setBranch("main", head);

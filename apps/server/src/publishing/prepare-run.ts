@@ -35,6 +35,7 @@ export type RunPreparation = {
   headSha: string;
   targetBranch: string;
   refs: DiffRefs;
+  /** GitLab's diffs: a Finding anchors only where GitLab has a diff line. */
   diffs: GitlabDiff[];
   /** The files of the diff the agent was given. */
   touchedPaths: string[];
@@ -112,9 +113,13 @@ type ReviewedDiff = {
 
 /**
  * The diff the agent reads: the Review's scope without ignored files and
- * without files GitLab gave no diff for, each of those with a notice.
+ * without files that have no diff, each of those with a notice.
  */
-function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
+function reviewedDiff(
+  runConfig: RunConfig,
+  budgets: Budgets,
+  diffs: GitlabDiff[],
+) {
   const notices: string[] = [];
   const diff: ReviewedDiff[] = [];
   for (const file of diffs) {
@@ -124,7 +129,7 @@ function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
     )
       continue;
     if (isOverForgeLimit(file)) {
-      notices.push(forgeLimitNotice(file.new_path));
+      notices.push(forgeLimitNotice(file.new_path, budgets));
       continue;
     }
     diff.push({
@@ -134,6 +139,37 @@ function reviewedDiff(runConfig: RunConfig, diffs: GitlabDiff[]) {
     });
   }
   return { diff, notices };
+}
+
+/**
+ * Fills in, from the checkout, the diff of each file GitLab left out because
+ * it is over GitLab's size limits. A file whose own diff is over `maxBytes`,
+ * or that has no text diff, stays left out.
+ */
+async function withCheckoutPatches(
+  workspace: RunWorkspace,
+  maxBytes: number,
+  diffs: GitlabDiff[],
+): Promise<Result<GitlabDiff[]>> {
+  const filled: GitlabDiff[] = [];
+  for (const file of diffs) {
+    if (!isOverForgeLimit(file)) {
+      filled.push(file);
+      continue;
+    }
+    const patch = await workspace.patch([
+      ...new Set([file.old_path, file.new_path]),
+    ]);
+    if (!patch.ok) return patch;
+    const fits =
+      patch.value !== "" && Buffer.byteLength(patch.value) <= maxBytes;
+    filled.push(
+      fits
+        ? { ...file, diff: patch.value, collapsed: false, too_large: false }
+        : file,
+    );
+  }
+  return { ok: true, value: filled };
 }
 
 const maxSnapshotCommits = 20;
@@ -232,19 +268,6 @@ export async function prepareRun(
   if (!compared.ok && compared.status === diffTooLarge)
     return skip(diffCeilingNotice(deps.budgets));
   if (!compared.ok) return fail(compared.error);
-  const diffs = compared.value.diffs;
-  const { diff, notices } = reviewedDiff(
-    runConfig,
-    scope.kind === "incremental" ? scope.diffs : diffs,
-  );
-  const overCap =
-    run.kind !== "review"
-      ? undefined
-      : sizeCap(
-          deps.budgets,
-          diff.map((file) => file.patch),
-        );
-  if (overCap) return skip(overCap);
   const discussions = await context.forge.discussions(
     context.projectId,
     context.iid,
@@ -276,6 +299,31 @@ export async function prepareRun(
         : `${opened.error.kind}: ${opened.error.sha}`,
     );
   }
+  const workspace = opened.value;
+  const leave = async <T>(result: T) => {
+    await workspace.release();
+    return result;
+  };
+  const filled = await withCheckoutPatches(
+    workspace,
+    deps.budgets.maxBytes,
+    compared.value.diffs,
+  );
+  if (!filled.ok) return leave(fail(filled.error));
+  const scoped =
+    scope.kind === "incremental"
+      ? await withCheckoutPatches(workspace, deps.budgets.maxBytes, scope.diffs)
+      : filled;
+  if (!scoped.ok) return leave(fail(scoped.error));
+  const { diff, notices } = reviewedDiff(runConfig, deps.budgets, scoped.value);
+  const overCap =
+    run.kind !== "review"
+      ? undefined
+      : sizeCap(
+          deps.budgets,
+          diff.map((file) => file.patch),
+        );
+  if (overCap) return leave(skip(overCap));
   const touchedPaths = [
     ...new Set(
       diff.flatMap((file) =>
@@ -283,7 +331,7 @@ export async function prepareRun(
       ),
     ),
   ];
-  writeSnapshot(opened.value.snapshot, {
+  writeSnapshot(workspace.snapshot, {
     version: 1,
     changeRequest: {
       title: mergeRequest.value.title,
@@ -298,7 +346,7 @@ export async function prepareRun(
     openFindings: (await openFindings(deps.sql, run.changeRequestId)).filter(
       (finding) => touchedPaths.includes(finding.path),
     ),
-    changedFiles: changedFiles(runConfig, diffs),
+    changedFiles: changedFiles(runConfig, filled.value),
     learnings: learnings.learnings,
     dismissedFindings: learnings.dismissedFindings,
     config: snapshotConfig(runConfig, touchedPaths),
@@ -306,11 +354,11 @@ export async function prepareRun(
   return {
     ok: true,
     value: {
-      workspace: opened.value,
+      workspace,
       headSha,
       targetBranch: scope.targetBranch,
       refs,
-      diffs,
+      diffs: compared.value.diffs,
       touchedPaths,
       notices,
     },
