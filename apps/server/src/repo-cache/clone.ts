@@ -148,8 +148,9 @@ export async function changedBlobs(
 
 /**
  * The hunks between two commits for the given paths, shaped like GitLab's
- * `diff` field: from the first `@@`, without the `diff --git` header. Empty
- * when git shows no hunk, as for a binary file.
+ * `diff` field: each file section from its first `@@`, without the
+ * `diff --git` headers. Empty when git shows no hunk, as for a binary file.
+ * Paths are literal, not pathspec patterns.
  */
 export async function patchBetween(
   gitDir: string,
@@ -160,6 +161,7 @@ export async function patchBetween(
   const diffed = await runGit({
     gitDir,
     args: [
+      "--literal-pathspecs",
       "diff",
       "--no-color",
       "--no-ext-diff",
@@ -172,7 +174,12 @@ export async function patchBetween(
     ],
   });
   if (!diffed.ok) return diffed;
-  const text = diffed.value.toString();
-  const hunk = text.indexOf("\n@@");
-  return { ok: true, value: hunk < 0 ? "" : text.slice(hunk + 1) };
+  const hunks = diffed.value
+    .toString()
+    .split(/^diff --git /m)
+    .map((section) => {
+      const hunk = section.indexOf("\n@@");
+      return hunk < 0 ? "" : section.slice(hunk + 1);
+    });
+  return { ok: true, value: hunks.join("") };
 }

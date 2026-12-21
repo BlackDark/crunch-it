@@ -257,6 +257,14 @@ describe("the shared clone", () => {
       ok: true,
       value: "@@ -1 +1 @@\n-one\n+two\n",
     });
+    expect(await opened.value.patch(["*.txt"])).toEqual({
+      ok: true,
+      value: "",
+    });
+    expect(await opened.value.patch(["a.txt", "b.txt"])).toEqual({
+      ok: true,
+      value: "@@ -1 +1 @@\n-one\n+two\n@@ -1 +1 @@\n-b\n+c\n",
+    });
   });
 
   it("rebuilds a deleted cache on the next Run", async () => {
