@@ -63,7 +63,7 @@ function ProjectBody(props: { id: number }) {
   const [sort, setSort] = createSignal<{
     sort: ChangeRequestSort;
     dir: "asc" | "desc";
-  }>({ sort: "cost", dir: "desc" });
+  }>({ sort: "last", dir: "desc" });
   const [page, setPage] = createSignal(1);
   const changes = useQuery(() =>
     changeRequestsQuery({
@@ -137,7 +137,7 @@ function ProjectBody(props: { id: number }) {
         <CardHeader
           title={m.project_changes_title()}
           subtitle={
-            sort().sort === "cost" && sort().dir === "desc"
+            sort().sort === "last" && sort().dir === "desc"
               ? m.project_changes_subtitle()
               : m.project_changes_subtitle_sorted()
           }

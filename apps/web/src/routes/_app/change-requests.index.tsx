@@ -62,7 +62,7 @@ export const Route = createFileRoute("/_app/change-requests/")({
     state: z.enum(states).optional().catch(undefined),
     q: z.string().optional().catch(undefined),
     author: z.string().min(1).optional().catch(undefined),
-    sort: z.enum(sorts).default("cost").catch("cost"),
+    sort: z.enum(sorts).default("last").catch("last"),
     dir: z.enum(["asc", "desc"]).default("desc").catch("desc"),
     silent: z.boolean().optional().catch(undefined),
     page: z.number().int().positive().default(1).catch(1),
@@ -83,8 +83,8 @@ function ChangeRequestsPage() {
     author: author(),
     state: search().state,
     q: search().q,
-    // An old link sorted by author falls back to cost without `showAuthors`.
-    sort: search().sort === "author" && !showAuthors() ? "cost" : search().sort,
+    // An old link sorted by author falls back to the default without `showAuthors`.
+    sort: search().sort === "author" && !showAuthors() ? "last" : search().sort,
     dir: search().dir,
     silent: search().silent === true,
     page: search().page,
