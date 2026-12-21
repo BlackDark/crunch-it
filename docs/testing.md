@@ -29,7 +29,7 @@ Neither slow suite runs locally by default. Start the GitLab suite in CI (`workf
 - **Repo cache**: real `git` against bare repositories served as `file://` or through `git http-backend`, including a hostile fixture (hooks, filters, LFS, `ext::` submodules, escaping symlinks).
 - **Pi Profile**: `test-support/npm-registry.ts` serves fixture packages and can republish a version with other content. The real `pi-web-access` package is never fetched.
 - **Web API**: a fake GitLab (OAuth and member lookups on a local Hono server). The OAuth flow against a real GitLab is not tested; the fake follows GitLab's documented endpoints.
-- **Web app**: type-checked by `check`, built by CI; pure logic in `apps/web/src/lib` has unit tests; no browser tests. `mise run web:demo` serves seeded data for manual checks and screenshots.
+- **Web app**: type-checked by `check`, built by CI; pure logic in `apps/web/src/lib` has unit tests; no browser tests. Tests of Solid's reactivity are named `*.solid.test.ts` and run in Vitest's `solid` project, which loads solid-js's browser build: under Node's default conditions solid-js loads its server build, where signals never update. `mise run web:demo` serves seeded data for manual checks and screenshots.
 - **Sanitiser**: the cases live in `packages/core/src/sanitise.test.ts`; one GitLab test checks that none of them approves on a real instance.
 
 ## GitLab suite
