@@ -18,7 +18,7 @@ import {
   metersOf,
 } from "../../components/cap-meter.tsx";
 import { FilterBar, Page, PageHeader } from "../../components/page.tsx";
-import { Pager } from "../../components/pager.tsx";
+import { Pager, pageSize } from "../../components/pager.tsx";
 import {
   EmptyState,
   ErrorCard,
@@ -34,7 +34,6 @@ import { m } from "../../paraglide/messages.js";
 
 const scopes = ["all", "project", "group"] as const;
 const levels = ["all", "near", "reached"] as const;
-const pageSize = 25;
 const nearRatio = 0.8;
 
 export const Route = createFileRoute("/_app/budgets")({

@@ -29,7 +29,7 @@ import {
   PageHeader,
   RangeFilter,
 } from "../../components/page.tsx";
-import { Pager } from "../../components/pager.tsx";
+import { Pager, pageSize } from "../../components/pager.tsx";
 import {
   ProjectSelect,
   useProjectFilter,
@@ -81,9 +81,6 @@ export const Route = createFileRoute("/_app/usage")({
   }),
   component: UsagePage,
 });
-
-/** Rows per page of the Usage table; the CSV export has every row. */
-const usagePageSize = 25;
 
 type SortKey = "key" | "runs" | "tokens" | "cost" | "findings" | "commands";
 const sortValue: Record<SortKey, (row: UsageRow) => number | string> = {
@@ -468,7 +465,7 @@ function UsageTable(props: {
     return 1;
   });
   const shown = () =>
-    sorted().slice((page() - 1) * usagePageSize, page() * usagePageSize);
+    sorted().slice((page() - 1) * pageSize, page() * pageSize);
   const keyLabel = () =>
     ({ project: m.col_project(), group: m.col_group(), day: m.col_day() })[
       props.by
@@ -677,7 +674,7 @@ function UsageTable(props: {
       </div>
       <Pager
         total={sorted().length}
-        pageSize={usagePageSize}
+        pageSize={pageSize}
         page={page()}
         onPage={setPage}
       />

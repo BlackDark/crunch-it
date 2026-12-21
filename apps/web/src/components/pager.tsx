@@ -5,7 +5,10 @@ import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { Button } from "./ui/button.tsx";
 
-/** "51–100 of 230" with previous and next; hidden when one page holds all. */
+/** Rows per page of the lists paged in the browser, as the server pages the rest. */
+export const pageSize = 25;
+
+/** "26–50 of 230" with previous and next; hidden when one page holds all. */
 export function Pager(props: {
   total: number;
   pageSize: number;
