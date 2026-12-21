@@ -29,6 +29,7 @@ import {
   PageHeader,
   RangeFilter,
 } from "../../components/page.tsx";
+import { Pager } from "../../components/pager.tsx";
 import {
   ProjectSelect,
   useProjectFilter,
@@ -80,6 +81,9 @@ export const Route = createFileRoute("/_app/usage")({
   }),
   component: UsagePage,
 });
+
+/** Rows per page of the Usage table; the CSV export has every row. */
+const usagePageSize = 25;
 
 type SortKey = "key" | "runs" | "tokens" | "cost" | "findings" | "commands";
 const sortValue: Record<SortKey, (row: UsageRow) => number | string> = {
@@ -458,6 +462,13 @@ function UsageTable(props: {
       return desc ? -order : order;
     });
   });
+  // A writable derived signal: new rows or another sort start on page 1.
+  const [page, setPage] = createSignal(() => {
+    sorted();
+    return 1;
+  });
+  const shown = () =>
+    sorted().slice((page() - 1) * usagePageSize, page() * usagePageSize);
   const keyLabel = () =>
     ({ project: m.col_project(), group: m.col_group(), day: m.col_day() })[
       props.by
@@ -516,7 +527,7 @@ function UsageTable(props: {
         />
       </div>
       <ul class="divide-y divide-line border-t border-line md:hidden">
-        <For each={sorted()} keyed={(row) => row.key}>
+        <For each={shown()} keyed={(row) => row.key}>
           {(row) => (
             <li class="px-5 py-3">
               <div class="flex items-baseline justify-between gap-3">
@@ -591,7 +602,7 @@ function UsageTable(props: {
             </tr>
           </thead>
           <tbody class="divide-y divide-line tabular">
-            <For each={sorted()} keyed={(row) => row.key}>
+            <For each={shown()} keyed={(row) => row.key}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
                   <td
@@ -664,6 +675,12 @@ function UsageTable(props: {
           </tbody>
         </table>
       </div>
+      <Pager
+        total={sorted().length}
+        pageSize={usagePageSize}
+        page={page()}
+        onPage={setPage}
+      />
     </>
   );
 }
