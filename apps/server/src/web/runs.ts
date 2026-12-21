@@ -2,7 +2,7 @@ import type { Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { runState } from "../db/schema.ts";
 import { claimable, claimOrder, dueRuns } from "../scheduling/queue.ts";
-import type { RunStopReason } from "../scheduling/stop-reasons.ts";
+import { type RunStopReason, silentSkip } from "../scheduling/stop-reasons.ts";
 import {
   activeRunStates,
   terminalRunStates,
@@ -249,6 +249,8 @@ export type FinishedQuery = {
   acknowledged?: boolean;
   /** Only Runs of Change Requests this user opened; `null` for unknown. */
   author?: string | null;
+  /** Silent skips too; a stop reason filter shows them as well. */
+  silent?: boolean;
   page: number;
 };
 
@@ -304,7 +306,7 @@ function attentionFilter(sql: Sql, query: FinishedQuery) {
 
 /**
  * Finished Runs of the visible Projects created in `[since, until)`, newest
- * first, one page of {@link pageSize}.
+ * first, one page of {@link pageSize}, without silent skips unless asked.
  */
 export async function finishedRuns(
   sql: Sql,
@@ -325,6 +327,7 @@ export async function finishedRuns(
       and ${query.stopReason ? sql`r.stop_reason = ${query.stopReason}` : sql`true`}
       and ${attentionFilter(sql, query)}
       and ${authorFilter(sql, query)}
+      and ${query.silent || query.stopReason ? sql`true` : sql`not ${silentSkip(sql)}`}
     order by r.created_at desc, r.id desc
     limit ${pageSize} offset ${(query.page - 1) * pageSize}`;
   return {

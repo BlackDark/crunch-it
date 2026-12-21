@@ -1,11 +1,12 @@
 import type { JSX } from "@solidjs/web";
 import { createLink } from "@tanstack/solid-router";
-import { ArrowRight, ChevronLeft } from "lucide";
+import { ArrowRight, ChevronLeft, Eye, EyeOff } from "lucide";
 import { omit, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import type { Range } from "../lib/range.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
+import { Button } from "./ui/button.tsx";
 import { Segmented } from "./ui/segmented.tsx";
 
 /** Page width: fluid up to 1600px with gutters that grow with the screen. */
@@ -147,5 +148,24 @@ export function RangeFilter(props: {
       ]}
       class="max-sm:flex max-sm:w-full max-sm:[&>*]:flex-1"
     />
+  );
+}
+
+/** Shows the Runs that skipped silently too, which every list hides by default. */
+export function SilentSkipsToggle(props: {
+  value: boolean;
+  onChange: (silent: boolean) => void;
+}) {
+  return (
+    <Button
+      variant="secondary"
+      aria-pressed={props.value ? "true" : "false"}
+      title={m.silent_skips_hint()}
+      class="aria-pressed:bg-accent-soft aria-pressed:text-accent-ink aria-pressed:ring-accent/30"
+      onClick={() => props.onChange(!props.value)}
+    >
+      <Icon icon={props.value ? Eye : EyeOff} class="size-3.5" />
+      {m.silent_skips()}
+    </Button>
   );
 }

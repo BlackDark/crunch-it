@@ -66,6 +66,7 @@ export async function overviewOf(
   const scope = {
     forge: viewer.baseUrl,
     projectIds: projects.map((p) => p.id),
+    withoutSilentSkips: true,
   };
   const [daily, monthByProject, monthByModel, caps, pending, queue, attention] =
     await Promise.all([

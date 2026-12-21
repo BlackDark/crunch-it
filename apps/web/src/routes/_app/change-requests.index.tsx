@@ -13,6 +13,7 @@ import {
   Page,
   PageHeader,
   RangeFilter,
+  SilentSkipsToggle,
 } from "../../components/page.tsx";
 import {
   ProjectSelect,
@@ -63,6 +64,7 @@ export const Route = createFileRoute("/_app/change-requests/")({
     author: z.string().min(1).optional().catch(undefined),
     sort: z.enum(sorts).default("cost").catch("cost"),
     dir: z.enum(["asc", "desc"]).default("desc").catch("desc"),
+    silent: z.boolean().optional().catch(undefined),
     page: z.number().int().positive().default(1).catch(1),
   }),
   component: ChangeRequestsPage,
@@ -84,6 +86,7 @@ function ChangeRequestsPage() {
     // An old link sorted by author falls back to cost without `showAuthors`.
     sort: search().sort === "author" && !showAuthors() ? "cost" : search().sort,
     dir: search().dir,
+    silent: search().silent === true,
     page: search().page,
   });
   const list = useQuery(() => changeRequestsQuery(query()));
@@ -112,11 +115,16 @@ function ChangeRequestsPage() {
 
   const filtered = () =>
     Boolean(
-      search().q || search().state || projects.id() !== undefined || author(),
+      search().q ||
+        search().state ||
+        search().silent ||
+        projects.id() !== undefined ||
+        author(),
     );
   const onlySearch = () =>
     Boolean(search().q) &&
     !search().state &&
+    !search().silent &&
     projects.id() === undefined &&
     !author();
   const clearFilters = () => {
@@ -127,6 +135,7 @@ function ChangeRequestsPage() {
       state: undefined,
       project: undefined,
       author: undefined,
+      silent: undefined,
     });
   };
 
@@ -171,6 +180,10 @@ function ChangeRequestsPage() {
           {...window(search().range)}
           value={author()}
           onChange={(value) => filter({ author: value })}
+        />
+        <SilentSkipsToggle
+          value={search().silent === true}
+          onChange={(silent) => filter({ silent: silent || undefined })}
         />
       </FilterBar>
       <AuthorNotice author={author()} />

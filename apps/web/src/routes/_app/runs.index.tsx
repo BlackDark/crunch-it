@@ -14,6 +14,7 @@ import {
   Page,
   PageHeader,
   RangeFilter,
+  SilentSkipsToggle,
 } from "../../components/page.tsx";
 import { Pager } from "../../components/pager.tsx";
 import {
@@ -79,6 +80,7 @@ export const Route = createFileRoute("/_app/runs/")({
     stopReason: z.enum(stopReasons).optional().catch(undefined),
     attention: z.boolean().optional().catch(undefined),
     acknowledged: z.boolean().optional().catch(undefined),
+    silent: z.boolean().optional().catch(undefined),
     author: z.string().min(1).optional().catch(undefined),
     page: z.number().int().positive().default(1).catch(1),
   }),
@@ -303,6 +305,7 @@ function FinishedRuns() {
     stopReason: search().stopReason,
     attention: search().attention === true,
     acknowledged: search().attention === true && search().acknowledged === true,
+    silent: search().silent === true,
     page: search().page,
   });
   const acknowledge = useAcknowledgeRuns();
@@ -327,6 +330,7 @@ function FinishedRuns() {
         search().state ||
         search().stopReason ||
         search().attention ||
+        search().silent ||
         author(),
     );
   // Every filter starts again on the first page.
@@ -458,6 +462,10 @@ function FinishedRuns() {
           value={author()}
           onChange={(value) => filter({ author: value })}
         />
+        <SilentSkipsToggle
+          value={search().silent === true}
+          onChange={(silent) => filter({ silent: silent || undefined })}
+        />
       </FilterBar>
       <div class="px-5">
         <AuthorNotice author={author()} />
@@ -490,6 +498,7 @@ function FinishedRuns() {
                         stopReason: undefined,
                         attention: undefined,
                         acknowledged: undefined,
+                        silent: undefined,
                         author: undefined,
                       })
                     }

@@ -6,6 +6,7 @@ import { formatUsd } from "../publishing/status-render.ts";
 import {
   type RunStopReason,
   runStopReasons,
+  silentSkip,
   supersededStopReasons,
 } from "../scheduling/stop-reasons.ts";
 
@@ -28,6 +29,8 @@ export type UsageQuery = {
   projectIds?: number[];
   /** Only Change Requests this user opened; `null` for those with no known author. */
   author?: string | null;
+  /** Leave out silent skips, which the web app hides; `crunch-it usage` counts them. */
+  withoutSilentSkips?: boolean;
 };
 
 const findingStates = ["open", "fixed", "dismissed"] as const;
@@ -155,7 +158,8 @@ export function usageWhere(
     and r.created_at >= ${query.since} and r.created_at < ${query.until}
     and ${pathFilter(sql, query)}
     and ${query.projectIds === undefined ? sql`true` : sql`p.id = any(${query.projectIds})`}
-    and ${authorFilter(sql, query)}`;
+    and ${authorFilter(sql, query)}
+    and ${query.withoutSilentSkips ? sql`not ${silentSkip(sql)}` : sql`true`}`;
 }
 
 /**

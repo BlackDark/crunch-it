@@ -353,6 +353,37 @@ describe("finished Runs", () => {
     expect((await list({ project: e.web.id })).total).toBe(1);
   });
 
+  it("leaves out silent skips unless asked for them or their stop reason", async () => {
+    const e = await estate();
+    const cr = await e.changeRequest(e.app);
+    const createdAt = "2026-12-05T10:00:00Z";
+    const completed = await e.run(cr, {
+      state: "completed",
+      dueInMs: 0,
+      createdAt,
+    });
+    const capped = await e.run(cr, {
+      state: "skipped",
+      stopReason: "daily_cap",
+      dueInMs: 0,
+      createdAt,
+    });
+    const ignored = await e.run(cr, {
+      state: "skipped",
+      stopReason: "ignored_author",
+      dueInMs: 0,
+      createdAt,
+    });
+    const list = async (query: Partial<FinishedQuery>) =>
+      (await finishedRuns(e.sql, [e.app], { ...december, ...query })).rows
+        .map((r) => r.id)
+        .sort((a, b) => a - b);
+
+    expect(await list({})).toEqual([completed, capped]);
+    expect(await list({ silent: true })).toEqual([completed, capped, ignored]);
+    expect(await list({ stopReason: "ignored_author" })).toEqual([ignored]);
+  });
+
   it("gives the newest five Runs of the last seven days that need attention", async () => {
     const e = await estate();
     const cr = await e.changeRequest(e.app);

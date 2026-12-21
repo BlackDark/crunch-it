@@ -197,6 +197,7 @@ export const changeRequestsQuery = (
     sort: ChangeRequestSort;
     dir: "asc" | "desc";
     page: number;
+    silent?: boolean;
   },
 ) =>
   queryOptions({
@@ -210,6 +211,7 @@ export const changeRequestsQuery = (
             ...(query.q ? { q: query.q } : {}),
             sort: query.sort,
             dir: query.dir,
+            ...(query.silent ? { silent: "true" } : {}),
             page: String(query.page),
           },
         }),
@@ -239,6 +241,7 @@ export const finishedQuery = (
     stopReason?: RunStopReason;
     attention: boolean;
     acknowledged?: boolean;
+    silent?: boolean;
     page: number;
   },
 ) =>
@@ -255,6 +258,7 @@ export const finishedQuery = (
               : { stopReason: query.stopReason }),
             ...(query.attention ? { attention: "true" } : {}),
             ...(query.acknowledged ? { acknowledged: "true" } : {}),
+            ...(query.silent ? { silent: "true" } : {}),
             page: String(query.page),
           },
         }),

@@ -1,6 +1,7 @@
 import { trimSlashes } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import { changeRequestUrl } from "../publishing/forge-context.ts";
+import { silentSkip } from "../scheduling/stop-reasons.ts";
 import { modelCallGroups } from "../usage/model-usage.ts";
 import { authorFilter } from "../usage/usage.ts";
 import { editLevel, type VisibleProject } from "./access.ts";
@@ -66,6 +67,8 @@ export type ChangeRequestQuery = {
   sort: ChangeRequestSort;
   desc: boolean;
   page: number;
+  /** Count silent skips as Runs too; without, a Change Request with only those is left out. */
+  silent?: boolean;
 };
 
 const shownAuthor = (sql: Sql, authorProjects: number[]) =>
@@ -105,6 +108,7 @@ export async function changeRequestList(
     query.search === undefined || query.search.trim() === ""
       ? undefined
       : `%${query.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const counted = query.silent ? sql`true` : sql`not ${silentSkip(sql)}`;
   const rows = await sql<
     {
       id: string;
@@ -130,6 +134,7 @@ export async function changeRequestList(
       from run r join change_request cr on cr.id = r.change_request_id
       where cr.project_id = any(${ids})
         and r.created_at >= ${query.since} and r.created_at < ${query.until}
+        and ${counted}
     ), ranged as (
       select s.change_request_id as id, count(*)::int as runs,
         coalesce(sum(c.cost), 0)::float8 as cost,
@@ -146,7 +151,7 @@ export async function changeRequestList(
         coalesce(sum(mc.cost), 0)::float8 as total,
         coalesce(bool_or(mc.cost is null), false) as unpriced
       from run r left join model_call mc on mc.run_id = r.id
-      where r.change_request_id in (select id from ranged)
+      where r.change_request_id in (select id from ranged) and ${counted}
       group by r.change_request_id
     ), found as (
       select s.change_request_id as id, count(*)::int as findings
@@ -377,7 +382,7 @@ export async function runDetail(
   };
 }
 
-/** A visible Project's link on the Forge and its ten newest Runs. */
+/** A visible Project's link on the Forge and its ten newest Runs, silent skips left out. */
 export async function projectDetail(
   sql: Sql,
   projects: VisibleProject[],
@@ -406,7 +411,7 @@ export async function projectDetail(
       r.created_at as "createdAt", cr.id as "changeRequestId", cr.iid, cr.title,
       ${runCostColumns(sql)}
     from run r join change_request cr on cr.id = r.change_request_id
-    where cr.project_id = ${id}
+    where cr.project_id = ${id} and not ${silentSkip(sql)}
     order by r.created_at desc, r.id desc limit 10`;
   return {
     id: project.id,

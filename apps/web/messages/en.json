@@ -345,6 +345,8 @@
   "queue_waiting": "Ready to start",
   "queue_oldest": "Oldest wait",
   "runs_acknowledged": "Acknowledged",
+  "silent_skips": "Silent skips",
+  "silent_skips_hint": "Also show Runs that skipped without a word on the Change Request: drafts, paused Change Requests, forks, authors below Developer, and ignored authors or labels.",
   "runs_acknowledged_by": "acknowledged by @{by}, {at}",
   "runs_acknowledge_shown": "Acknowledge {count} shown",
   "runs_unacknowledge_shown": "Undo {count} shown",

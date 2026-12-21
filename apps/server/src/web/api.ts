@@ -93,6 +93,7 @@ const changeRequestParams = range.extend({
   author,
   sort: z.enum(changeRequestSorts).default("cost"),
   dir: z.enum(["asc", "desc"]).default("desc"),
+  silent: z.stringbool().default(false),
   page,
 });
 const finishedParams = range.extend({
@@ -101,6 +102,7 @@ const finishedParams = range.extend({
   stopReason: z.enum(runStopReasons).optional(),
   attention: z.stringbool().default(false),
   acknowledged: z.stringbool().default(false),
+  silent: z.stringbool().default(false),
   author,
   page,
 });
@@ -204,6 +206,7 @@ export function webApi(deps: WebApiDeps) {
       forge: viewer.baseUrl,
       projectIds: scope.projects.map((p) => p.id),
       author: scope.author,
+      withoutSilentSkips: true,
       ...days(query),
       by: usageGroupings.find((by) => by === query.by),
     };
@@ -288,6 +291,7 @@ export function webApi(deps: WebApiDeps) {
                 sort: query.sort,
                 desc: query.dir === "desc",
                 page: query.page,
+                silent: query.silent,
               }),
             );
           },
