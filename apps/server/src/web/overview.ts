@@ -6,7 +6,7 @@ import { spendStatus } from "../publishing/budgets.ts";
 import { modelUsage } from "../usage/model-usage.ts";
 import { type UsageRow, usageReport } from "../usage/usage.ts";
 import type { Viewer, VisibleProject } from "./access.ts";
-import { attentionRuns, queueSummary } from "./runs.ts";
+import { attentionRuns, latestReviews, queueSummary } from "./runs.ts";
 
 export const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -44,8 +44,8 @@ async function pendingLearnings(sql: Sql, projects: VisibleProject[]) {
 
 /**
  * The Overview of what a viewer sees: Runs that need attention, the whole
- * queue, cost per day over the last 30 UTC days, this month per Project, the
- * budget caps that apply and the pending Learnings.
+ * queue, the latest Reviews, cost per day over the last 30 UTC days, this
+ * month per Project, the budget caps that apply and the pending Learnings.
  */
 export async function overviewOf(
   deps: {
@@ -68,22 +68,31 @@ export async function overviewOf(
     projectIds: projects.map((p) => p.id),
     withoutSilentSkips: true,
   };
-  const [daily, monthByProject, monthByModel, caps, pending, queue, attention] =
-    await Promise.all([
-      usageReport(sql, { ...scope, since, until, by: "day" }),
-      usageReport(sql, { ...scope, since: month, until, by: "project" }),
-      modelUsage(sql, { ...scope, since: month, until }, "model"),
-      spendStatus(
-        sql,
-        host,
-        { id: viewer.forgeInstanceId, baseUrl: viewer.baseUrl },
-        projects,
-        now,
-      ),
-      pendingLearnings(sql, projects),
-      queueSummary(sql, now),
-      attentionRuns(sql, projects, now),
-    ]);
+  const [
+    daily,
+    monthByProject,
+    monthByModel,
+    caps,
+    pending,
+    queue,
+    attention,
+    latest,
+  ] = await Promise.all([
+    usageReport(sql, { ...scope, since, until, by: "day" }),
+    usageReport(sql, { ...scope, since: month, until, by: "project" }),
+    modelUsage(sql, { ...scope, since: month, until }, "model"),
+    spendStatus(
+      sql,
+      host,
+      { id: viewer.forgeInstanceId, baseUrl: viewer.baseUrl },
+      projects,
+      now,
+    ),
+    pendingLearnings(sql, projects),
+    queueSummary(sql, now),
+    attentionRuns(sql, projects, now),
+    latestReviews(sql, projects),
+  ]);
   if (!daily.ok) return daily;
   if (!monthByProject.ok) return monthByProject;
   if (!monthByModel.ok) return monthByModel;
@@ -98,6 +107,7 @@ export async function overviewOf(
       month: isoDay(month).slice(0, 7),
       queue,
       attention,
+      latestReviews: latest,
       costByDay: Array.from({ length: 30 }, (_, i) => {
         const key = isoDay(new Date(since.getTime() + i * dayMs));
         const row = byDay.get(key);

@@ -297,6 +297,7 @@ function OverviewBody() {
           </Card>
         </div>
         <div class="grid grid-cols-1 gap-4 lg:col-span-4 lg:gap-6">
+          <LatestReviews />
           <ModelsThisMonth />
           <PendingLearnings />
         </div>
@@ -344,6 +345,31 @@ function NeedsAttention() {
         }
       />
       <RunList runs={overview.data.attention.runs} />
+    </Card>
+  );
+}
+
+function LatestReviews() {
+  const overview = useQuery(() => overviewQuery());
+  // An api from before this card sends none; the rest of the Overview still renders.
+  const latest = () => overview.data.latestReviews ?? [];
+  return (
+    <Card>
+      <CardHeader
+        title={m.latest_title()}
+        subtitle={m.latest_subtitle()}
+        actions={
+          <ArrowLink to="/runs" search={{ state: "completed" }}>
+            {m.nav_runs()}
+          </ArrowLink>
+        }
+      />
+      <Show
+        when={latest().length > 0}
+        fallback={<EmptyState title={m.latest_none()} class="py-8" />}
+      >
+        <RunList runs={latest()} />
+      </Show>
     </Card>
   );
 }

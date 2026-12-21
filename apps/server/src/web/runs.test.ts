@@ -10,6 +10,7 @@ import {
   attentionRuns,
   type FinishedQuery,
   finishedRuns,
+  latestReviews,
   queueSummary,
 } from "./runs.ts";
 
@@ -417,6 +418,39 @@ describe("finished Runs", () => {
 
     expect(attention.total).toBe(6);
     expect(attention.runs.map((r) => r.id)).toEqual(recent.slice(0, 5));
+  });
+});
+
+describe("latestReviews", () => {
+  it("gives the five Reviews that completed last, of visible Projects only", async () => {
+    const e = await estate();
+    const cr = await e.changeRequest(e.app);
+    const reviews = [];
+    for (let i = 0; i < 6; i++)
+      reviews.push(
+        await e.run(cr, {
+          state: "completed",
+          kind: i === 2 ? "full_review" : "review",
+          dueInMs: 0,
+        }),
+      );
+    await e.run(cr, { state: "completed", kind: "reply", dueInMs: 0 });
+    await e.run(cr, { state: "failed", dueInMs: 0 });
+    await e.run(cr, {
+      state: "skipped",
+      stopReason: "ignored_author",
+      dueInMs: 0,
+    });
+    await e.run(await e.changeRequest(e.secret), {
+      state: "completed",
+      dueInMs: 0,
+    });
+    for (const [i, id] of reviews.entries())
+      await e.sql`update run set finished_at = now() - ${10 - i}::int * interval '1 minute' where id = ${id}`;
+
+    const latest = await latestReviews(e.sql, [e.app]);
+
+    expect(latest.map((r) => r.id)).toEqual(reviews.slice(1).reverse());
   });
 });
 

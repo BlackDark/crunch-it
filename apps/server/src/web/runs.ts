@@ -358,3 +358,17 @@ export async function attentionRuns(
     runs: rows.map(({ count: _, ...row }) => finishedRow(row)),
   };
 }
+
+/** The newest five Reviews of the visible Projects that completed. */
+export async function latestReviews(sql: Sql, projects: VisibleProject[]) {
+  const rows = await sql<FinishedRow[]>`
+    select ${finishedColumns(sql)}
+    from run r
+    join change_request cr on cr.id = r.change_request_id
+    join project p on p.id = cr.project_id
+    where cr.project_id = any(${projects.map((p) => p.id)})
+      and r.kind in ('review', 'full_review') and r.state = 'completed'
+    order by r.finished_at desc nulls last, r.id desc
+    limit 5`;
+  return rows.map(finishedRow);
+}
