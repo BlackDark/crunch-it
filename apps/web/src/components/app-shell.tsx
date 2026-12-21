@@ -20,6 +20,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Sun,
+  Wallet,
 } from "lucide";
 import {
   createEffect,
@@ -37,7 +38,7 @@ import { Icon } from "./icon.tsx";
 import { menuContentClass, menuItemClass } from "./ui/menu.tsx";
 
 type NavItem = {
-  to: "/" | "/usage" | "/change-requests" | "/runs" | "/learnings";
+  to: "/" | "/usage" | "/budgets" | "/change-requests" | "/runs" | "/learnings";
   label: () => string;
   /** For the phone tabs, where the full label would wrap. */
   short?: () => string;
@@ -280,6 +281,12 @@ export function AppShell(props: ParentProps) {
     { to: "/", label: m.nav_overview, icon: LayoutDashboard },
     { to: "/usage", label: m.nav_usage, icon: ChartColumn },
     {
+      to: "/budgets",
+      label: m.nav_budgets,
+      short: m.nav_budgets_short,
+      icon: Wallet,
+    },
+    {
       to: "/change-requests",
       label: m.nav_changes,
       short: m.nav_changes_short,
@@ -377,7 +384,7 @@ export function AppShell(props: ParentProps) {
       {/* Phone bottom tabs */}
       <nav
         aria-label={m.nav_main()}
-        class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <For each={nav}>
           {(item) => (

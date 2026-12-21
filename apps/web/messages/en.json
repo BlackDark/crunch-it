@@ -3,6 +3,8 @@
   "app_name": "crunch-it",
   "nav_overview": "Overview",
   "nav_usage": "Usage",
+  "nav_budgets": "Budget caps",
+  "nav_budgets_short": "Budgets",
   "nav_learnings": "Learnings",
   "nav_main": "Main",
   "menu_account": "Account",
