@@ -5,6 +5,7 @@ import {
   statusMarker,
 } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
+import { silentSkip } from "../scheduling/stop-reasons.ts";
 import { commitUrl, type ForgeContext, noteUrl } from "./forge-context.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
 import type { ReviewRunPlan } from "./publish-run.ts";
@@ -77,16 +78,6 @@ type RunRow = {
   startedAt: Date | null;
 };
 
-/** Skips that leave no trace on the Forge (data-model.md); every other skip shows a notice. */
-const silentSkips = [
-  "draft",
-  "paused",
-  "fork",
-  "ignored_author",
-  "ignored_label",
-  "low_role_author",
-];
-
 /**
  * Runs of the Change Request numbered from 1 in start order. Queued and
  * silently skipped Runs have no number and are not shown.
@@ -96,10 +87,10 @@ async function numberedRuns(sql: Sql, changeRequestId: number, runId: number) {
     select id::text, kind, state, head_sha as "headSha",
            started_at as "startedAt",
            row_number() over (order by started_at, id)::int as number
-    from run
+    from run r
     where change_request_id = ${changeRequestId} and kind <> 'cleanup'
       and (id = ${runId} or (started_at is not null and state <> 'queued'
-        and not (state = 'skipped' and stop_reason = any(${silentSkips}::text[]))))
+        and not ${silentSkip(sql)}))
     order by started_at nulls last, id`;
   return rows;
 }
