@@ -20,9 +20,14 @@ describe("engine run control", () => {
       signal: controller.signal,
       onEvent: (event) => streamed.push(event.type),
     });
-    await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
-      timeout: 15_000,
-    });
+    // The second request can arrive before the event that preceded it is read.
+    await vi.waitFor(
+      () => {
+        expect(model.requests).toHaveLength(2);
+        expect(streamed).toEqual(["usage"]);
+      },
+      { timeout: 15_000 },
+    );
     controller.abort();
     const result = await running;
 
@@ -50,15 +55,21 @@ describe("engine run control", () => {
       sampleSnapshot,
     );
     const controller = new AbortController();
+    const streamed: string[] = [];
 
     const running = runEngine({
       start: request,
       connect: childProcess(env),
       signal: controller.signal,
+      onEvent: (event) => streamed.push(event.type),
     });
-    await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
-      timeout: 15_000,
-    });
+    await vi.waitFor(
+      () => {
+        expect(model.requests).toHaveLength(2);
+        expect(streamed).toContain("reply");
+      },
+      { timeout: 15_000 },
+    );
     controller.abort();
 
     expect(await running).toMatchObject({
