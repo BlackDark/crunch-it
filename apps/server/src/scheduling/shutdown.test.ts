@@ -120,4 +120,40 @@ describe("graceful shutdown", () => {
       .poll(() => h.runRows(id))
       .toEqual([expect.objectContaining({ state: "cancelled", attempt: 1 })]);
   });
+
+  it("stopping a worker whose publishing transaction fails still releases the Run and runs the shutdown hook", async () => {
+    const h = await resilienceHarness();
+    const id = await h.changeRequest();
+    await h.schedule({ kind: "review", window: "command", explicit: true }, id);
+    const staging = gate();
+    const fail = gate();
+    let hookRan = false;
+    const worker = h.worker(
+      "w1",
+      async (_run, _lease, control) => {
+        await control.startPublishing(async () => {
+          staging.open();
+          await fail.opened;
+          throw new Error("staging failed");
+        });
+        return { state: "completed" };
+      },
+      h.sql,
+      {
+        async onShutdown() {
+          hookRan = true;
+        },
+      },
+    );
+    await staging.opened;
+
+    const stopping = worker.stop();
+    fail.open();
+    await stopping;
+
+    expect(hookRan).toBe(true);
+    expect(await h.runRows(id)).toEqual([
+      expect.objectContaining({ state: "retry_wait", attempt: 1 }),
+    ]);
+  });
 });

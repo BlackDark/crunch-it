@@ -273,7 +273,8 @@ async function checkCancellation(sql: Sql, active: ActiveRun) {
 
 async function shutDown(active: ActiveRun) {
   active.shuttingDown = true;
-  await active.moving;
+  // The execution handles a failed transaction, which leaves the Run running.
+  await active.moving?.catch(() => {});
   if (active.claim.run.state === "running") active.stop.abort("shutdown");
 }
 
