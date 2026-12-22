@@ -12,7 +12,6 @@ import {
   type RunConfigHost,
   resolveRunConfig,
 } from "../config/run-config.ts";
-import type { Sql } from "../db/client.ts";
 import type { RunReport } from "../engine/client.ts";
 import {
   type EngineExecutionDeps,
@@ -38,6 +37,7 @@ import {
   type PrepareDeps,
   prepareRun,
   type RunPreparation,
+  replyTriggers,
 } from "./prepare-run.ts";
 import { readMergeRequest } from "./publish-review.ts";
 import {
@@ -162,7 +162,7 @@ async function publishReplyRun(
 ): Promise<RunOutcome | undefined> {
   const triggered =
     report.stopReason === "budget_exceeded"
-      ? await triggeredDiscussions(deps.sql, run.id)
+      ? (await replyTriggers(deps.sql, run.id)).discussionIds
       : [];
   const planned = replyPlan(report, triggered, context.botUsername);
   if (!planned) return undefined;
@@ -237,17 +237,9 @@ type ActiveRun = {
   view: RunState;
   /** Set when preparing ended the Run without the engine. */
   stopped?: RunOutcome;
-  /** The Threads a reply Run answers. */
-  discussionIds: string[];
+  /** What a reply Run answers. */
+  triggers?: Awaited<ReturnType<typeof replyTriggers>>;
 };
-
-async function triggeredDiscussions(sql: Sql, runId: number) {
-  const rows = await sql<{ discussionId: string }[]>`
-    select discussion_id as "discussionId" from run_trigger
-    where run_id = ${runId} and kind <> 'command'
-    group by discussion_id order by min(id)`;
-  return rows.map((row) => row.discussionId);
-}
 
 function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
   return async (run: ClaimedRun): Promise<Result<PreparedRun>> => {
@@ -265,6 +257,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       entry.configured.runConfig,
       entry.scope,
       entry.configured.learnings,
+      entry.triggers?.noteIds,
     );
     if (!prepared.ok) {
       const { error } = prepared;
@@ -281,7 +274,7 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       ok: true,
       value: {
         runDir: prepared.value.workspace.dir,
-        discussionIds: entry.discussionIds,
+        discussionIds: entry.triggers?.discussionIds ?? [],
         webTools: entry.configured.runConfig.webTools,
         finish: (report, lease, control) =>
           publish(
@@ -577,7 +570,7 @@ async function review(
     configured: configured.value.configured,
     scope: scope.value,
     view,
-    discussionIds: replies ? await triggeredDiscussions(deps.sql, run.id) : [],
+    ...(replies && { triggers: await replyTriggers(deps.sql, run.id) }),
   };
   active.set(run.id, entry);
   try {

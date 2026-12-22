@@ -1,9 +1,15 @@
 import { runSnapshotSchema } from "@crunch-it/core";
 import postgres from "postgres";
 import { describe, expect, it, onTestFinished } from "vitest";
+import type { GitlabNote } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
-import { openFindings, snapshotCommits } from "./prepare-run.ts";
+import {
+  openFindings,
+  replyTriggers,
+  snapshotCommits,
+  snapshotThreads,
+} from "./prepare-run.ts";
 
 describe("openFindings", () => {
   it("gives a Finding stored without a title or category a snapshot the engine accepts", async () => {
@@ -34,6 +40,84 @@ describe("openFindings", () => {
     expect(() =>
       runSnapshotSchema.shape.openFindings.parse(findings),
     ).not.toThrow();
+  });
+});
+
+describe("the Threads of a reply Run", () => {
+  it("mark only the notes that asked for this Run and say where on the diff they are", async () => {
+    const databaseUrl = await createMigratedTestDatabase();
+    const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
+    onTestFinished(() => sql.end());
+    const { projectId } = await seedProject(sql, {});
+    const [cr] = await sql<{ id: number }[]>`
+      insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')
+      returning id::int`;
+    const crId = cr?.id ?? 0;
+    const runFor = async (triggers: [discussionId: string, note: number][]) => {
+      const [run] = await sql<{ id: number }[]>`
+        insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
+        values (${crId}, 'group/app', 'reply', 'completed', now(), now()) returning id::int`;
+      for (const [discussionId, noteId] of triggers)
+        await sql`
+          with stored as (
+            insert into event (project_id, change_request_id, kind, payload, delivery_id)
+            values (${projectId}, ${crId}, 'note', '{}', ${`n-${noteId}`}) returning id)
+          insert into run_trigger (run_id, event_id, discussion_id, note_id, kind)
+          select ${run?.id ?? 0}, id, ${discussionId}, ${noteId}, 'thread_reply' from stored`;
+      return run?.id ?? 0;
+    };
+    const runId = await runFor([
+      ["disc-b", 21],
+      ["disc-a", 11],
+      ["disc-b", 22],
+    ]);
+    await runFor([["disc-a", 12]]);
+    const note = (id: number, extra: Partial<GitlabNote> = {}): GitlabNote => ({
+      id,
+      body: `note ${id}`,
+      author: { id: 5, username: "alice" },
+      system: false,
+      resolvable: true,
+      ...extra,
+    });
+    const position = {
+      position_type: "text" as const,
+      base_sha: "b",
+      start_sha: "b",
+      head_sha: "h",
+      old_path: "old.ts",
+      new_path: "new.ts",
+      old_line: 4,
+    };
+
+    const triggers = await replyTriggers(sql, runId);
+    const threads = snapshotThreads(
+      [
+        {
+          id: "disc-a",
+          individual_note: false,
+          notes: [note(10, { position }), note(11), note(12)],
+        },
+        {
+          id: "disc-b",
+          individual_note: false,
+          notes: [note(20), note(21), note(22)],
+        },
+      ],
+      20,
+      triggers.noteIds,
+    );
+
+    expect(triggers.discussionIds).toEqual(["disc-b", "disc-a"]);
+    expect(
+      threads.map((t) => [
+        t.position,
+        t.notes.filter((n) => n.asks).map((n) => n.body),
+      ]),
+    ).toEqual([
+      [{ path: "old.ts", line: 4, side: "old" }, ["note 11"]],
+      [undefined, ["note 21", "note 22"]],
+    ]);
   });
 });
 
