@@ -194,6 +194,7 @@ function listen(
 ) {
   const server = Bun.serve({ fetch: app.fetch, port });
   console.log(`${doing} on port ${server.port}`);
+  return server;
 }
 
 /**
@@ -341,10 +342,11 @@ export async function startRole(
       webhookApp({ sql: sql.value, keyring, scheduler: createScheduler() }),
     );
   }
+  let closeWeb = async () => {};
   if (role === "api" || role === "all") {
     const web = await startWeb(app, config);
     if (!web.ok) return web;
-    stops.push(web.value);
+    closeWeb = web.value;
   }
   if ((role === "api" || role === "all") && config.metricsPort !== undefined)
     listen(
@@ -352,6 +354,8 @@ export async function startRole(
       config.metricsPort,
       "serving metrics",
     );
-  listen(app, port);
+  const server = listen(app, port);
+  // Answers the requests in flight: GitLab does not send a failed webhook again.
+  stops.push(() => server.stop(), closeWeb);
   return started;
 }
