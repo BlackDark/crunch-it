@@ -38,7 +38,7 @@ Neither slow suite runs locally by default. Start the GitLab suite in CI (`workf
 - Starts the `gitlab` service from `compose.yaml` (GitLab CE, a 5 GB image, about 3 GB memory, one to two minutes to boot) and removes it afterwards. The global setup creates a root token through `gitlab-rails runner` and allows webhooks to the host, which GitLab blocks by default.
 - Helpers in `test-support/gitlab/`: groups, projects, access tokens (Bot Users) and rotation, scripted merge requests, test hook deliveries, a webhook receiver reachable as `host.docker.internal`. Each test makes its own group. Humans are users with impersonation tokens.
 - A hook subscribes to merge request events only in tests that push: GitLab can deliver a merge request's `open` event after the hook exists.
-- A second local run needs its own `COMPOSE_PROJECT_NAME` and `CRUNCH_IT_GITLAB_URL` port, or the runs delete each other's container.
+- A second local run needs its own `COMPOSE_PROJECT_NAME`, `CRUNCH_IT_GITLAB_PORT` and `CRUNCH_IT_DB_PORT`, or the runs delete each other's container.
 - CI splits the files across six jobs (`vitest.sequencer.ts`), each with its own GitLab, started from a cached seed that the `gitlab-seed` job builds on main once per GitLab config and month (`.github/scripts/gitlab-seed.sh`). Files run one after another within a job (GitLab uses most of the 4 vCPUs), so split a file that runs much longer than the others.
 - The release PR's CI starts once a maintainer approves its workflow runs, because a bot opened the PR.
 

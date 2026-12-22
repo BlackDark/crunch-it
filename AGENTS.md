@@ -52,7 +52,7 @@ Agent-read docs (this file, `docs/testing.md`, `docs/agents/`) stay short: rules
 
 ## Gotchas
 
-- Worktrees share the compose project name and GitLab port 58080: a second `test:gitlab` needs its own `COMPOSE_PROJECT_NAME` and port.
+- Worktrees share the compose project name and GitLab port 58080: a second `test:gitlab` needs its own `COMPOSE_PROJECT_NAME`, `CRUNCH_IT_GITLAB_PORT` and `CRUNCH_IT_DB_PORT`.
 - Test Postgres runs on tmpfs; a leaked database fills it ("No space left on device"). Tests drop theirs and `globalSetup` sweeps old ones; restart the container if it still fills.
 - Never pass the shared `sql` client to `drizzle()` in a long-running role: drizzle rewrites its JSON serializers and `sql.json` breaks. Give drizzle its own client.
 - An advisory lock lives as long as its connection: its holder needs its own client with `idle_timeout: 0` and `max_lifetime: null`.
