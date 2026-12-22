@@ -26,7 +26,7 @@ import type {
   RunExecution,
   RunOutcome,
 } from "../scheduling/worker.ts";
-import { diffCeilingNotice, spendingCap } from "./budgets.ts";
+import { diffCeilingNotice, engineCaps, spendingCap } from "./budgets.ts";
 import { fingerprintFindings } from "./fingerprint.ts";
 import {
   type ForgeAccess,
@@ -274,6 +274,10 @@ function preparer(deps: ReviewExecutionDeps, active: Map<number, ActiveRun>) {
       ok: true,
       value: {
         runDir: prepared.value.workspace.dir,
+        caps: engineCaps(deps.host, run.kind, entry.context.baseUrl, {
+          path: entry.context.projectPath,
+          externalId: entry.context.projectId,
+        }),
         discussionIds: entry.triggers?.discussionIds ?? [],
         webTools: entry.configured.runConfig.webTools,
         finish: (report, lease, control) =>

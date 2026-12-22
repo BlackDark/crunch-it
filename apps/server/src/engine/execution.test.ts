@@ -68,10 +68,6 @@ async function deps(
     models: model.models,
     prices: {},
     env: model.env,
-    caps: {
-      review: { maxTurns: 10, maxTokens: 100_000 },
-      reply: { maxTurns: 10, maxTokens: 100_000 },
-    },
     profiles: noProfile,
     simulated: true,
     async prepare(claimed) {
@@ -80,6 +76,7 @@ async function deps(
         ok: true,
         value: {
           runDir: run.dir,
+          caps: { maxTurns: 10, maxTokens: 100_000 },
           discussionIds: [],
           webTools: [],
           async finish(report) {

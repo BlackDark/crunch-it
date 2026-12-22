@@ -274,10 +274,6 @@ export async function startRunWorker(
     },
     env: model.env,
     prices: options.prices,
-    caps: {
-      review: { maxTurns: 10, maxTokens: 100_000 },
-      reply: { maxTurns: 10, maxTokens: 100_000 },
-    },
     profiles: noProfile,
     simulated: true,
     diffRefsRetryMs: 200,
