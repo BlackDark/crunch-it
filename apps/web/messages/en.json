@@ -8,6 +8,8 @@
   "nav_learnings": "Learnings",
   "nav_main": "Main",
   "menu_account": "Account",
+  "version_label": "v{version}",
+  "version_release": "crunch-it v{version}, release notes on GitHub",
   "menu_theme_dark": "Dark",
   "menu_theme_light": "Light",
   "menu_sign_out": "Sign out",

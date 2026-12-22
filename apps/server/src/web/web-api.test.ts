@@ -270,6 +270,7 @@ describe("web sign-in", () => {
       forge: trimSlashes(s.gitlab.baseUrl),
       admin: false,
       showAuthors: false,
+      version: expect.stringMatching(/^\d+\.\d+\.\d+/),
     });
   });
 
