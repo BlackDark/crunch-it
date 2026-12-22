@@ -366,10 +366,6 @@ export const isResolved = (discussion: GitlabDiscussion) =>
   discussion.notes.some((n) => n.resolvable) &&
   discussion.notes.every((n) => !n.resolvable || n.resolved === true);
 
-/**
- * Step 7: resolves the discussions of fixed Findings and reports each one the
- * Forge confirms, also one an earlier attempt already resolved.
- */
 /** Marks the Finding note fixed: rocket in front, the fixing commit at the bottom, no suggestion. */
 async function markFixed(
   target: MergeRequestTarget,
@@ -397,6 +393,10 @@ async function markFixed(
     : edited;
 }
 
+/**
+ * Step 7: resolves the discussions of fixed Findings and reports each one the
+ * Forge confirms, also one an earlier attempt already resolved.
+ */
 export async function resolveFixed(
   target: MergeRequestTarget,
   resolutions: Resolution[],

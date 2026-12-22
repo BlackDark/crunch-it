@@ -113,13 +113,13 @@ export type ScenarioRequest = {
   closed: boolean;
 };
 
+/** `listen` and `advertise` let a runner container reach a model on the host. */
+export type ScenarioModelAddress = { listen: string; advertise: string };
+
 /**
  * An OpenAI-compatible chat completions endpoint that replays a scenario, so a
  * Run is deterministic and free. Host-only: Runs against it are simulated.
  */
-/** `listen` and `advertise` let a runner container reach a model on the host. */
-export type ScenarioModelAddress = { listen: string; advertise: string };
-
 export async function startScenarioModel(
   scenario: Scenario,
   address: ScenarioModelAddress = {
