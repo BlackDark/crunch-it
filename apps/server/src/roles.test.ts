@@ -14,6 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
 import postgres from "postgres";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { stopAll } from "./roles.ts";
 import { runCli, startCli } from "./test-support/cli.ts";
 import {
   createMigratedTestDatabase,
@@ -219,6 +220,23 @@ async function startWebhookApi(databaseUrl: string, sql: postgres.Sql) {
     });
   return { child, deliver };
 }
+
+describe("stopping a role", () => {
+  it("runs the later stops when an earlier one fails", async () => {
+    const stopped: string[] = [];
+
+    await stopAll([
+      async () => {
+        throw new Error("onboarding client");
+      },
+      async () => {
+        stopped.push("server");
+      },
+    ]);
+
+    expect(stopped).toEqual(["server"]);
+  });
+});
 
 describe("api role webhook ingress", () => {
   it("stores a valid event with GitLab and the worker unreachable", async () => {

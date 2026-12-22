@@ -235,17 +235,22 @@ async function startWeb(
 
 export type StartedRole = { stop(): Promise<void> };
 
+/** Runs every stop in order; one that fails does not keep the later ones from running. */
+export async function stopAll(stops: (() => Promise<void>)[]) {
+  for (const stop of stops) {
+    try {
+      await stop();
+    } catch (error) {
+      console.error(`shutdown: ${(error as Error).message}`);
+    }
+  }
+}
+
 // A process running as PID 1 in a container has no default SIGTERM handler.
 export function stopOnSignals(stops: (() => Promise<void>)[]) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, async () => {
-      for (const stop of stops) {
-        try {
-          await stop();
-        } catch (error) {
-          console.error(`shutdown: ${(error as Error).message}`);
-        }
-      }
+      await stopAll(stops);
       process.exit(0);
     });
   }
@@ -260,9 +265,7 @@ export async function startRole(
   const started = {
     ok: true as const,
     value: {
-      async stop() {
-        for (const stop of stops) await stop();
-      },
+      stop: () => stopAll(stops),
     },
   };
   if (role === "runner") {
