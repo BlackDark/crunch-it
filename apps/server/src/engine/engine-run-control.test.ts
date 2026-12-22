@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  sentMessages,
-  setup,
-  toolResults,
-} from "../test-support/engine.ts";
+import { sentMessages, setup, toolResults } from "../test-support/engine.ts";
 import { sampleSnapshot } from "../test-support/run-dir.ts";
 import { childProcess, runEngine } from "./client.ts";
 
