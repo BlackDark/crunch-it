@@ -99,6 +99,22 @@ describe("worker profile store", { timeout: 30_000 }, () => {
     });
   });
 
+  it("reports a profile directory it cannot write to", async () => {
+    const { build, deps } = await setup();
+    await build(toolsSpec);
+
+    // Nobody, root included, can create a file in /proc; macOS has none to create.
+    const acquired = await createProfileStore({
+      ...deps,
+      dir: "/proc",
+    }).acquire();
+
+    expect(acquired).toEqual({
+      ok: false,
+      error: expect.stringContaining("profile spec"),
+    });
+  });
+
   it("refuses a tarball with a corrupted chunk", async () => {
     const { sql, build, dir, deps } = await setup();
     const id = await build(toolsSpec);
