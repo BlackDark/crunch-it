@@ -15,6 +15,7 @@ import {
   type GitlabCommit,
   type GitlabDiff,
   type GitlabDiscussion,
+  type GitlabNote,
 } from "../forge/gitlab.ts";
 import type { RepoCache, RunWorkspace } from "../repo-cache/repo-cache.ts";
 import type { ClaimedRun } from "../scheduling/worker.ts";
@@ -49,9 +50,31 @@ export type PrepareError =
 
 const findingMarkerPattern = /^crunch-it:finding:(\d+)$/;
 
-function snapshotThreads(
+/** What a reply Run must answer: its Threads in the order they asked, and the notes that asked. */
+export async function replyTriggers(sql: Sql, runId: number) {
+  const rows = await sql<{ discussionId: string; noteId: number }[]>`
+    select discussion_id as "discussionId", note_id::float8 as "noteId"
+    from run_trigger where run_id = ${runId} and kind <> 'command'
+    order by id`;
+  return {
+    discussionIds: [...new Set(rows.map((row) => row.discussionId))],
+    noteIds: new Set(rows.map((row) => row.noteId)),
+  };
+}
+
+function threadPosition(root: GitlabNote) {
+  if (!root.position) return undefined;
+  const { new_line, old_line, new_path, old_path } = root.position;
+  if (new_line) return { path: new_path, line: new_line, side: "new" as const };
+  if (old_line) return { path: old_path, line: old_line, side: "old" as const };
+  return undefined;
+}
+
+/** `askedNoteIds` are the notes a reply Run answers; a later note has its own Run. */
+export function snapshotThreads(
   discussions: GitlabDiscussion[],
   botUserId: number,
+  askedNoteIds: ReadonlySet<number>,
 ): RunSnapshot["threads"] {
   return discussions.flatMap((discussion) => {
     const notes = discussion.notes.filter((note) => !note.system);
@@ -66,9 +89,11 @@ function snapshotThreads(
         resolved:
           notes.some((n) => n.resolvable) &&
           notes.every((n) => !n.resolvable || n.resolved === true),
+        position: threadPosition(root),
         notes: notes.map((note) => ({
           author: note.author.username,
           body: note.body,
+          ...(askedNoteIds.has(note.id) && { asks: true as const }),
         })),
       },
     ];
@@ -249,6 +274,7 @@ export async function prepareRun(
   runConfig: RunConfig,
   scope: ReviewScope,
   learnings: RunLearnings = noLearnings,
+  askedNoteIds: ReadonlySet<number> = new Set(),
 ): Promise<Result<RunPreparation, PrepareError>> {
   const fail = (error: string) =>
     ({ ok: false, error: { kind: "failed", error } }) as const;
@@ -342,7 +368,11 @@ export async function prepareRun(
       ),
     },
     diff,
-    threads: snapshotThreads(discussions.value, context.botUserId),
+    threads: snapshotThreads(
+      discussions.value,
+      context.botUserId,
+      askedNoteIds,
+    ),
     openFindings: (await openFindings(deps.sql, run.changeRequestId)).filter(
       (finding) => touchedPaths.includes(finding.path),
     ),

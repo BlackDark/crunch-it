@@ -251,7 +251,11 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
       schema: z.strictObject({}),
       run: () =>
         JSON.stringify({
-          threads: snapshot.threads,
+          // `asks` stays out: only the reply prompt says which notes to answer.
+          threads: snapshot.threads.map((thread) => ({
+            ...thread,
+            notes: thread.notes.map(({ author, body }) => ({ author, body })),
+          })),
           openFindings: snapshot.openFindings,
         }),
     }),
@@ -362,12 +366,12 @@ export function judgeTools(
 
 /**
  * `submit_reply` for reply Runs: the text it receives is posted as is, so the
- * answer does not depend on what the model writes around it. The engine asks
- * about one discussion at a time, and the tool answers that one, once. The
+ * answer does not depend on what the model writes around it. Each discussion
+ * has its own session, and the tool answers only that discussion, once. The
  * reply is emitted right away, so a cap reached on a later turn keeps it.
  */
 export function replyTools(
-  current: () => string | undefined,
+  discussionId: string,
   replies: Map<string, string>,
   emit: Emit,
 ): AnyTool[] {
@@ -378,15 +382,12 @@ export function replyTools(
         "Post your reply in the discussion you are answering. The text is posted unchanged as your note in the thread. Call it once.",
       schema: z
         .strictObject({ text: z.string().trim().min(1) })
-        .refine(() => !replies.has(current() ?? ""), {
+        .refine(() => !replies.has(discussionId), {
           message: "you already replied in this discussion",
         }),
       run: ({ text }) => {
-        const discussionId = current();
-        if (discussionId !== undefined) {
-          replies.set(discussionId, text);
-          emit({ version: 1, type: "reply", discussionId, text });
-        }
+        replies.set(discussionId, text);
+        emit({ version: 1, type: "reply", discussionId, text });
         return "Reply recorded. You are done.";
       },
     }),

@@ -591,8 +591,8 @@ describe("web tools", () => {
   });
 });
 
-const lastPrompt = (model: Parameters<typeof sentTools>[0]) => {
-  const content = sentMessages(model, 0).at(-1)?.content;
+const lastPrompt = (model: Parameters<typeof sentTools>[0], request = 0) => {
+  const content = sentMessages(model, request).at(-1)?.content;
   return typeof content === "string"
     ? content
     : (content as { text?: string }[]).map((part) => part.text ?? "").join("");
@@ -721,13 +721,27 @@ describe("learnings", () => {
 });
 
 describe("replies", () => {
-  const replyRun = { kind: "reply" as const, discussionIds: ["d-1", "d-2"] };
+  const thread = (id: string, ...notes: { body: string; asks?: true }[]) => ({
+    discussionId: id,
+    findingId: null,
+    resolved: false,
+    notes: notes.map((note) => ({ author: "alice", ...note })),
+  });
+  const threads = [
+    thread("d-1", { body: "First question.", asks: true }),
+    thread(
+      "d-2",
+      { body: "Second question.", asks: true },
+      { body: "Written while the Run works." },
+    ),
+    thread("d-3", { body: "Third question.", asks: true }),
+  ];
   const submitted = (text: string) => ({
     name: "submit_reply",
     args: { text },
   });
 
-  it("posts exactly the text given to submit_reply, never the text around it", async () => {
+  it("answers each discussion in its own session, with exactly the text given to submit_reply", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
@@ -736,6 +750,7 @@ describe("replies", () => {
               submitted("   "),
               submitted("Fair point, `i < n` is right."),
               submitted("A second try."),
+              { name: "list_threads" },
             ],
           },
           { text: "Here's the reply I'd post: done." },
@@ -743,9 +758,10 @@ describe("replies", () => {
           { text: "done" },
         ],
       },
-      replyRun,
+      { kind: "reply", discussionIds: ["d-1", "deleted", "d-2"] },
       {
         ...sampleSnapshot,
+        threads,
         config: {
           ...sampleSnapshot.config,
           prompts: { reply: "Answer {{discussionId}} our way." },
@@ -768,19 +784,40 @@ describe("replies", () => {
         ],
       },
     });
-    const [blank, , again] = toolResults(model, 1);
+    expect(sentTools(model)).toEqual([
+      "ast_search",
+      "find",
+      "get_diff",
+      "grep",
+      "list_threads",
+      "ls",
+      "read",
+      "submit_reply",
+    ]);
+    const [blank, , again, listed] = toolResults(model, 1);
     expect(blank).toContain("text");
     expect(again).toContain("you already replied in this discussion");
-    expect(lastPrompt(model)).toMatch(
-      /^Answer d-1 our way\.\n\nWhen your answer is ready, call `submit_reply`[^\n]*posted unchanged/,
-    );
+    expect(listed).toContain("Second question.");
+    expect(listed).not.toContain("asks");
+
+    const second = sentMessages(model, 2);
+    expect(second.map((message) => message.role)).toEqual(["system", "user"]);
+    const asked = lastPrompt(model, 2);
+    expect(asked).toMatch(/^Answer d-2 our way\./);
+    expect(asked).toContain("call `submit_reply` once");
+    expect(asked).not.toContain("First question.");
+    const shown = JSON.parse(/```json\n(.*?)\n```/s.exec(asked)?.[1] ?? "");
+    expect(shown.notes).toEqual([
+      { author: "alice", body: "Second question.", answer: true },
+      { author: "alice", body: "Written while the Run works." },
+    ]);
   });
 
   it("ends the Run as an error and posts nothing when the model answers without submit_reply", async () => {
     const { request, env } = await setup(
       { replies: [{ text: "Here's the reply I'd post:\n\n    Sure." }] },
-      replyRun,
-      sampleSnapshot,
+      { kind: "reply", discussionIds: ["d-1", "d-2"] },
+      { ...sampleSnapshot, threads },
     );
 
     const result = await runEngine({
@@ -799,55 +836,17 @@ describe("replies", () => {
     });
   });
 
-  const reads = (n: number) =>
-    Array.from({ length: n }, () => ({
-      toolCalls: [{ name: "list_threads", args: {} }],
-    }));
-
-  it("applies the turn cap per discussion, so three answers of three turns fit a cap of 3", async () => {
-    const answer = (text: string) => [
-      ...reads(1),
-      { toolCalls: [submitted(text)] },
-      { text: "done" },
-    ];
-    const { model, request, env } = await setup(
-      {
-        replies: [...answer("One."), ...answer("Two."), ...answer("Three.")],
-      },
-      {
-        kind: "reply",
-        discussionIds: ["d-1", "d-2", "d-3"],
-        caps: { maxTurns: 3, maxTokens: 1_000_000 },
-      },
-      sampleSnapshot,
-    );
-
-    const result = await runEngine({
-      start: request,
-      connect: childProcess(env),
-    });
-
-    expect(result).toMatchObject({
-      ok: true,
-      value: {
-        stopReason: "completed",
-        replies: [
-          { discussionId: "d-1", text: "One." },
-          { discussionId: "d-2", text: "Two." },
-          { discussionId: "d-3", text: "Three." },
-        ],
-      },
-    });
-    expect(model.requests).toHaveLength(9);
-  });
-
-  it("keeps the replies already submitted when one discussion runs out of turns, and goes on with the next", async () => {
+  it("caps turns per discussion: one that runs out leaves the others their full turns and replies", async () => {
+    const read = { toolCalls: [{ name: "list_threads" }] };
     const { request, env } = await setup(
       {
         replies: [
+          read,
           { toolCalls: [submitted("One.")] },
           { text: "done" },
-          ...reads(3),
+          read,
+          read,
+          read,
           { toolCalls: [submitted("Three.")] },
           { text: "done" },
         ],
@@ -857,7 +856,7 @@ describe("replies", () => {
         discussionIds: ["d-1", "d-2", "d-3"],
         caps: { maxTurns: 3, maxTokens: 1_000_000 },
       },
-      sampleSnapshot,
+      { ...sampleSnapshot, threads },
     );
 
     const result = await runEngine({

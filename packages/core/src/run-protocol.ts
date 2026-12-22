@@ -247,7 +247,22 @@ export const runSnapshotSchema = z.strictObject({
       discussionId: z.string(),
       findingId: z.string().nullable(),
       resolved: z.boolean(),
-      notes: z.array(z.strictObject({ author: z.string(), body: z.string() })),
+      /** Where on the diff the Thread was started; unset on a general comment. */
+      position: z
+        .strictObject({
+          path: z.string(),
+          line: z.number().int().positive(),
+          side: z.enum(sides),
+        })
+        .optional(),
+      notes: z.array(
+        z.strictObject({
+          author: z.string(),
+          body: z.string(),
+          /** The note asked for this reply Run. */
+          asks: z.literal(true).optional(),
+        }),
+      ),
     }),
   ),
   openFindings: z.array(
