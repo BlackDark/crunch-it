@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.12.1](https://github.com/BlackDark/crunch-it/compare/v0.12.0...v0.12.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **server:** answer each thread of a reply Run in its own session ([#185](https://github.com/BlackDark/crunch-it/issues/185)) ([96b529a](https://github.com/BlackDark/crunch-it/commit/96b529a1a97e474c9064d231d48889e23e55c47d))
+* **server:** answer webhooks in flight before exiting on SIGTERM ([c439b09](https://github.com/BlackDark/crunch-it/commit/c439b0993a134d83c55eb620369ce849998b9d0e))
+* **server:** apply group settings when the host config spells a group in another case ([bf8afbf](https://github.com/BlackDark/crunch-it/commit/bf8afbf45ef39cb55001d74245871c0605283ba4))
+* **server:** finish a clean shutdown when a publishing transaction fails ([9af78e5](https://github.com/BlackDark/crunch-it/commit/9af78e508cd3b5fc8c0739db18b781c66584be69))
+* **server:** keep shutting down when one stop fails ([35ebb42](https://github.com/BlackDark/crunch-it/commit/35ebb42cb9c8617312629fc0323029e1479ebe98))
+* **server:** keep the worker alive when a repository or profile cannot be written ([d064d82](https://github.com/BlackDark/crunch-it/commit/d064d8254899589db3f20a3dcf7e8abc84e146aa))
+* **server:** order snapshot commits by instant, not by timestamp text ([658b982](https://github.com/BlackDark/crunch-it/commit/658b9821cc710655a5d39ce19d904f12ee50f146))
+
+
+### Documentation
+
+* **server:** put doc comments back on the functions they describe ([d72be7e](https://github.com/BlackDark/crunch-it/commit/d72be7efa0f09cb31469cf61d4da7852408d3ad7))
+
 ## [0.12.0](https://github.com/BlackDark/crunch-it/compare/v0.11.0...v0.12.0) (2026-12-21)
 
 
