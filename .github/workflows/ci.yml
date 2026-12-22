@@ -20,6 +20,7 @@
 #   repo budget and are invisible to other branches; saves from a release run are a cache-poisoning path.
 #   Keys hash the lockfile, so a dep bump starts fresh and restore-keys fall back to the last main cache.
 #   New slow step (> ~30 s download or build)? Cache it the same way, or explain in AGENTS.md why not.
+#   bun's package cache is not kept: restoring its 250 MB took 4-10 s per job, a cold `bun install` about 3 s.
 # - Merge queue: add `merge_group:` to `on:`.
 name: CI
 
@@ -139,13 +140,6 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
-      - id: bun-cache
-        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.bun-cache.outputs.path }}
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
       - if: needs.changes.outputs.durations-1 != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -190,14 +184,9 @@ jobs:
         with:
           path: .vitest-durations/${{ matrix.shard }}
           key: vitest-durations-${{ matrix.shard }}-${{ github.run_id }}
-      - if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.bun-cache.outputs.path }}
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
-  # Slow, so it runs only on the release-please PR and on manual runs; developers run `mise run test:gitlab`
-  # locally before committing GitLab-facing changes. `check` treats the skip as success.
+  # Slow, so it runs only on the release-please PR and on manual runs, which a PR that changes what is sent to
+  # or read from GitLab starts on its branch (docs/testing.md). `check` treats the skip as success.
   # On the release PR it gates the merge, before release-please tags; the release run after the merge skips it.
   # Each shard boots its own GitLab: one GitLab CE already uses most of a 4 vCPU runner, so test files
   # running in parallel against one instance time out. vitest.sequencer.ts balances the shards by test count.
@@ -243,13 +232,6 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache_save: false
-      - id: bun-cache
-        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.bun-cache.outputs.path }}
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: |
           while kill -0 "$(cat "$RUNNER_TEMP/compose.pid")" 2> /dev/null; do sleep 1; done
@@ -309,13 +291,6 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache_save: false
-      - id: bun-cache
-        run: echo "path=$(bun pm cache)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.bun-cache.outputs.path }}
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       # Imports the layer cache the last release build pushed (release.yml), so only the source layers build here.
       # The global setup's `docker compose up --build` then finds every layer in the same (default) builder.
