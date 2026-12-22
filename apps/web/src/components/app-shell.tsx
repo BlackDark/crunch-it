@@ -20,6 +20,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Sun,
+  Tag,
   Wallet,
 } from "lucide";
 import {
@@ -96,6 +97,28 @@ function Avatar(props: { name: string; image: string | null; class?: string }) {
   );
 }
 
+const releaseUrl = (version: string) =>
+  `https://github.com/BlackDark/crunch-it/releases/tag/v${version}`;
+
+/** The running version, linking to its release; phones have it in the menu. */
+function VersionLink() {
+  const me = useQuery(() => meQuery());
+  return (
+    <a
+      href={releaseUrl(me.data.version)}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={m.version_release({ version: me.data.version })}
+      class="mt-1 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-ink-3 transition-colors hover:bg-raised hover:text-ink max-xl:justify-center max-xl:px-0 max-xl:text-[11px]"
+    >
+      <Icon icon={Tag} class="size-3.5 max-xl:hidden" />
+      <span class="tabular">
+        {m.version_label({ version: me.data.version })}
+      </span>
+    </a>
+  );
+}
+
 const themeChoices: {
   value: ThemeChoice;
   label: () => string;
@@ -109,6 +132,8 @@ const themeChoices: {
 function UserMenu(props: {
   placement: "top-start" | "bottom-end";
   compact?: boolean;
+  /** Lists the version, where no sidebar shows it. */
+  version?: boolean;
 }) {
   const me = useQuery(() => meQuery());
   const client = useQueryClient();
@@ -187,6 +212,19 @@ function UserMenu(props: {
             </DropdownMenu.RadioGroup>
           </DropdownMenu.Group>
           <DropdownMenu.Separator class="my-1 border-line" />
+          <Show when={props.version}>
+            <DropdownMenu.Item
+              as="a"
+              href={releaseUrl(me.data.version)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={m.version_release({ version: me.data.version })}
+              class={menuItemClass}
+            >
+              <Icon icon={Tag} class="text-ink-2" />
+              {m.version_label({ version: me.data.version })}
+            </DropdownMenu.Item>
+          </Show>
           <DropdownMenu.Item
             class={menuItemClass}
             closeOnSelect={false}
@@ -361,6 +399,7 @@ export function AppShell(props: ParentProps) {
             <span class="max-xl:hidden">
               <UserMenu placement="top-start" />
             </span>
+            <VersionLink />
           </div>
         </div>
       </aside>
@@ -369,7 +408,7 @@ export function AppShell(props: ParentProps) {
       <header class="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-page px-4 md:hidden">
         <Logo />
         <div class="w-10">
-          <UserMenu placement="bottom-end" compact />
+          <UserMenu placement="bottom-end" compact version />
         </div>
       </header>
 

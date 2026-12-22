@@ -2,6 +2,7 @@ import { type HostConfig, providerIdOf, trimSlashes } from "@crunch-it/core";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
+import rootPackage from "../../../../package.json" with { type: "json" };
 import {
   projectSettings,
   type SettingsHost,
@@ -236,6 +237,8 @@ export function webApi(deps: WebApiDeps) {
             forge: viewer.baseUrl,
             admin: viewer.admin,
             showAuthors: host.showAuthors,
+            // Behind sign-in, so strangers cannot match it to known flaws.
+            version: rootPackage.version,
           });
         })
         .get("/projects", async (c) => {
