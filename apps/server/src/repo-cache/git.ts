@@ -107,9 +107,15 @@ export async function readBlobs(
   child.stderr.on("data", (chunk: Buffer) => {
     stderr += chunk.toString();
   });
-  const exited = new Promise<number | null>((resolve) =>
-    child.on("close", resolve),
-  );
+  const exited = new Promise<number | null>((resolve) => {
+    child.on("close", resolve);
+    child.on("error", (error) => {
+      stderr ||= error.message;
+      resolve(null);
+    });
+  });
+  // git exits with requests unread when `onBlob` throws or an object is unusable.
+  child.stdin.on("error", () => {});
   child.stdin.end(oids.map((oid) => `${oid}\n`).join(""));
 
   let header = Buffer.alloc(0);
