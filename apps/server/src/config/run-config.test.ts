@@ -223,6 +223,17 @@ describe("group settings across ancestor groups", () => {
     });
   });
 
+  it("reads the group levels when the host config spells a group in another case", async () => {
+    const { resolved } = await resolve({ settings: threeLevels }, [
+      entry("Platform", { discoveryCredential: "reader" }),
+    ]);
+
+    if (!resolved.ok) throw new Error(resolved.error);
+    expect(resolved.value.config.instructions).toBe(
+      "from-platform\n\nfrom-backend\n\nfrom-api",
+    );
+  });
+
   it("drops a host-only key set at a middle level with a notice and keeps the rest of that level", async () => {
     const { resolved } = await resolve({
       settings: {
