@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0](https://github.com/BlackDark/crunch-it/compare/v0.12.1...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **server:** set the caps of reply Runs per host, group and Project ([35d3cc9](https://github.com/BlackDark/crunch-it/commit/35d3cc9b36e99d9e72b7c1ba395690eef3663bc4))
+* **web:** show the running version with a link to its release ([693cdca](https://github.com/BlackDark/crunch-it/commit/693cdcab328d69dabb8335db0cd230c4041e3c68))
+
+
+### Bug Fixes
+
+* **server:** answer a thread before the reply Run reaches its cap ([194bc16](https://github.com/BlackDark/crunch-it/commit/194bc1613a7bdaa3b3bc777b81936cf1010499f2))
+
 ## [0.12.1](https://github.com/BlackDark/crunch-it/compare/v0.12.0...v0.12.1) (2026-12-22)
 
 
