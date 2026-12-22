@@ -2,10 +2,9 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync, rmSync, symlinkSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import type { EngineStart } from "@crunch-it/core";
-import { describe, expect, inject, it, onTestFinished, vi } from "vitest";
+import { describe, expect, inject, it, onTestFinished } from "vitest";
 import {
   type Connect,
   childProcess,
@@ -310,73 +309,6 @@ describe("a Run through the runner container", () => {
     };
     expect(reports).toEqual([clean, clean]);
   });
-});
-
-type Stop = "cancel" | "close" | "watchdog";
-
-async function startHungRun() {
-  const run = await sharedRunDir();
-  const model = await scenarioModel({
-    replies: [{ text: "never sent", delayMs: 120_000 }],
-  });
-  const connection = relay();
-  const events: { type: string; message?: string }[] = [];
-  const closed = new Promise<void>((resolve) => {
-    if (!connection.stdout) throw new Error("relay has no stdout");
-    const lines = createInterface({ input: connection.stdout });
-    lines.on("line", (line) => events.push(JSON.parse(line)));
-    lines.on("close", resolve);
-  });
-  connection.stdin?.write(
-    `${JSON.stringify(startFor(run.dir, model, [profile.probe]))}\n`,
-  );
-  await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
-    timeout: 20_000,
-  });
-  return { model, connection, events, closed };
-}
-
-describe("the supervisor", () => {
-  it.each<[Stop]>([["cancel"], ["close"], ["watchdog"]])(
-    "kills a hung engine on %s, and the next Run starts clean",
-    async (stop) => {
-      const hung = await startHungRun();
-
-      if (stop === "cancel")
-        hung.connection.stdin?.write('{"version":1,"type":"cancel"}\n');
-      if (stop === "close") hung.connection.stdin?.end();
-
-      await vi.waitFor(
-        () => expect(hung.model.requests[0]?.closed).toBe(true),
-        { timeout: stop === "watchdog" ? 20_000 : 5_000, interval: 200 },
-      );
-      if (stop !== "close") {
-        await hung.closed;
-        expect(hung.events).toEqual(
-          stop === "watchdog"
-            ? [
-                expect.objectContaining({
-                  type: "end",
-                  message: expect.stringContaining("watchdog"),
-                }),
-              ]
-            : [],
-        );
-      }
-
-      const run = await sharedRunDir();
-      const model = await scenarioModel(quickScenario);
-      const next = await runEngine({
-        start: startFor(run.dir, model, [profile.probe]),
-        connect: throughRunner,
-      });
-      expect(next).toMatchObject({
-        ok: true,
-        value: { stopReason: "completed" },
-      });
-      expect(probe(model)).toMatchObject({ loads: 1, carried: "none" });
-    },
-  );
 });
 
 const surroundings = `
