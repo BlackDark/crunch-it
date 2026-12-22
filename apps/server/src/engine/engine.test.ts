@@ -836,6 +836,74 @@ describe("replies", () => {
     });
   });
 
+  it("asks for the answer when one turn is left and keeps a reply given on it", async () => {
+    const read = { toolCalls: [{ name: "list_threads" }] };
+    const { model, request, env } = await setup(
+      { replies: [read, read, { toolCalls: [submitted("One.")] }] },
+      {
+        kind: "reply",
+        discussionIds: ["d-1"],
+        caps: { maxTurns: 3, maxTokens: 1_000_000 },
+      },
+      { ...sampleSnapshot, threads },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        replies: [{ discussionId: "d-1", text: "One." }],
+      },
+    });
+    expect(model.requests).toHaveLength(3);
+    expect(lastPrompt(model, 1)).not.toContain("your last turn");
+    expect(sentTools(model, 1)).toContain("read");
+    expect(JSON.stringify(sentMessages(model, 2))).toContain("your last turn");
+    expect(sentTools(model, 2)).toEqual(["submit_reply"]);
+  });
+
+  it("splits the token cap, so a costly discussion leaves the next one its answer", async () => {
+    const usage = { prompt_tokens: 25, completion_tokens: 5 };
+    const read = { toolCalls: [{ name: "list_threads" }], usage };
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          read,
+          read,
+          { toolCalls: [submitted("Two.")] },
+          { text: "done" },
+        ],
+      },
+      {
+        kind: "reply",
+        discussionIds: ["d-1", "d-2"],
+        caps: { maxTurns: 8, maxTokens: 100 },
+      },
+      { ...sampleSnapshot, threads },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "budget_exceeded",
+        message:
+          "token cap of 100 reached before 1 of 2 discussions got a reply",
+        replies: [{ discussionId: "d-2", text: "Two." }],
+      },
+    });
+    expect(sentTools(model, 1)).toEqual(["submit_reply"]);
+  });
+
   it("caps turns per discussion: one that runs out leaves the others their full turns and replies", async () => {
     const read = { toolCalls: [{ name: "list_threads" }] };
     const { request, env } = await setup(
