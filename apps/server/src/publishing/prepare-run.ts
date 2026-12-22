@@ -200,8 +200,10 @@ export function snapshotCommits(
   );
   // Sort oldest-first when timestamps are present so slice(-20) always keeps the newest commits regardless of Forge ordering.
   const ordered = nonMerge.every((c) => c.created_at !== undefined)
-    ? [...nonMerge].sort((a, b) =>
-        (a.created_at as string).localeCompare(b.created_at as string),
+    ? [...nonMerge].sort(
+        (a, b) =>
+          Date.parse(a.created_at as string) -
+          Date.parse(b.created_at as string),
       )
     : nonMerge;
   const kept = ordered.slice(-maxSnapshotCommits);
