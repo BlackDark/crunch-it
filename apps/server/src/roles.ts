@@ -111,18 +111,6 @@ async function startSweeps(
   setInterval(sweep, config.repoCacheSweepMinutes * 60 * 1000).unref();
 }
 
-const replyMaxTokens = 200_000;
-
-function engineCaps(budgets: HostConfig["budgets"]) {
-  return {
-    review: { maxTurns: 50, maxTokens: budgets.maxTokens },
-    reply: {
-      maxTurns: 8,
-      maxTokens: Math.min(replyMaxTokens, budgets.maxTokens),
-    },
-  };
-}
-
 async function engineModels(config: HostConfig) {
   if (config.scenarioFile !== undefined) {
     const scenario = await loadScenario(config.scenarioFile);
@@ -164,7 +152,6 @@ async function runExecution(
         host: config,
         mode: config.mode,
         runnerSocket: config.runnerSocket,
-        caps: engineCaps(config.budgets),
         prices: config.prices,
         profiles,
         ...models.value,

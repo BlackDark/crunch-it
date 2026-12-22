@@ -190,6 +190,8 @@ async function main() {
       maxBytes: 2_000_000,
       maxTokens: 1_000_000,
       maxCostUsd: 5,
+      replyMaxTokens: 500_000,
+      replyMaxTurns: 8,
       rawDiffMaxBytes: 50 * 1024 * 1024,
       dailyCostUsd: 15,
       dailyTokens: 50_000_000,

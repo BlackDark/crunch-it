@@ -71,13 +71,21 @@ const spendCaps = {
   monthlyCostUsd: cap.optional(),
   monthlyTokens: countCap.optional(),
 };
-const spendCapsSchema = z.strictObject(spendCaps);
-export type SpendCaps = z.infer<typeof spendCapsSchema>;
+export type SpendCaps = z.infer<z.ZodObject<typeof spendCaps>>;
+
+/** Caps of one reply Run; the nearest entry that sets a key wins. */
+const replyCaps = {
+  replyMaxTokens: countCap.optional(),
+  replyMaxTurns: countCap.optional(),
+};
+const entryCaps = { ...spendCaps, ...replyCaps };
+const projectBudgetsSchema = z.strictObject(entryCaps);
+export type EntryBudgets = z.infer<typeof projectBudgetsSchema>;
 
 const groupBudgetsSchema = z.strictObject({
-  ...spendCaps,
+  ...entryCaps,
   subgroups: z
-    .array(z.strictObject({ group: z.string().min(1), ...spendCaps }))
+    .array(z.strictObject({ group: z.string().min(1), ...entryCaps }))
     .optional(),
 });
 
@@ -139,7 +147,7 @@ const forgeSchema = z.strictObject({
       z.strictObject({
         ...allowListEntry,
         project: z.string().min(1),
-        budgets: spendCapsSchema.optional(),
+        budgets: projectBudgetsSchema.optional(),
       }),
     )
     .default([]),
@@ -186,6 +194,10 @@ const budgetsSchema = z.strictObject({
   maxBytes: countCap.default(2_000_000),
   maxTokens: countCap.default(1_000_000),
   maxCostUsd: cap.default(5),
+  /** Per reply Run, over all its discussions; `maxTokens` still bounds it. */
+  replyMaxTokens: countCap.default(500_000),
+  /** Per discussion a reply Run answers. */
+  replyMaxTurns: countCap.default(8),
   rawDiffMaxBytes: countCap.default(50 * 1024 * 1024),
   dailyCostUsd: cap.default(50),
   dailyTokens: countCap.default(50_000_000),

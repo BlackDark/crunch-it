@@ -303,10 +303,6 @@ async function startRunWorker(
     mode: "development",
     models: model.models,
     env: model.env,
-    caps: {
-      review: { maxTurns: 10, maxTokens: 100_000 },
-      reply: { maxTurns: 10, maxTokens: 100_000 },
-    },
     profiles: noProfile,
     simulated: true,
     diffRefsRetryMs: 200,

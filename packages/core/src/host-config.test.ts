@@ -259,6 +259,8 @@ describe("host config budgets", () => {
       maxBytes: 2_000_000,
       maxTokens: 1_000_000,
       maxCostUsd: 5,
+      replyMaxTokens: 500_000,
+      replyMaxTurns: 8,
       rawDiffMaxBytes: 52_428_800,
       dailyCostUsd: 50,
       dailyTokens: 50_000_000,

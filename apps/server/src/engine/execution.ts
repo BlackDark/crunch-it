@@ -27,6 +27,7 @@ import {
 
 export type PreparedRun = {
   runDir: string;
+  caps: EngineStart["caps"];
   /** The Threads a reply Run answers. */
   discussionIds: string[];
   /** Web tools the Run's config and the host allow. */
@@ -59,7 +60,6 @@ export type EngineExecutionDeps = {
   env: Record<string, string | undefined>;
   /** The runner's control socket; without it the engine runs as a child process. */
   runnerSocket?: string;
-  caps: Record<"review" | "reply", EngineStart["caps"]>;
   /** The worker prices usage, so it stops the engine at the cost cap. */
   maxCostUsd?: number;
   profiles: ProfileSource;
@@ -220,7 +220,7 @@ export function engineExecution(
           kind,
           runDir: prepared.value.runDir,
           models,
-          caps: kind === "reply" ? deps.caps.reply : deps.caps.review,
+          caps: prepared.value.caps,
           profile,
           webTools: prepared.value.webTools,
           discussionIds: prepared.value.discussionIds,

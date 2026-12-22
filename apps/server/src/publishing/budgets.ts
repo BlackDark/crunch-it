@@ -1,5 +1,7 @@
 import {
   type Budgets,
+  type EngineStart,
+  type EntryBudgets,
   findForge,
   type HostConfig,
   type Result,
@@ -7,6 +9,7 @@ import {
 } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import type { GitlabDiff } from "../forge/gitlab.ts";
+import type { RunKind } from "../scheduling/scheduler.ts";
 import type { RunStopReason } from "../scheduling/stop-reasons.ts";
 
 export type BudgetSkip = { stopReason: RunStopReason; notice: string };
@@ -32,17 +35,15 @@ function setCaps(caps: SpendCaps | undefined): SpendCaps {
   return set;
 }
 
+type Target = { path: string; externalId: number };
+
 /**
- * The spend caps a Run of one Project must pass: the global per-Project caps,
- * replaced key by key by its `projects` entry, and the caps of every `groups`
- * entry and subgroup that contains it, outermost first. A `projects` entry
- * names the Project by id or by path, and GitLab paths ignore case.
+ * The `budgets` of the allow-list entries that hold one Project: its
+ * `projects` entry, and every `groups` entry and subgroup that contains it,
+ * outermost first. A `projects` entry names the Project by id or by path, and
+ * GitLab paths ignore case.
  */
-export function runSpendCaps(
-  host: SpendHost,
-  baseUrl: string,
-  target: { path: string; externalId: number },
-): { project: SpendCaps; groups: GroupCaps[] } {
+function entryBudgets(host: SpendHost, baseUrl: string, target: Target) {
   const forge = findForge(host.forges, baseUrl);
   const path = target.path.toLowerCase();
   const entry = forge?.projects.find(
@@ -50,25 +51,64 @@ export function runSpendCaps(
       p.project.toLowerCase() === path ||
       p.project === String(target.externalId),
   );
-  const project = {
-    ...setCaps(host.budgets),
-    ...setCaps(entry?.budgets),
-  };
   const below = (group: string) => path.startsWith(`${group.toLowerCase()}/`);
-  const groups: GroupCaps[] = [];
+  const groups: { group: string; budgets: EntryBudgets }[] = [];
   for (const groupEntry of forge?.groups ?? []) {
     if (!below(groupEntry.group)) continue;
-    const { subgroups, ...caps } = groupEntry.budgets ?? {};
-    groups.push({ group: groupEntry.group, caps: setCaps(caps) });
+    const { subgroups, ...budgets } = groupEntry.budgets ?? {};
+    groups.push({ group: groupEntry.group, budgets });
     for (const subgroup of subgroups ?? [])
       if (below(subgroup.group))
-        groups.push({ group: subgroup.group, caps: setCaps(subgroup) });
+        groups.push({ group: subgroup.group, budgets: subgroup });
   }
   return {
-    project,
+    project: entry?.budgets,
+    groups: groups.sort((a, b) => a.group.length - b.group.length),
+  };
+}
+
+/**
+ * The spend caps a Run of one Project must pass: the global per-Project caps,
+ * replaced key by key by its `projects` entry, and the caps of every group
+ * that contains it, outermost first.
+ */
+export function runSpendCaps(
+  host: SpendHost,
+  baseUrl: string,
+  target: Target,
+): { project: SpendCaps; groups: GroupCaps[] } {
+  const { project, groups } = entryBudgets(host, baseUrl, target);
+  return {
+    project: { ...setCaps(host.budgets), ...setCaps(project) },
     groups: groups
-      .filter(({ caps }) => Object.keys(caps).length > 0)
-      .sort((a, b) => a.group.length - b.group.length),
+      .map(({ group, budgets }) => ({ group, caps: setCaps(budgets) }))
+      .filter(({ caps }) => Object.keys(caps).length > 0),
+  };
+}
+
+const reviewMaxTurns = 50;
+
+/**
+ * The engine's caps for one Run. A reply Run takes each of its caps from the
+ * Project's entry, else from the nearest group that sets it, else the global
+ * value.
+ */
+export function engineCaps(
+  host: SpendHost,
+  kind: RunKind,
+  baseUrl: string,
+  target: Target,
+): EngineStart["caps"] {
+  const { maxTokens } = host.budgets;
+  if (kind !== "reply") return { maxTurns: reviewMaxTurns, maxTokens };
+  const { project, groups } = entryBudgets(host, baseUrl, target);
+  const nearest = [project, ...groups.map(({ budgets }) => budgets).reverse()];
+  const cap = (key: "replyMaxTokens" | "replyMaxTurns") =>
+    nearest.find((budgets) => budgets?.[key] !== undefined)?.[key] ??
+    host.budgets[key];
+  return {
+    maxTurns: cap("replyMaxTurns"),
+    maxTokens: Math.min(cap("replyMaxTokens"), maxTokens),
   };
 }
 

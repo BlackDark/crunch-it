@@ -2,6 +2,7 @@ import { type Budgets, defaultBudgets, type HostConfig } from "@crunch-it/core";
 import { describe, expect, it } from "vitest";
 import { type SeedRun, seedRuns } from "../test-support/run-seed.ts";
 import {
+  engineCaps,
   runSpendCaps,
   type SpendHost,
   spendingCap,
@@ -130,6 +131,41 @@ describe("runSpendCaps", () => {
       project: { dailyCostUsd: 5, dailyTokens: 50_000_000, monthlyTokens: 100 },
       groups: [],
     });
+  });
+});
+
+describe("engineCaps", () => {
+  it("takes each reply cap from the Project, else the nearest group, else the host, within maxTokens", () => {
+    const config = host(
+      { maxTokens: 900_000 },
+      forge({
+        projects: [
+          {
+            project: "platform/backend/api",
+            credential: "bot",
+            registerWebhook: false,
+            budgets: { replyMaxTurns: 20 },
+          },
+        ],
+        groups: [
+          group("platform", {
+            replyMaxTokens: 2_000_000,
+            replyMaxTurns: 12,
+            subgroups: [{ group: "platform/backend", replyMaxTokens: 300_000 }],
+          }),
+        ],
+      }),
+    );
+    const caps = (path: string, kind: "reply" | "review" = "reply") =>
+      engineCaps(config, kind, "https://a.test", { path, externalId: 1 });
+
+    expect(caps("platform/backend/api")).toEqual({
+      maxTurns: 20,
+      maxTokens: 300_000,
+    });
+    expect(caps("platform/web")).toEqual({ maxTurns: 12, maxTokens: 900_000 });
+    expect(caps("other/app")).toEqual({ maxTurns: 8, maxTokens: 500_000 });
+    expect(caps("platform/web", "review").maxTokens).toBe(900_000);
   });
 });
 
