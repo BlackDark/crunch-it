@@ -101,9 +101,13 @@ async function configRef(
 
 type GroupEntry = RunConfigHost["forges"][number]["groups"][number];
 
+/** GitLab ignores the case of paths, so the host config may spell a group differently. */
+const sameGroup = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 const contains = (entry: GroupEntry, group: string) =>
-  group === entry.group ||
-  (entry.includeSubgroups && group.startsWith(`${entry.group}/`));
+  sameGroup(group, entry.group) ||
+  (entry.includeSubgroups &&
+    group.toLowerCase().startsWith(`${entry.group.toLowerCase()}/`));
 
 type GroupLevel = { group: string; entry: GroupEntry };
 
@@ -124,7 +128,7 @@ function groupLevels(host: RunConfigHost, context: ConfigSource) {
     .sort((a, b) => a.group.length - b.group.length)[0];
   if (!outermost) return undefined;
   const groups = [namespace];
-  while (groups[0] !== outermost.group)
+  while (!sameGroup(groups[0] as string, outermost.group))
     groups.unshift(dirname(groups[0] as string));
   const levels: GroupLevel[] = groups.map((group) => ({
     group,

@@ -10,7 +10,7 @@ import {
   rm,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { finished } from "node:stream/promises";
+import { pipeline } from "node:stream/promises";
 import type { EngineStart, Result } from "@crunch-it/core";
 import type { Sql } from "../db/client.ts";
 import {
@@ -68,10 +68,9 @@ async function remove(path: string) {
 }
 
 async function download(sql: Sql, artifact: Artifact, path: string) {
-  const out = createWriteStream(path, { mode: 0o600 });
   const hash = createHash("sha256");
   let size = 0;
-  try {
+  async function* chunks() {
     for (let index = 0; index < artifact.chunkCount; index++) {
       const [chunk] = await sql<{ data: Buffer }[]>`
         select data from profile_artifact_chunk
@@ -81,13 +80,10 @@ async function download(sql: Sql, artifact: Artifact, path: string) {
       if (size > artifact.sizeBytes)
         throw new Error(`tarball is larger than ${artifact.sizeBytes} bytes`);
       hash.update(chunk.data);
-      if (!out.write(chunk.data))
-        await new Promise((resolve) => out.once("drain", resolve));
+      yield chunk.data;
     }
-  } finally {
-    out.end();
-    await finished(out);
   }
+  await pipeline(chunks, createWriteStream(path, { mode: 0o600 }));
   const sha256 = hash.digest("hex");
   if (size !== artifact.sizeBytes || sha256 !== artifact.sha256)
     throw new Error(

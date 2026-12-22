@@ -132,9 +132,11 @@ function contextDestination(entry: TreeEntry) {
   return undefined;
 }
 
-export async function makeRunDirectory(runDir: string) {
+export async function makeRunDirectory(
+  runDir: string,
+  dir = join(runDir, randomUUID()),
+) {
   await mkdir(runDir, { recursive: true });
-  const dir = join(runDir, randomUUID());
   await mkdir(dir, { mode: directoryMode });
   await chmod(dir, directoryMode);
   for (const [name, mode] of Object.entries(runLayout)) {
@@ -253,7 +255,8 @@ export function createRepoCache(options: RepoCacheOptions) {
     const blobs = await fetchObjects(gitDir, missing.value, run.auth);
     if (!blobs.ok) return fail(blobs.error);
 
-    const dir = await makeRunDirectory(options.runDir);
+    const dir = join(options.runDir, randomUUID());
+    // Before it exists, so a concurrent sweep never takes it for a leftover.
     activeRuns.add(dir);
     const workspace = {
       dir,
@@ -263,19 +266,24 @@ export function createRepoCache(options: RepoCacheOptions) {
       agent: join(dir, "agent"),
       tmp: join(dir, "tmp"),
     };
-    const exported = await exportTree(gitDir, headTree.value, workspace.repo, {
-      destination: (entry) => entry.path,
-      symlinks: true,
-    });
-    const context = exported.ok
-      ? await exportTree(gitDir, contextTree.value, workspace.context, {
-          destination: contextDestination,
-          symlinks: false,
-        })
-      : exported;
-    if (!context.ok) {
+    try {
+      await makeRunDirectory(options.runDir, dir);
+      const exported = await exportTree(
+        gitDir,
+        headTree.value,
+        workspace.repo,
+        { destination: (entry) => entry.path, symlinks: true },
+      );
+      const context = exported.ok
+        ? await exportTree(gitDir, contextTree.value, workspace.context, {
+            destination: contextDestination,
+            symlinks: false,
+          })
+        : exported;
+      if (!context.ok) throw new Error(context.error);
+    } catch (error) {
       await removeRun(dir);
-      return fail(context.error);
+      return fail((error as Error).message);
     }
     await touch(run.projectId);
 
@@ -298,8 +306,12 @@ export function createRepoCache(options: RepoCacheOptions) {
   }
 
   async function removeRun(dir: string) {
-    await rm(dir, { recursive: true, force: true });
-    activeRuns.delete(dir);
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } finally {
+      // The next sweep retries a failed removal.
+      activeRuns.delete(dir);
+    }
   }
 
   function release(projectId: number) {

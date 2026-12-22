@@ -194,6 +194,7 @@ function listen(
 ) {
   const server = Bun.serve({ fetch: app.fetch, port });
   console.log(`${doing} on port ${server.port}`);
+  return server;
 }
 
 /**
@@ -234,17 +235,22 @@ async function startWeb(
 
 export type StartedRole = { stop(): Promise<void> };
 
+/** Runs every stop in order; one that fails does not keep the later ones from running. */
+export async function stopAll(stops: (() => Promise<void>)[]) {
+  for (const stop of stops) {
+    try {
+      await stop();
+    } catch (error) {
+      console.error(`shutdown: ${(error as Error).message}`);
+    }
+  }
+}
+
 // A process running as PID 1 in a container has no default SIGTERM handler.
 export function stopOnSignals(stops: (() => Promise<void>)[]) {
   for (const signal of ["SIGTERM", "SIGINT"]) {
     process.once(signal, async () => {
-      for (const stop of stops) {
-        try {
-          await stop();
-        } catch (error) {
-          console.error(`shutdown: ${(error as Error).message}`);
-        }
-      }
+      await stopAll(stops);
       process.exit(0);
     });
   }
@@ -259,9 +265,7 @@ export async function startRole(
   const started = {
     ok: true as const,
     value: {
-      async stop() {
-        for (const stop of stops) await stop();
-      },
+      stop: () => stopAll(stops),
     },
   };
   if (role === "runner") {
@@ -341,10 +345,11 @@ export async function startRole(
       webhookApp({ sql: sql.value, keyring, scheduler: createScheduler() }),
     );
   }
+  let closeWeb = async () => {};
   if (role === "api" || role === "all") {
     const web = await startWeb(app, config);
     if (!web.ok) return web;
-    stops.push(web.value);
+    closeWeb = web.value;
   }
   if ((role === "api" || role === "all") && config.metricsPort !== undefined)
     listen(
@@ -352,6 +357,8 @@ export async function startRole(
       config.metricsPort,
       "serving metrics",
     );
-  listen(app, port);
+  const server = listen(app, port);
+  // Answers the requests in flight: GitLab does not send a failed webhook again.
+  stops.push(() => server.stop(), closeWeb);
   return started;
 }

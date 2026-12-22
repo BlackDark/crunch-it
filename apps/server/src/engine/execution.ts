@@ -109,11 +109,6 @@ function modelsFor(run: ClaimedRun, models: RoleModels) {
 const permanentStatuses = new Set([400, 401, 403, 404]);
 
 /**
- * A Run ended by a failed model request: the error names the hop. A request
- * the endpoint rejects is not retried; only a fallback model on another
- * endpoint or key gets one attempt.
- */
-/**
  * Where a model's requests go: its base URL, or the name of a provider pi
  * knows without one, and the variable that holds its key. The worker never
  * sees key values (`docs/deployment-options.md`), so two variables count as
@@ -124,6 +119,11 @@ export const endpointOf = (model: EngineModel) => ({
   key: model.apiKeyEnv,
 });
 
+/**
+ * A Run ended by a failed model request: the error names the hop. A request
+ * the endpoint rejects is not retried; only a fallback model on another
+ * endpoint or key gets one attempt.
+ */
 function rejectedOutcome(
   configured: RoleModels,
   used: { review: EngineModel; summary: EngineModel },

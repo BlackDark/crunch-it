@@ -19,6 +19,7 @@ import {
   type GitRemote,
   gitIn,
 } from "../test-support/git-remote.ts";
+import { readBlobs } from "./git.ts";
 import {
   createRepoCache,
   type RepoCache,
@@ -296,6 +297,52 @@ describe("the shared clone", () => {
   });
 });
 
+describe("a Run directory that cannot be filled", () => {
+  // A file name longer than the file system allows: git stores it, writing it fails.
+  function unwritableHead() {
+    const base = remote.commit({ "a.txt": "a\n" });
+    remote.setBranch("main", base);
+    const run = (...args: string[]) =>
+      gitIn(
+        remote.bare,
+        { GIT_INDEX_FILE: join(root, "index") },
+        ...args,
+      ).trim();
+    const blob = run("rev-parse", `${base}:a.txt`);
+    run(
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `100644,${blob},${"x".repeat(300)}`,
+    );
+    const head = run("commit-tree", run("write-tree"), "-m", "long name");
+    remote.setMergeRequest(1, head);
+    return head;
+  }
+
+  it("fails the Run and leaves no directory behind", async () => {
+    const opened = await cache().openRun(checkout(unwritableHead()));
+
+    expect(opened).toMatchObject({ ok: false, error: { kind: "failed" } });
+    expect(readdirSync(join(root, "runs"))).toEqual([]);
+  });
+});
+
+describe("readBlobs", () => {
+  it("rejects when a blob cannot be stored, without an unhandled pipe error", async () => {
+    const head = remote.commit({ "a.txt": "a\n" });
+    const oid = gitIn(remote.bare, {}, "rev-parse", `${head}:a.txt`).trim();
+    // More requests than the pipe holds, so git exits with input still unread.
+    const oids = Array.from({ length: 50_000 }, () => oid);
+
+    await expect(
+      readBlobs(remote.bare, oids, async () => {
+        throw new Error("no space left on device");
+      }),
+    ).rejects.toThrow("no space left on device");
+  });
+});
+
 describe("Forge credentials", () => {
   it("reach the Forge only as a header, never in argv or the clone", async () => {
     const token = `glpat-${randomBytes(12).toString("hex")}`;
@@ -421,6 +468,28 @@ describe("sweep", () => {
     await repoCache.sweep();
 
     expect(clones()).toEqual(["project-1.git", "project-3.git"]);
+  });
+
+  it("keeps the directory of a Run that starts while it sweeps", async () => {
+    const head = remote.commit({ "a.txt": "a\n" });
+    remote.setBranch("main", head);
+    remote.setMergeRequest(1, head);
+    const repoCache = cache();
+    let starting = true;
+    const sweeping = (async () => {
+      while (starting) await repoCache.sweep();
+    })();
+
+    const opened = [];
+    for (let i = 0; i < 10; i++)
+      opened.push(await repoCache.openRun(checkout(head)));
+    starting = false;
+    await sweeping;
+
+    for (const run of opened) {
+      if (!run.ok) throw new Error(JSON.stringify(run.error));
+      expect(listFiles(run.value.repo)).toEqual(["a.txt"]);
+    }
   });
 
   it("removes Run directories no live Run owns", async () => {

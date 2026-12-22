@@ -10,9 +10,11 @@ import {
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { deriveSigningToken, signWebhook } from "@crunch-it/core";
 import postgres from "postgres";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { stopAll } from "./roles.ts";
 import { runCli, startCli } from "./test-support/cli.ts";
 import {
   createMigratedTestDatabase,
@@ -165,68 +167,122 @@ describe("metrics endpoint", () => {
   });
 });
 
+async function startWebhookApi(databaseUrl: string, sql: postgres.Sql) {
+  const { forgeInstanceId, projectId } = await seedProject(sql, {});
+  const configPath = join(
+    await mkdtemp(join(tmpdir(), "crunch-it-")),
+    "host.yaml",
+  );
+  await writeFile(
+    configPath,
+    [
+      "forges:",
+      "  - baseUrl: http://127.0.0.1:1",
+      "    credentials: { bot: { tokenEnv: BOT_TOKEN } }",
+      "    projects: [{ project: acme/app, credential: bot }]",
+    ].join("\n"),
+  );
+  const secret = "a-master-secret-of-at-least-32-chars";
+  const child = startCli(["api"], {
+    CRUNCH_IT_PORT: "0",
+    CRUNCH_IT_CONFIG: configPath,
+    DATABASE_URL: databaseUrl,
+    CRUNCH_IT_WEBHOOK_SECRET: secret,
+  });
+  running.push(child);
+  const port = await listeningPort(child);
+
+  const body = await readFile(
+    new URL(
+      "./test-support/gitlab/fixtures/merge-request-open.json",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const timestamp = Math.floor(Date.now() / 1000);
+  const token = deriveSigningToken(
+    { secret, version: 1 },
+    { forgeInstanceId, projectId },
+  );
+  const deliver = () =>
+    fetch(`http://127.0.0.1:${port}/webhooks/${projectId}`, {
+      method: "POST",
+      headers: {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": String(timestamp),
+        "webhook-signature": signWebhook(token, {
+          id: "msg_1",
+          timestamp,
+          body,
+        }),
+      },
+      body,
+    });
+  return { child, deliver };
+}
+
+describe("stopping a role", () => {
+  it("runs the later stops when an earlier one fails", async () => {
+    const stopped: string[] = [];
+
+    await stopAll([
+      async () => {
+        throw new Error("onboarding client");
+      },
+      async () => {
+        stopped.push("server");
+      },
+    ]);
+
+    expect(stopped).toEqual(["server"]);
+  });
+});
+
 describe("api role webhook ingress", () => {
   it("stores a valid event with GitLab and the worker unreachable", async () => {
     const databaseUrl = await createMigratedTestDatabase();
     const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
-    const { forgeInstanceId, projectId } = await seedProject(sql, {});
-    const configPath = join(
-      await mkdtemp(join(tmpdir(), "crunch-it-")),
-      "host.yaml",
-    );
-    await writeFile(
-      configPath,
-      [
-        "forges:",
-        "  - baseUrl: http://127.0.0.1:1",
-        "    credentials: { bot: { tokenEnv: BOT_TOKEN } }",
-        "    projects: [{ project: acme/app, credential: bot }]",
-      ].join("\n"),
-    );
-    const secret = "a-master-secret-of-at-least-32-chars";
-    const child = startCli(["api"], {
-      CRUNCH_IT_PORT: "0",
-      CRUNCH_IT_CONFIG: configPath,
-      DATABASE_URL: databaseUrl,
-      CRUNCH_IT_WEBHOOK_SECRET: secret,
-    });
-    running.push(child);
-    const port = await listeningPort(child);
+    const { deliver } = await startWebhookApi(databaseUrl, sql);
 
-    const body = await readFile(
-      new URL(
-        "./test-support/gitlab/fixtures/merge-request-open.json",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    const timestamp = Math.floor(Date.now() / 1000);
-    const token = deriveSigningToken(
-      { secret, version: 1 },
-      { forgeInstanceId, projectId },
-    );
-    const response = await fetch(
-      `http://127.0.0.1:${port}/webhooks/${projectId}`,
-      {
-        method: "POST",
-        headers: {
-          "webhook-id": "msg_1",
-          "webhook-timestamp": String(timestamp),
-          "webhook-signature": signWebhook(token, {
-            id: "msg_1",
-            timestamp,
-            body,
-          }),
-        },
-        body,
-      },
-    );
+    const response = await deliver();
 
     expect(response.status).toBe(200);
     expect(await sql`select delivery_id as "deliveryId" from event`).toEqual([
       { deliveryId: "msg_1" },
     ]);
     await sql.end();
+  });
+
+  it("answers a webhook in flight at SIGTERM before it exits", async () => {
+    const databaseUrl = await createMigratedTestDatabase();
+    const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
+    onTestFinished(() => sql.end());
+    const { child, deliver } = await startWebhookApi(databaseUrl, sql);
+    const exited = new Promise((resolve) => child.on("exit", resolve));
+
+    let delivery: ReturnType<typeof deliver> | undefined;
+    await sql.begin(async (tx) => {
+      await tx`lock table event in access exclusive mode`;
+      delivery = deliver();
+      delivery.catch(() => {});
+      await expect
+        .poll(
+          () => sql`
+            select 1 as waiting from pg_locks
+            where relation = 'event'::regclass and not granted`,
+          { timeout: 5000 },
+        )
+        .toEqual([{ waiting: 1 }]);
+      child.kill("SIGTERM");
+      // Without a graceful stop the process exits here, with the webhook unanswered.
+      await Promise.race([exited, sleep(500)]);
+    });
+
+    expect((await delivery)?.status).toBe(200);
+    expect(await exited).toBe(0);
+    expect(await sql`select delivery_id as "deliveryId" from event`).toEqual([
+      { deliveryId: "msg_1" },
+    ]);
   });
 });
 

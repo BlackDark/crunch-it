@@ -25,6 +25,7 @@ Neither slow suite runs locally by default. Start the GitLab suite in CI (`workf
 - **Postgres**: each test gets its own database, cloned from a template that `test-support/template-database.ts` migrates once per migration set. Migration tests and the role start-up tests in `roles.test.ts` start empty. `db:check` fails when `schema.ts` changes without a migration.
 - **Webhooks**: recorded GitLab payloads in `test-support/gitlab/fixtures/`, signed and sent through the real route. GitLab sends no Note Hook for system notes, so that case edits a recorded note.
 - **Scheduler**: `scheduling/*.test.ts` drive the scheduler hook as ingress does and watch worker loops claim. Windows are a few hundred milliseconds; retry tests read `not_before` and then move it to now instead of waiting. A killed pod is a Run left `running` or `publishing` with an expired lease.
+- **Runner supervisor**: `runner/supervisor.test.ts` runs it in the test process with a real engine child, for what ends a Run (cancel, closed connection, watchdog).
 - **Model**: a scripted OpenAI-compatible stub (`engine/scenario-model.ts`) replays a scenario's replies and tool calls, so Runs are deterministic and free. Engine tests start pi once per test, so keep their number small.
 - **Repo cache**: real `git` against bare repositories served as `file://` or through `git http-backend`, including a hostile fixture (hooks, filters, LFS, `ext::` submodules, escaping symlinks).
 - **Pi Profile**: `test-support/npm-registry.ts` serves fixture packages and can republish a version with other content. The real `pi-web-access` package is never fetched.
@@ -34,7 +35,7 @@ Neither slow suite runs locally by default. Start the GitLab suite in CI (`workf
 
 ## GitLab suite
 
-- Starts the `gitlab` service from `compose.yaml` (GitLab CE 19.6.x, a 5 GB image, about 3 GB memory, one to two minutes to boot) and removes it afterwards. The global setup creates a root token through `gitlab-rails runner` and allows webhooks to the host, which GitLab blocks by default.
+- Starts the `gitlab` service from `compose.yaml` (GitLab CE, a 5 GB image, about 3 GB memory, one to two minutes to boot) and removes it afterwards. The global setup creates a root token through `gitlab-rails runner` and allows webhooks to the host, which GitLab blocks by default.
 - Helpers in `test-support/gitlab/`: groups, projects, access tokens (Bot Users) and rotation, scripted merge requests, test hook deliveries, a webhook receiver reachable as `host.docker.internal`. Each test makes its own group. Humans are users with impersonation tokens.
 - A hook subscribes to merge request events only in tests that push: GitLab can deliver a merge request's `open` event after the hook exists.
 - A second local run needs its own `COMPOSE_PROJECT_NAME` and `CRUNCH_IT_GITLAB_URL` port, or the runs delete each other's container.

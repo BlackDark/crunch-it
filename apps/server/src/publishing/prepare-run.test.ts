@@ -161,4 +161,21 @@ describe("snapshotCommits", () => {
     expect(sorted[0]?.title).toBe("Newest 2");
     expect(sorted.at(-1)?.title).toBe("Newest 21");
   });
+
+  it("orders commits by instant when their timestamps carry different UTC offsets", () => {
+    const commits = snapshotCommits([
+      {
+        id: "newer",
+        title: "Newer",
+        created_at: "2026-01-01T09:00:00.000-05:00",
+      },
+      {
+        id: "older",
+        title: "Older",
+        created_at: "2026-01-01T10:00:00.000+02:00",
+      },
+    ]);
+
+    expect(commits.map((commit) => commit.title)).toEqual(["Older", "Newer"]);
+  });
 });
