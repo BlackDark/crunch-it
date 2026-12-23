@@ -75,6 +75,8 @@ export type CaseReport = {
   stopReason: string;
   error?: string;
   score: CaseScore;
+  /** What the model reported, to read why a score is low. */
+  findings: Finding[];
   /** What the model said about each expected open Finding; `unjudged` when nothing. */
   judgements: Record<string, Resolution["status"] | "unjudged">;
   tokensByRole: Record<string, number>;
@@ -368,6 +370,7 @@ export async function runEvalCase(
       name: basename(caseDir),
       stopReason,
       score: scoreCase(snapshot, findings, expected, resolutions),
+      findings,
       judgements: judgements(expected.resolutions, resolutions),
       tokensByRole,
       usageByRole,
@@ -419,6 +422,7 @@ export async function runEvalSuite(
           resolutionHits: 0,
           resolutionsTotal: 0,
         },
+        findings: [],
         judgements: {},
         tokensByRole: {},
         usageByRole: {},
