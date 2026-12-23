@@ -29,26 +29,28 @@ export const openFindings = (sql: Sql, changeRequestId: number) =>
   storedFindings(sql, changeRequestId, "open");
 
 /**
- * Findings that were open after the last completed Review and whose thread a
- * person resolved since: a fix as often as a dismissal, so the next Review of
- * their file looks once.
+ * Findings whose thread a person resolved, a fix as often as a dismissal, and
+ * that no completed Review was asked about since they were last open.
  */
-async function resolvedSinceReview(sql: Sql, changeRequestId: number) {
-  const [previous] = await sql<{ ids: string[] | null }[]>`
-    select array(
-      select jsonb_array_elements_text(coalesce(plan->'weighed', '[]'))
-      union all
-      select f->>'id' from jsonb_array_elements(coalesce(plan->'findings', '[]')) f
-    ) as ids
-    from run
-    where change_request_id = ${changeRequestId} and state = 'completed'
-      and plan->>'kind' = 'review'
-    order by id desc limit 1`;
-  const wasOpen = new Set(previous?.ids ?? []);
-  if (wasOpen.size === 0) return [];
+async function resolvedByPerson(sql: Sql, changeRequestId: number) {
+  const rows = await sql<{ id: string }[]>`
+    select f.id::text from finding f
+    where f.change_request_id = ${changeRequestId} and f.state = 'dismissed'
+      and not exists (
+        select from run asked
+        where asked.change_request_id = f.change_request_id
+          and asked.state = 'completed'
+          and asked.plan->'askedResolved' ? f.id::text
+          and not exists (
+            select from run later
+            where later.change_request_id = f.change_request_id
+              and later.id > asked.id and later.state = 'completed'
+              and later.plan->'weighed' ? f.id::text))`;
+  if (rows.length === 0) return [];
+  const waiting = new Set(rows.map((row) => row.id));
   const dismissed = await storedFindings(sql, changeRequestId, "dismissed");
   return dismissed
-    .filter((finding) => wasOpen.has(finding.id))
+    .filter((finding) => waiting.has(finding.id))
     .map((finding) => ({ ...finding, threadResolved: true as const }));
 }
 
@@ -113,7 +115,7 @@ export async function findingsToJudge(
   const mayHaveMoved = (path: string) =>
     left.get(path) === "gone" && change.addsFile;
   const resolved =
-    touched.size > 0 ? await resolvedSinceReview(sql, changeRequestId) : [];
+    touched.size > 0 ? await resolvedByPerson(sql, changeRequestId) : [];
   return {
     ok: true,
     value: {

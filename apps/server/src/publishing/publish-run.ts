@@ -52,6 +52,8 @@ export type ReviewRunPlan = ReviewPlan & {
   judgedOpen?: string[];
   /** The Findings still open that no Review judged since their file changed; unset in older plans. */
   unjudged?: string[];
+  /** The Findings it was asked about whose thread a person had resolved; unset in older plans. */
+  askedResolved?: string[];
   /** The Findings this Review resolved as fixed, set once their threads are resolved. */
   fixed?: number;
   /** Unset in older plans. */
@@ -258,7 +260,15 @@ export async function stageReview(
         (f) => !judged.has(f.id) && (waiting.has(f.id) || asked.has(f.id)),
       )
       .map((f) => f.id),
-    ...(await plannedLearnings(tx, run, input.learnings)),
+    askedResolved: input.judge.ask
+      .filter((f) => f.threadResolved)
+      .map((f) => f.id),
+    ...(await plannedLearnings(
+      tx,
+      run,
+      input.learnings,
+      new Set(resolve.map((r) => r.findingId)),
+    )),
   };
 }
 
@@ -266,11 +276,14 @@ async function plannedLearnings(
   tx: postgres.TransactionSql,
   run: ClaimedRun,
   learnings: ReviewInput["learnings"],
+  fixed: ReadonlySet<string>,
 ): Promise<{ learnings?: PlannedLearnings }> {
   if (learnings === undefined) return {};
   const { offered, ...planned } = learnings;
   await markOffered(tx, run.changeRequestId, offered);
-  return { learnings: planned };
+  // A fixed Finding was not dismissed, so it shows no convention.
+  const proposals = planned.proposals.filter((p) => !fixed.has(p.findingId));
+  return { learnings: { ...planned, proposals } };
 }
 
 function publishedVerdict(
