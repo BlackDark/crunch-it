@@ -45,7 +45,7 @@ export type ReviewSummary = {
   fixed: number;
   /** Earlier Findings in changed files this Review judged still open. */
   judgedOpen?: number;
-  /** Earlier Findings in changed files this Review did not judge. */
+  /** Open Findings no Review judged since their file changed. */
   unjudged?: number;
   /** Every open Finding is one the Verdict weighed, so an approval can vouch for their severity. */
   weighed?: boolean;
@@ -203,7 +203,7 @@ function findingsSection(review: ReviewSummary) {
   if (review.unjudged)
     body.push(
       "",
-      `⚠️ Not checked against the last push: ${review.unjudged}. A \`full review\` command checks again.`,
+      `⚠️ Not checked since their file changed: ${review.unjudged}. A \`full review\` command checks again.`,
     );
   return details(summary, body);
 }

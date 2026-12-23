@@ -590,7 +590,7 @@ describe("open Findings the review did not judge", () => {
     expect(followUp).not.toContain("f-2");
   });
 
-  it("can be settled after the last cohort, also those of an earlier one", async () => {
+  it("can be settled after the last cohort, also those of an earlier one, but not one already judged", async () => {
     const diff = Array.from({ length: 16 }, (_, i) => ({
       oldPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
       newPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
@@ -601,9 +601,10 @@ describe("open Findings the review did not judge", () => {
     const { request, env } = await setup(
       {
         replies: [
+          { toolCalls: [judge("settled", "open")] },
           { text: "Cohort 1 done." },
           { text: "Cohort 2 done." },
-          { toolCalls: [judge("early", "fixed")] },
+          { toolCalls: [judge("early", "fixed"), judge("settled", "fixed")] },
           { text: "Judged." },
           { text: "Walkthrough." },
         ],
@@ -612,7 +613,10 @@ describe("open Findings the review did not judge", () => {
       {
         ...sampleSnapshot,
         diff,
-        openFindings: [{ ...open, id: "early", path: "mod0/f0.ts" }],
+        openFindings: [
+          { ...open, id: "early", path: "mod0/f0.ts" },
+          { ...open, id: "settled", path: "mod0/f1.ts" },
+        ],
       },
     );
 
@@ -625,7 +629,10 @@ describe("open Findings the review did not judge", () => {
       ok: true,
       value: {
         stopReason: "completed",
-        resolutions: [{ findingId: "early", status: "fixed" }],
+        resolutions: [
+          { findingId: "settled", status: "open" },
+          { findingId: "early", status: "fixed" },
+        ],
       },
     });
   });

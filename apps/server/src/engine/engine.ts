@@ -737,7 +737,14 @@ export async function executeRun(input: unknown, emit: Emit) {
             ...findingTools(
               cohortSnapshot,
               bufferFindings,
-              isLast ? snapshot : cohortSnapshot,
+              isLast
+                ? {
+                    ...snapshot,
+                    openFindings: snapshot.openFindings.filter(
+                      (finding) => !judged.has(finding.id),
+                    ),
+                  }
+                : cohortSnapshot,
             ),
             ...(isLast ? guideTools(snapshot, emit) : []),
             ...learningTools(snapshot, emit, true),

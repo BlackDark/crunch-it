@@ -262,7 +262,7 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
   ];
 }
 
-/** `resolvable` widens `resolve_finding` past the snapshot: a cohort's session can also settle the others' Findings. */
+/** `resolvable` widens `resolve_finding` past the snapshot: the last cohort's session can also settle Findings the others left unjudged. */
 export function findingTools(
   snapshot: RunSnapshot,
   emit: Emit,

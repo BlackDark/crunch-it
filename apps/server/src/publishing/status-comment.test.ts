@@ -197,7 +197,7 @@ describe("updateStatusComment", () => {
     );
   });
 
-  it("says how many earlier Findings in changed files the Review judged still open, and how many it did not judge", async () => {
+  it("says how many earlier Findings in changed files the Review judged still open, and how many no Review judged yet", async () => {
     const s = await setup();
     const earlier = await s.run("completed", 30);
     await s.finding("Judged", "low", 40, earlier);
@@ -207,35 +207,50 @@ describe("updateStatusComment", () => {
     const [judged] = await s.sql<
       { id: string }[]
     >`select id::text from finding where title = 'Judged'`;
-    const id = await s.run("publishing", 5);
-    const plan = await s.sql.begin((tx) =>
-      stageReview(tx, { id, changeRequestId: s.changeRequestId } as never, {
-        headSha: head,
-        targetBranch: "main",
-        diffs: [],
-        touchedPaths: ["src/app.ts"],
-        policy: undefined,
-        findings: [],
-        select: (findings) => findings,
-        resolutions: [{ findingId: judged?.id ?? "", status: "open" }],
-        walkthrough: undefined,
-        guide: undefined,
-        effortLabels: false,
-      }),
+    const review = async (
+      touchedPaths: string[],
+      resolutions: { findingId: string; status: "open" }[],
+    ) => {
+      const id = await s.run("publishing", 5);
+      const plan = await s.sql.begin((tx) =>
+        stageReview(tx, { id, changeRequestId: s.changeRequestId } as never, {
+          headSha: head,
+          targetBranch: "main",
+          diffs: [],
+          touchedPaths,
+          policy: undefined,
+          findings: [],
+          select: (findings) => findings,
+          resolutions,
+          walkthrough: undefined,
+          guide: undefined,
+          effortLabels: false,
+        }),
+      );
+      await s.sql`
+        update run set state = 'completed', plan = ${s.sql.json(plan as never)}
+        where id = ${id}`;
+      await updateStatusComment(s.sql, s.context, {
+        changeRequestId: s.changeRequestId,
+        create: true,
+        current: { id, kind: "review", state: "completed", headSha: head },
+        notices: [],
+        simulated: false,
+      });
+      return s.gitlab.notes[0]?.body ?? "";
+    };
+
+    const first = await review(
+      ["src/app.ts"],
+      [{ findingId: judged?.id ?? "", status: "open" }],
     );
-    await s.sql`update run set plan = ${s.sql.json(plan as never)} where id = ${id}`;
+    expect(first).toContain("not fixed yet: 1.");
+    expect(first).toContain("Not checked since their file changed: 1.");
 
-    await updateStatusComment(s.sql, s.context, {
-      changeRequestId: s.changeRequestId,
-      create: true,
-      current: { id, kind: "review", state: "completed", headSha: head },
-      notices: [],
-      simulated: false,
-    });
-
-    const body = s.gitlab.notes[0]?.body ?? "";
-    expect(body).toContain("not fixed yet: 1.");
-    expect(body).toContain("Not checked against the last push: 1.");
+    // A Review that reads no code keeps the warning.
+    expect(await review([], [])).toContain(
+      "Not checked since their file changed: 1.",
+    );
   });
 
   it("counts the threads it resolved, not the fixes it planned", async () => {
