@@ -172,6 +172,8 @@ async function publishedReview(
     from finding
     where change_request_id = ${changeRequestId} and state = 'open'
     order by array_position(array['critical','high','medium','low','nit'], severity), id`;
+  const openOf = (ids: string[] = []) =>
+    open.filter((finding) => ids.includes(finding.id)).length;
   return {
     walkthrough: latest.plan.walkthrough ?? undefined,
     guide: latest.plan.guide ?? undefined,
@@ -179,6 +181,8 @@ async function publishedReview(
       headSha: latest.plan.headSha,
       verdict: latest.plan.verdict,
       fixed: latest.plan.fixed ?? latest.plan.resolve.length,
+      judgedOpen: openOf(latest.plan.judgedOpen),
+      unjudged: openOf(latest.plan.unjudged),
       weighed: weighedByVerdict(latest.plan, latest.id, open),
       open: open.map(({ id: _, noteId, firstRunId: __, ...finding }) => ({
         ...finding,

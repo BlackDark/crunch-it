@@ -5,6 +5,7 @@ import { gitlabClient } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import type { ForgeContext } from "./forge-context.ts";
+import { stageReview } from "./publish-run.ts";
 import { runCost } from "./run-cost.ts";
 import { syncRunHistory, updateStatusComment } from "./status-comment.ts";
 
@@ -193,6 +194,62 @@ describe("updateStatusComment", () => {
     await write();
     expect(s.gitlab.notes[0]?.body).toContain(
       "✅ **Approved** · 2 open findings\n",
+    );
+  });
+
+  it("says how many earlier Findings in changed files the Review judged still open, and how many no Review judged yet", async () => {
+    const s = await setup();
+    const earlier = await s.run("completed", 30);
+    await s.finding("Judged", "low", 40, earlier);
+    await s.finding("Not judged", "low", 41, earlier);
+    await s.finding("Elsewhere", "low", 42, earlier);
+    await s.sql`update finding set path = 'src/other.ts' where title = 'Elsewhere'`;
+    const [judged] = await s.sql<
+      { id: string }[]
+    >`select id::text from finding where title = 'Judged'`;
+    const review = async (
+      touchedPaths: string[],
+      resolutions: { findingId: string; status: "open" }[],
+    ) => {
+      const id = await s.run("publishing", 5);
+      const plan = await s.sql.begin((tx) =>
+        stageReview(tx, { id, changeRequestId: s.changeRequestId } as never, {
+          headSha: head,
+          targetBranch: "main",
+          diffs: [],
+          touchedPaths,
+          policy: undefined,
+          findings: [],
+          select: (findings) => findings,
+          resolutions,
+          walkthrough: undefined,
+          guide: undefined,
+          effortLabels: false,
+        }),
+      );
+      await s.sql`
+        update run set state = 'completed', plan = ${s.sql.json(plan as never)}
+        where id = ${id}`;
+      await updateStatusComment(s.sql, s.context, {
+        changeRequestId: s.changeRequestId,
+        create: true,
+        current: { id, kind: "review", state: "completed", headSha: head },
+        notices: [],
+        simulated: false,
+      });
+      return s.gitlab.notes[0]?.body ?? "";
+    };
+
+    const first = await review(
+      ["src/app.ts"],
+      [{ findingId: judged?.id ?? "", status: "open" }],
+    );
+    expect(first).toContain("not fixed yet: 1.");
+    expect(first).toContain("Not checked since their file changed: 1.");
+
+    // A Review that reads no code keeps the warning.
+    expect(await review([], [])).toContain(
+      "Not checked since their file changed: 1.",
     );
   });
 

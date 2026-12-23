@@ -46,7 +46,7 @@ function tool<S extends z.ZodType>(spec: {
   };
 }
 
-const touchedPaths = (snapshot: RunSnapshot) =>
+export const touchedPaths = (snapshot: RunSnapshot) =>
   new Set(
     snapshot.diff.flatMap((file) =>
       [file.oldPath, file.newPath].filter((path) => path !== null),
@@ -262,11 +262,16 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
   ];
 }
 
-export function findingTools(snapshot: RunSnapshot, emit: Emit): AnyTool[] {
-  const touched = touchedPaths(snapshot);
+/** `resolvable` widens `resolve_finding` past the snapshot: the last cohort's session can also settle Findings the others left unjudged. */
+export function findingTools(
+  snapshot: RunSnapshot,
+  emit: Emit,
+  resolvable = snapshot,
+): AnyTool[] {
+  const touched = touchedPaths(resolvable);
   const validateAnchor = createAnchorValidator(snapshot);
   const openFindings = new Map(
-    snapshot.openFindings.map((finding) => [finding.id, finding]),
+    resolvable.openFindings.map((finding) => [finding.id, finding]),
   );
   return [
     tool({

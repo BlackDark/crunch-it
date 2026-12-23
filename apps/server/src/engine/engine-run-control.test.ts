@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { sentMessages, setup, toolResults } from "../test-support/engine.ts";
-import { sampleSnapshot } from "../test-support/run-dir.ts";
+import { sampleOpenFindings, sampleSnapshot } from "../test-support/run-dir.ts";
 import { childProcess, runEngine } from "./client.ts";
 
 describe("engine run control", () => {
@@ -280,32 +280,37 @@ describe("engine run control", () => {
       endLine: 1,
       message: "x",
     };
-    const { model, request, env } = await setup({
-      replies: [
-        {
-          toolCalls: [
-            {
-              name: "submit_finding",
-              args: { ...finding, side: "old", suggestion: "a" },
-            },
-            {
-              name: "submit_finding",
-              args: { ...finding, side: "new", suggestion: "a\nb\nc\nd" },
-            },
-            {
-              name: "submit_finding",
-              args: { ...finding, side: "new", title: "   " },
-            },
-            {
-              name: "resolve_finding",
-              args: { findingId: "f-2", status: "fixed" },
-            },
-          ],
-        },
-        { text: "done" },
-        { text: "walkthrough" },
-      ],
-    });
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: { ...finding, side: "old", suggestion: "a" },
+              },
+              {
+                name: "submit_finding",
+                args: { ...finding, side: "new", suggestion: "a\nb\nc\nd" },
+              },
+              {
+                name: "submit_finding",
+                args: { ...finding, side: "new", title: "   " },
+              },
+              {
+                name: "resolve_finding",
+                args: { findingId: "f-2", status: "fixed" },
+              },
+            ],
+          },
+          { text: "done" },
+          { text: "still nothing on f-1" },
+          { text: "walkthrough" },
+        ],
+      },
+      {},
+      { ...sampleSnapshot, openFindings: sampleOpenFindings },
+    );
 
     const result = await runEngine({
       start: request,

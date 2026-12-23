@@ -47,6 +47,10 @@ export type ReviewRunPlan = ReviewPlan & {
   resolve: Resolution[];
   /** The Findings still open that the Verdict weighed, besides the new ones; unset in older plans. */
   weighed?: string[];
+  /** The earlier Findings in changed files this Review judged still open; unset in older plans. */
+  judgedOpen?: string[];
+  /** The Findings still open that no Review judged since their file changed; unset in older plans. */
+  unjudged?: string[];
   /** The Findings this Review resolved as fixed, set once their threads are resolved. */
   fixed?: number;
   /** Unset in older plans. */
@@ -207,10 +211,19 @@ export async function stageReview(
       finding: { ...finding, ...(suggestion === null ? {} : { suggestion }) },
     }),
   );
-  const stillOpen = await tx<{ id: string; severity: Severity }[]>`
-    select id::text, severity from finding
+  const stillOpen = await tx<
+    { id: string; severity: Severity; path: string }[]
+  >`
+    select id::text, severity, path from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and id <> all(${resolve.map((r) => r.findingId)}::bigint[])`;
+  const judged = new Set(input.resolutions.map((r) => r.findingId));
+  const [previous] = await tx<{ unjudged: string[] | null }[]>`
+    select plan->'unjudged' as unjudged from run
+    where change_request_id = ${run.changeRequestId} and state = 'completed'
+      and plan->>'kind' = 'review'
+    order by id desc limit 1`;
+  const waiting = new Set(previous?.unjudged ?? []);
   const outcome =
     input.policy &&
     verdict({
@@ -235,6 +248,14 @@ export async function stageReview(
     findings,
     resolve: [...resolve],
     weighed: stillOpen.map((f) => f.id),
+    judgedOpen: stillOpen.filter((f) => judged.has(f.id)).map((f) => f.id),
+    unjudged: stillOpen
+      .filter(
+        (f) =>
+          !judged.has(f.id) &&
+          (waiting.has(f.id) || input.touchedPaths.includes(f.path)),
+      )
+      .map((f) => f.id),
     ...(await plannedLearnings(tx, run, input.learnings)),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sampleSnapshot } from "../test-support/run-dir.ts";
+import { sampleOpenFindings, sampleSnapshot } from "../test-support/run-dir.ts";
 import {
   createAnchorValidator,
   diffManifest,
@@ -53,6 +53,7 @@ describe("diffManifest", () => {
         { path: "img.png", added: 0, removed: 0 },
         { path: "src/earlier.ts", added: 5, removed: 1 },
       ],
+      openFindings: sampleOpenFindings,
     };
     const manifest = diffManifest(snapshot);
     expect(manifest).toContain("Files in this Review's diff");

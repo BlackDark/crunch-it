@@ -23,7 +23,7 @@ import {
   submit,
 } from "../test-support/gitlab/merge-request.ts";
 import { startWebhookReceiver } from "../test-support/gitlab/webhook-receiver.ts";
-import { publishReview } from "./publish-review.ts";
+import { publishReview, resolveFixed } from "./publish-review.ts";
 
 const masterSecret = "publish-test-master-secret-0123456789";
 
@@ -316,7 +316,7 @@ describe("publishReview", () => {
     );
   });
 
-  it("posts a Finding positionless when GitLab drops its draft on publish", async () => {
+  it("posts a Finding positionless when GitLab drops its draft on publish, and marks it fixed after a human replied", async () => {
     const setup = await setUp();
     const { headSha, diffs: real } = await diffs(setup);
     const lying = real.map((d: { diff: string }) => ({
@@ -351,6 +351,32 @@ describe("publishReview", () => {
     expect(discussion?.notes[0]).toMatchObject({ resolvable: true });
     expect(discussion?.notes[0]?.position).toBeUndefined();
     expect(discussion?.notes[0]?.body).toContain("Ghost.");
+
+    const discussionId = discussion?.id ?? "";
+    await gitlab.api(
+      "POST",
+      `projects/${setup.project.id}/merge_requests/${setup.iid}/discussions/${discussionId}/notes`,
+      { body: "Fixed." },
+    );
+    const resolved = await resolveFixed(
+      await target(setup),
+      [
+        {
+          findingId: "1",
+          discussionId,
+          finding: finding({ message: "Ghost." }),
+        },
+      ],
+      {
+        verify: hooks.verify,
+        fixed: async () => {},
+        fixedIn: { sha: headSha, url: "https://example.com/c/1" },
+      },
+    );
+    expect(resolved.ok).toBe(true);
+    const root = (await botDiscussions(setup))[0]?.notes[0];
+    expect(root?.resolved).toBe(true);
+    expect(root?.body).toContain(`Fixed in [\`${headSha.slice(0, 8)}\`]`);
   });
 
   it("ends superseded when a push lands between the drafts and bulk_publish", async () => {

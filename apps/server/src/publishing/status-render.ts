@@ -43,6 +43,10 @@ export type ReviewSummary = {
   open: OpenFinding[];
   /** Findings this Review found fixed, whose threads it resolved. */
   fixed: number;
+  /** Earlier Findings in changed files this Review judged still open. */
+  judgedOpen?: number;
+  /** Open Findings no Review judged since their file changed. */
+  unjudged?: number;
   /** Every open Finding is one the Verdict weighed, so an approval can vouch for their severity. */
   weighed?: boolean;
 };
@@ -191,6 +195,16 @@ function findingsSection(review: ReviewSummary) {
   const body = ["| | Finding | Where |", "|---|---|---|", ...rows];
   if (review.fixed > 0)
     body.push("", "🚀 Threads of fixed findings are resolved.");
+  if (review.judgedOpen)
+    body.push(
+      "",
+      `🔎 Checked against the last push and not fixed yet: ${review.judgedOpen}.`,
+    );
+  if (review.unjudged)
+    body.push(
+      "",
+      `⚠️ Not checked since their file changed: ${review.unjudged}. A \`full review\` command checks again.`,
+    );
   return details(summary, body);
 }
 

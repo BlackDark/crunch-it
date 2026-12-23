@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sampleSnapshot } from "../test-support/run-dir.ts";
+import { sampleOpenFindings, sampleSnapshot } from "../test-support/run-dir.ts";
 import { dedupeFindings, moduleKey, partitionSnapshot } from "./cohort.ts";
 
 describe("moduleKey", () => {
@@ -20,7 +20,7 @@ describe("partitionSnapshot", () => {
       newPath: `pkg${i % 4}/file${i}.ts`,
       patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
     }));
-    const sampleOpen = sampleSnapshot.openFindings[0];
+    const sampleOpen = sampleOpenFindings[0];
     expect(sampleOpen).toBeDefined();
     if (!sampleOpen) return;
     const big = {
