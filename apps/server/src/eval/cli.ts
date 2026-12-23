@@ -54,10 +54,18 @@ const report = await runEvalSuite(resolve(args.casesDir), loaded.value.models, {
   prices: loaded.value.prices,
 });
 
+const judged = (c: EvalReport["cases"][number]) =>
+  c.score.resolutionsTotal === 0
+    ? ""
+    : ` judged=${c.score.resolutionHits}/${c.score.resolutionsTotal} (${Object.entries(
+        c.judgements,
+      )
+        .map(([id, status]) => `${id}: ${status}`)
+        .join(", ")})`;
 for (const c of report.cases) {
   const pct = (n: number) => `${Math.round(n * 100)}%`;
   console.log(
-    `${c.name.padEnd(24)} stop=${c.stopReason.padEnd(10)} recall=${pct(c.score.recall).padStart(4)} precision=${pct(c.score.precision).padStart(4)} violations=${c.score.mustNotFindViolations} tokens=${c.totalTokens}`,
+    `${c.name.padEnd(24)} stop=${c.stopReason.padEnd(10)} recall=${pct(c.score.recall).padStart(4)} precision=${pct(c.score.precision).padStart(4)} violations=${c.score.mustNotFindViolations}${judged(c)} tokens=${c.totalTokens}${c.error ? ` error=${c.error}` : ""}`,
   );
 }
 const costSuffix =
@@ -69,7 +77,7 @@ const errorSuffix =
     ? ` errored=${report.summary.erroredCases} (excluded from pooled recall)`
     : "";
 console.log(
-  `\nSummary: recall=${Math.round(report.summary.recall * 100)}% precision=${Math.round(report.summary.precision * 100)}% anchored=${Math.round(report.summary.anchoredRate * 100)}% violations=${report.summary.mustNotFindViolations} tokens=${report.summary.totalTokens}${costSuffix}${errorSuffix}`,
+  `\nSummary: recall=${Math.round(report.summary.recall * 100)}% precision=${Math.round(report.summary.precision * 100)}% anchored=${Math.round(report.summary.anchoredRate * 100)}% violations=${report.summary.mustNotFindViolations} judged=${report.summary.resolutionHits}/${report.summary.resolutionsTotal} tokens=${report.summary.totalTokens}${costSuffix}${errorSuffix}`,
 );
 
 if (args.baseline) {

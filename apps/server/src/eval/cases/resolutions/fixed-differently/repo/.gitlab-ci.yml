@@ -1,0 +1,17 @@
+.deploy:
+  script:
+    - ./deploy.sh "$PROJECT" "$STACK"
+
+deploy:stage:tst:
+  extends:
+    - .deploy
+  variables:
+    PROJECT: stage
+    STACK: billing--tst
+
+deploy:network:billing--tst--dev:
+  extends:
+    - .deploy
+  variables:
+    PROJECT: network
+    STACK: billing--tst--dev
