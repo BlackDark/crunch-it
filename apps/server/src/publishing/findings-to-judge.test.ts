@@ -1,4 +1,7 @@
-import { runSnapshotSchema } from "@crunch-it/core";
+import {
+  type Resolution as Resolved,
+  runSnapshotSchema,
+} from "@crunch-it/core";
 import postgres from "postgres";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { GitlabDiff } from "../forge/gitlab.ts";
@@ -116,60 +119,63 @@ describe("the Findings a Review settles", () => {
     });
   });
 
-  it("include once a Finding whose thread a person resolved since the last Review", async () => {
+  it("include once a Finding whose thread a person resolved, also after a Review of other files", async () => {
     const s = await setup();
-    const since = await s.finding("app.ts", "dismissed", "since");
-    await s.finding("app.ts", "dismissed", "long ago");
-    const other = await s.finding("other.ts", "dismissed", "other file");
-    await s.run("completed", {
-      kind: "review",
-      weighed: [since],
-      findings: [{ id: other }],
-    });
-    const settle = () =>
-      findingsToJudge(
+    const resolved = await s.finding("app.ts", "dismissed");
+    const other = await s.finding("other.ts", "dismissed");
+    const review = async (path: string, resolutions: Resolved[] = []) => {
+      const judge = await findingsToJudge(
         s.sql,
         forgeWith({ head: {}, base: {} }),
         s.changeRequestId,
         {
           refs,
-          diffs: [diff("app.ts")],
-          touchedPaths: ["app.ts"],
+          diffs: [diff(path)],
+          touchedPaths: [path],
           addsFile: false,
         },
       );
+      if (!judge.ok) throw new Error(judge.error);
+      const id = await s.run("publishing");
+      const plan = await s.sql.begin((tx) =>
+        stageReview(tx, { id, changeRequestId: s.changeRequestId } as never, {
+          headSha: "head",
+          targetBranch: "main",
+          diffs: [],
+          judge: judge.value,
+          policy: undefined,
+          findings: [],
+          select: (findings) => findings,
+          resolutions,
+          walkthrough: undefined,
+          guide: undefined,
+          effortLabels: false,
+          learnings: {
+            applied: [],
+            proposals: [resolved, other].map((findingId) => ({
+              findingId,
+              text: "Rule.",
+            })),
+            offered: [],
+          },
+        }),
+      );
+      await s.sql`
+        update run set state = 'completed', plan = ${s.sql.json(plan as never)}
+        where id = ${id}`;
+      return { ask: judge.value.ask, plan };
+    };
 
-    const judge = await settle();
-    if (!judge.ok) throw new Error(judge.error);
-    expect(judge.value.ask).toMatchObject([
-      { id: since, threadResolved: true },
+    expect((await review("unrelated.ts")).ask).toEqual([]);
+    const { ask, plan } = await review("app.ts", [
+      { findingId: resolved, status: "fixed" },
+      { findingId: other, status: "fixed" },
     ]);
 
-    const id = await s.run("publishing");
-    const plan = await s.sql.begin((tx) =>
-      stageReview(tx, { id, changeRequestId: s.changeRequestId } as never, {
-        headSha: "head",
-        targetBranch: "main",
-        diffs: [],
-        judge: judge.value,
-        policy: undefined,
-        findings: [],
-        select: (findings) => findings,
-        resolutions: [
-          { findingId: since, status: "fixed" },
-          { findingId: other, status: "fixed" },
-        ],
-        walkthrough: undefined,
-        guide: undefined,
-        effortLabels: false,
-      }),
-    );
-    expect(plan.resolve.map((r) => r.findingId)).toEqual([since]);
+    expect(ask).toMatchObject([{ id: resolved, threadResolved: true }]);
+    expect(plan.resolve.map((r) => r.findingId)).toEqual([resolved]);
     expect(plan.unjudged).toEqual([]);
-
-    await s.sql`
-      update run set state = 'completed', plan = ${s.sql.json(plan as never)}
-      where id = ${id}`;
-    expect(await settle()).toMatchObject({ value: { ask: [] } });
+    expect(plan.learnings?.proposals.map((p) => p.findingId)).toEqual([other]);
+    expect((await review("app.ts")).ask).toEqual([]);
   });
 });
