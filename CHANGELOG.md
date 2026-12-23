@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.2](https://github.com/BlackDark/crunch-it/compare/v0.13.1...v0.13.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **review:** keep asking about a resolved Finding until a Review of its file ([53bde82](https://github.com/BlackDark/crunch-it/commit/53bde82f5c14306cf1c5ee3b82c7f2f0d85320db))
+* **review:** settle earlier Findings a person resolved or a push took back ([931b5b1](https://github.com/BlackDark/crunch-it/commit/931b5b10c777ed59be6df52c21c20ec2532cce96))
+
 ## [0.13.1](https://github.com/BlackDark/crunch-it/compare/v0.13.0...v0.13.1) (2026-12-23)
 
 
