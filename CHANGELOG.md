@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/BlackDark/crunch-it/compare/v0.13.0...v0.13.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **dev:** make the Compose host ports overridable ([#191](https://github.com/BlackDark/crunch-it/issues/191)) ([ff796d8](https://github.com/BlackDark/crunch-it/commit/ff796d8545858cd78afc3b88f3a305125186eb18))
+* **server:** judge every open Finding in the files a push changed ([#193](https://github.com/BlackDark/crunch-it/issues/193)) ([e294380](https://github.com/BlackDark/crunch-it/commit/e2943808891207147f56f978c8645a42bb4d8d30))
+
 ## [0.13.0](https://github.com/BlackDark/crunch-it/compare/v0.12.1...v0.13.0) (2026-12-22)
 
 
