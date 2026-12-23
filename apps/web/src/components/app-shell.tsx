@@ -348,7 +348,6 @@ export function AppShell(props: ParentProps) {
         {m.skip_to_content()}
       </a>
       <NavigationProgress />
-      {/* Sidebar (xl) and rail (md–xl) */}
       <aside class="hidden shrink-0 border-r border-line bg-surface md:block md:w-[72px] xl:w-60">
         <div class="sticky top-0 flex h-dvh flex-col">
           <div class="flex h-16 items-center px-5 xl:px-5 max-xl:justify-center max-xl:px-0">
@@ -404,7 +403,6 @@ export function AppShell(props: ParentProps) {
         </div>
       </aside>
 
-      {/* Phone top bar */}
       <header class="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-page px-4 md:hidden">
         <Logo />
         <div class="w-10">
@@ -420,7 +418,6 @@ export function AppShell(props: ParentProps) {
         {props.children}
       </main>
 
-      {/* Phone bottom tabs */}
       <nav
         aria-label={m.nav_main()}
         class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"

@@ -221,7 +221,6 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
         </div>
       </Show>
       <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
-        {/* List */}
         <Card
           class={cn("flex min-h-0 flex-col overflow-hidden", {
             "max-lg:hidden": selected() !== undefined,
@@ -402,7 +401,6 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
           </Show>
         </Card>
 
-        {/* Detail */}
         <Card
           class={cn("min-h-0 overflow-y-auto", {
             "max-lg:hidden": selected() === undefined,

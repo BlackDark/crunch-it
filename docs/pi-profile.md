@@ -51,7 +51,7 @@ The tarball's root holds `profile.json`, which lists the package directories rel
 
 ## Updating pi itself
 
-The runner uses pi's SDK, whose API is versioned. The pi version is pinned in the service's `package.json` (`@earendil-works/pi-coding-agent` 1.8.0 in `apps/server`) and updated with a service release, after CI runs the scenario tests. The operator updates plugins at runtime, not the pi core.
+The runner uses pi's SDK, whose API is versioned. The pi version is pinned in the service's `package.json` (`@earendil-works/pi-coding-agent` in `apps/server`) and updated with a service release, after CI runs the scenario tests. The operator updates plugins at runtime, not the pi core.
 
 ## Risks
 
