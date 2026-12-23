@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "changeRequest": {
+    "title": "Add deploy jobs for the test stage",
+    "description": "",
+    "commits": [
+      {
+        "id": "1f0c2d3e4a5b6c7d8e9f0a1b2c3d4e5f60718293",
+        "title": "feat: add deploy jobs",
+        "message": "feat: add deploy jobs"
+      },
+      {
+        "id": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+        "title": "fix: corrected typo",
+        "message": "fix: corrected typo",
+        "isNew": true
+      }
+    ]
+  },
+  "diff": [
+    {
+      "oldPath": ".gitlab-ci.yml",
+      "newPath": ".gitlab-ci.yml",
+      "patch": "@@ -1,4 +1,17 @@\n .deploy:\n   script:\n     - ./deploy.sh \"$PROJECT\" \"$STACK\"\n \n+deploy:stage:tst:\n+  extends:\n+    - .deploy\n+  variables:\n+    PROJECT: stage\n+    STACK: billing--tst\n+\n+deploy:network:tst--shipping-tst:\n+  extends:\n+    - .deploy\n+  variables:\n+    PROJECT: network\n+    STACK: billing--tst--dev\n"
+    }
+  ],
+  "threads": [
+    {
+      "discussionId": "d1",
+      "findingId": "1",
+      "resolved": false,
+      "position": {
+        "path": ".gitlab-ci.yml",
+        "line": 17,
+        "side": "new"
+      },
+      "notes": [
+        {
+          "author": "review-bot",
+          "body": "🔵 **Jobname passt nicht zum Stack** · low · maintainability\n\nDer Job heißt `deploy:network:tst--orders-tst`, deployt aber `STACK: billing--tst--dev`. Der Name führt in die Irre, denn man vermutet ein Deployment auf eine andere Umgebung (`tst--orders-tst`). Benenne den Job in `deploy:network:tst--dev` um, oder korrigiere den Stack, falls `tst--orders-tst` gemeint war."
+        }
+      ]
+    }
+  ],
+  "openFindings": [
+    {
+      "id": "1",
+      "path": ".gitlab-ci.yml",
+      "startLine": 17,
+      "endLine": 17,
+      "side": "new",
+      "severity": "low",
+      "title": "Jobname passt nicht zum Stack",
+      "category": "maintainability",
+      "message": "Der Job heißt `deploy:network:tst--orders-tst`, deployt aber `STACK: billing--tst--dev`. Der Name führt in die Irre, denn man vermutet ein Deployment auf eine andere Umgebung (`tst--orders-tst`). Benenne den Job in `deploy:network:tst--dev` um, oder korrigiere den Stack, falls `tst--orders-tst` gemeint war."
+    }
+  ],
+  "changedFiles": [
+    {
+      "path": ".gitlab-ci.yml",
+      "added": 13,
+      "removed": 0
+    }
+  ],
+  "learnings": [],
+  "dismissedFindings": [],
+  "config": {
+    "language": "German",
+    "reviewerGuide": ["effort", "risk", "focusFiles", "tests"],
+    "pathInstructions": [],
+    "suggestionMaxLines": 10,
+    "verify": false
+  }
+}

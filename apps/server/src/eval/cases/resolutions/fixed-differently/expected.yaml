@@ -1,0 +1,4 @@
+resolutions:
+  - findingId: "1"
+    status: fixed
+    note: The name now equals the stack, though the Finding proposed another one

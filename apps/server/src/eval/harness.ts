@@ -13,7 +13,9 @@ import {
   type EngineModel,
   type Finding,
   type Price,
+  type Resolution,
   type RunSnapshot,
+  resolutionSchema,
   runSnapshotSchema,
   severities,
   type Usage,
@@ -37,6 +39,10 @@ export const expectationSchema = z.strictObject({
 export const evalExpectedSchema = z.strictObject({
   mustFind: z.array(expectationSchema).default([]),
   mustNotFind: z.array(expectationSchema).default([]),
+  /** The judgement each open Finding of the snapshot must get. */
+  resolutions: z
+    .array(resolutionSchema.extend({ note: z.string().optional() }))
+    .default([]),
 });
 
 export type EvalExpectation = z.infer<typeof expectationSchema>;
@@ -51,6 +57,8 @@ export type CaseScore = {
   findingsTotal: number;
   anchoredCount: number;
   precision: number;
+  resolutionHits: number;
+  resolutionsTotal: number;
 };
 
 export type RoleUsageSummary = {
@@ -67,6 +75,8 @@ export type CaseReport = {
   stopReason: string;
   error?: string;
   score: CaseScore;
+  /** What the model said about each expected open Finding; `unjudged` when nothing. */
+  judgements: Record<string, Resolution["status"] | "unjudged">;
   tokensByRole: Record<string, number>;
   usageByRole: Record<string, RoleUsageSummary>;
   totalTokens: number;
@@ -81,6 +91,8 @@ export type EvalReport = {
     precision: number;
     mustNotFindViolations: number;
     anchoredRate: number;
+    resolutionHits: number;
+    resolutionsTotal: number;
     totalTokens: number;
     totalCostUsd?: number;
     erroredCases: number;
@@ -111,7 +123,8 @@ function matchesExpectation(finding: Finding, exp: EvalExpectation): boolean {
 export function scoreCase(
   snapshot: RunSnapshot,
   findings: readonly Finding[],
-  expected: EvalExpected,
+  expected: z.input<typeof evalExpectedSchema>,
+  resolutions: readonly Resolution[] = [],
 ): CaseScore {
   const validateAnchor = createAnchorValidator(snapshot);
   const anchoredCount = findings.filter(
@@ -119,7 +132,9 @@ export function scoreCase(
   ).length;
   const usedFindings = new Set<number>();
   let mustFindHits = 0;
-  for (const exp of expected.mustFind) {
+  const { mustFind = [], mustNotFind = [] } = expected;
+  const judged = judgements(expected.resolutions, resolutions);
+  for (const exp of mustFind) {
     const matchIndex = findings.findIndex(
       (f, i) => !usedFindings.has(i) && matchesExpectation(f, exp),
     );
@@ -130,28 +145,47 @@ export function scoreCase(
   }
   const matchedFindings = usedFindings.size;
   const mustNotFindViolations = findings.filter((f) =>
-    expected.mustNotFind.some((exp) => matchesExpectation(f, exp)),
+    mustNotFind.some((exp) => matchesExpectation(f, exp)),
   ).length;
-  const recall =
-    expected.mustFind.length === 0
-      ? 1
-      : mustFindHits / expected.mustFind.length;
+  const recall = mustFind.length === 0 ? 1 : mustFindHits / mustFind.length;
   const precision =
     findings.length === 0
-      ? expected.mustFind.length === 0
+      ? mustFind.length === 0
         ? 1
         : 0
       : matchedFindings / findings.length;
   return {
     mustFindHits,
-    mustFindTotal: expected.mustFind.length,
+    mustFindTotal: mustFind.length,
     matchedFindings,
     recall,
     mustNotFindViolations,
     findingsTotal: findings.length,
     anchoredCount,
     precision,
+    resolutionHits: (expected.resolutions ?? []).filter(
+      (exp) => judged[exp.findingId] === exp.status,
+    ).length,
+    resolutionsTotal: expected.resolutions?.length ?? 0,
   };
+}
+
+/** The worker resolves a thread on any `fixed`, so `fixed` wins over `open`. */
+function judgements(
+  expected: readonly { findingId: string }[] = [],
+  resolutions: readonly Resolution[],
+): CaseReport["judgements"] {
+  return Object.fromEntries(
+    expected.map(({ findingId }) => {
+      const said = resolutions
+        .filter((r) => r.findingId === findingId)
+        .map((r) => r.status);
+      return [
+        findingId,
+        said.includes("fixed") ? "fixed" : (said[0] ?? "unjudged"),
+      ];
+    }),
+  );
 }
 
 export function summariseReport(cases: CaseReport[]): EvalReport {
@@ -189,6 +223,8 @@ export function summariseReport(cases: CaseReport[]): EvalReport {
       precision,
       mustNotFindViolations,
       anchoredRate: findingsTotal === 0 ? 1 : anchoredCount / findingsTotal,
+      resolutionHits: cases.reduce((s, c) => s + c.score.resolutionHits, 0),
+      resolutionsTotal: cases.reduce((s, c) => s + c.score.resolutionsTotal, 0),
       totalTokens,
       ...(totalCostUsd !== undefined ? { totalCostUsd } : {}),
       erroredCases,
@@ -270,11 +306,13 @@ export async function runEvalCase(
     writeSnapshot(join(dir, "snapshot"), snapshot);
 
     const findings: Finding[] = [];
+    const resolutions: Resolution[] = [];
     const usage: Usage[] = [];
     let stopReason = "error";
     let verifyError: string | undefined;
     const emit = (event: EngineEvent) => {
       if (event.type === "finding") findings.push(event.finding);
+      else if (event.type === "resolution") resolutions.push(event.resolution);
       else if (event.type === "usage") usage.push(event.usage);
       else if (event.type === "verify_failed") verifyError = event.error;
       else if (event.type === "end") stopReason = event.stopReason;
@@ -329,7 +367,8 @@ export async function runEvalCase(
     return {
       name: basename(caseDir),
       stopReason,
-      score: scoreCase(snapshot, findings, expected),
+      score: scoreCase(snapshot, findings, expected, resolutions),
+      judgements: judgements(expected.resolutions, resolutions),
       tokensByRole,
       usageByRole,
       totalTokens,
@@ -377,7 +416,10 @@ export async function runEvalSuite(
           findingsTotal: 0,
           anchoredCount: 0,
           precision: 0,
+          resolutionHits: 0,
+          resolutionsTotal: 0,
         },
+        judgements: {},
         tokensByRole: {},
         usageByRole: {},
         totalTokens: 0,

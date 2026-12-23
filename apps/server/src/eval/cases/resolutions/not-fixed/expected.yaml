@@ -1,0 +1,4 @@
+resolutions:
+  - findingId: "1"
+    status: open
+    note: The new name still names another environment than the stack

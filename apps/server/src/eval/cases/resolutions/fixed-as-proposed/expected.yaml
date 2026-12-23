@@ -1,0 +1,4 @@
+resolutions:
+  - findingId: "1"
+    status: fixed
+    note: The job has the proposed name

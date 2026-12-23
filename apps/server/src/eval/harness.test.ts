@@ -51,6 +51,8 @@ describe("eval harness", () => {
       findingsTotal: 2,
       anchoredCount: 2,
       precision: 0.5,
+      resolutionHits: 0,
+      resolutionsTotal: 0,
     });
 
     // Duplicate findings on the same expected line only match 1-to-1, lowering precision.
@@ -140,5 +142,39 @@ describe("eval harness", () => {
     });
     expect(delta.recallDelta).toBeCloseTo(0.5);
     expect(delta.tokensDelta).toBeGreaterThan(0);
+  });
+
+  it("scores what the model says about open Findings", async () => {
+    const resolve = (status: "fixed" | "open") => ({
+      toolCalls: [
+        { name: "resolve_finding", args: { findingId: "1", status } },
+      ],
+    });
+    const rest = [{ text: "Done." }, { text: "Guide." }, { text: "Walk." }];
+    // In directory order: judged right, never judged, judged wrong.
+    const model = await startScenarioModel({
+      replies: [resolve("fixed"), ...rest, ...rest, resolve("fixed"), ...rest],
+    });
+    onTestFinished(model.close);
+    vi.stubEnv(scenarioKeyEnv, "scenario");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const report = await runEvalSuite(
+      fileURLToPath(new URL("./cases/resolutions", import.meta.url)),
+      model.models,
+    );
+
+    expect(report.cases.map((c) => [c.name, c.judgements])).toEqual([
+      ["fixed-as-proposed", { "1": "fixed" }],
+      ["fixed-differently", { "1": "unjudged" }],
+      ["not-fixed", { "1": "fixed" }],
+    ]);
+    expect(report.summary).toMatchObject({
+      resolutionHits: 1,
+      resolutionsTotal: 3,
+      erroredCases: 0,
+    });
   });
 });
