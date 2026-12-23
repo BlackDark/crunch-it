@@ -4,6 +4,7 @@ import {
   noteMarker,
   type Result,
   type RunSnapshot,
+  statusMarker,
   trimSlashes,
 } from "@crunch-it/core";
 import { type RunConfig, snapshotConfig } from "../config/run-config.ts";
@@ -26,6 +27,11 @@ import {
   isOverForgeLimit,
   sizeCap,
 } from "./budgets.ts";
+import {
+  type FindingsToJudge,
+  findingsToJudge,
+  openFindings,
+} from "./findings-to-judge.ts";
 import type { ForgeContext } from "./forge-context.ts";
 import { readMergeRequest } from "./publish-review.ts";
 import type { ReviewScope } from "./review-scope.ts";
@@ -38,8 +44,8 @@ export type RunPreparation = {
   refs: DiffRefs;
   /** GitLab's diffs: a Finding anchors only where GitLab has a diff line. */
   diffs: GitlabDiff[];
-  /** The files of the diff the agent was given. */
-  touchedPaths: string[];
+  /** The earlier Findings this Review settles. */
+  judge: FindingsToJudge;
   notices: string[];
 };
 
@@ -70,7 +76,16 @@ function threadPosition(root: GitlabNote) {
   return undefined;
 }
 
-/** `askedNoteIds` are the notes a reply Run answers; a later note has its own Run. */
+const withoutMarker = (body: string) =>
+  noteMarker(body) === undefined
+    ? body
+    : body.trimEnd().split("\n").slice(0, -1).join("\n").trimEnd();
+
+/**
+ * The discussions the agent sees. The Status Comment is left out, unless
+ * someone asked in it: it repeats the Findings and the last walkthrough.
+ * `askedNoteIds` are the notes a reply Run answers; a later note has its own Run.
+ */
 export function snapshotThreads(
   discussions: GitlabDiscussion[],
   botUserId: number,
@@ -82,45 +97,35 @@ export function snapshotThreads(
     if (!root) return [];
     const marker =
       root.author.id === botUserId ? noteMarker(root.body) : undefined;
+    if (
+      marker === statusMarker &&
+      !notes.some((note) => askedNoteIds.has(note.id))
+    )
+      return [];
+    const resolved =
+      notes.some((n) => n.resolvable) &&
+      notes.every((n) => !n.resolvable || n.resolved === true);
+    const by = notes.find((n) => n.resolvable)?.resolved_by?.id;
     return [
       {
         discussionId: discussion.id,
         findingId: findingMarkerPattern.exec(marker ?? "")?.[1] ?? null,
-        resolved:
-          notes.some((n) => n.resolvable) &&
-          notes.every((n) => !n.resolvable || n.resolved === true),
+        resolved,
+        ...(resolved &&
+          by !== undefined && {
+            resolvedBy: by === botUserId ? ("you" as const) : "person",
+          }),
         position: threadPosition(root),
         notes: notes.map((note) => ({
           author: note.author.username,
-          body: note.body,
+          ...(note.author.id === botUserId
+            ? { you: true as const, body: withoutMarker(note.body) }
+            : { body: note.body }),
           ...(askedNoteIds.has(note.id) && { asks: true as const }),
         })),
       },
     ];
   });
-}
-
-/** Findings stored before titles were trimmed may lack a usable title and category. */
-export async function openFindings(sql: Sql, changeRequestId: number) {
-  const rows = await sql<
-    (Omit<
-      RunSnapshot["openFindings"][number],
-      "side" | "severity" | "title"
-    > & {
-      title: string | null;
-      side: "old" | "new";
-      severity: RunSnapshot["openFindings"][number]["severity"];
-    })[]
-  >`
-    select id::text, severity, title, category, path, start_line as "startLine",
-           end_line as "endLine", side, message
-    from finding where change_request_id = ${changeRequestId} and state = 'open'
-    order by id`;
-  return rows.map(({ title, category, ...finding }) => ({
-    ...finding,
-    title: (title ?? "").trim() || category.trim() || "finding",
-    category: category.trim() || "other",
-  }));
 }
 
 export type PrepareDeps = {
@@ -359,6 +364,22 @@ export async function prepareRun(
       ),
     ),
   ];
+  const judge: Result<FindingsToJudge> =
+    run.kind === "reply"
+      ? {
+          ok: true,
+          value: {
+            ask: await openFindings(deps.sql, run.changeRequestId),
+            takenBack: [],
+          },
+        }
+      : await findingsToJudge(deps.sql, context, run.changeRequestId, {
+          refs: { headSha, baseSha: refs.base_sha },
+          diffs: compared.value.diffs,
+          touchedPaths,
+          addsFile: scoped.value.some((file) => file.new_file),
+        });
+  if (!judge.ok) return leave(fail(judge.error));
   writeSnapshot(workspace.snapshot, {
     version: 1,
     changeRequest: {
@@ -375,9 +396,7 @@ export async function prepareRun(
       context.botUserId,
       askedNoteIds,
     ),
-    openFindings: (await openFindings(deps.sql, run.changeRequestId)).filter(
-      (finding) => touchedPaths.includes(finding.path),
-    ),
+    openFindings: judge.value.ask,
     changedFiles: changedFiles(runConfig, filled.value),
     learnings: learnings.learnings,
     dismissedFindings: learnings.dismissedFindings,
@@ -391,7 +410,7 @@ export async function prepareRun(
       targetBranch: scope.targetBranch,
       refs,
       diffs: compared.value.diffs,
-      touchedPaths,
+      judge: judge.value,
       notices,
     },
   };

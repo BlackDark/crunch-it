@@ -14,7 +14,7 @@ export function skill(name: string, body: string) {
   return `---\nname: ${name}\ndescription: ${name} description.\n---\n\n${body}\n`;
 }
 
-/** One in the changed file, one in a file the sample diff does not touch. */
+/** One open, one whose thread a person resolved. */
 export const sampleOpenFindings: RunSnapshot["openFindings"] = [
   {
     id: "f-1",
@@ -37,6 +37,7 @@ export const sampleOpenFindings: RunSnapshot["openFindings"] = [
     title: "Finding",
     category: "style",
     message: "Naming.",
+    threadResolved: true,
   },
 ];
 

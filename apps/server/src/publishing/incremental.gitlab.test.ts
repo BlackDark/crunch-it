@@ -9,6 +9,7 @@ import {
   mergeTargetIntoSource,
   resolve,
   review,
+  setResolved,
   statusBody,
   toolResults,
 } from "../test-support/gitlab/incremental.ts";
@@ -99,7 +100,7 @@ describe("Incremental Review", () => {
     const sent = toolResults(second.requests);
     expect(sent).toContain("+++ b/src/other.ts");
     expect(sent).not.toContain("+++ b/src/app.ts");
-    expect(sent).toContain("not an open Finding in a changed file");
+    expect(sent).toContain("not an earlier Finding you were given to judge");
     const rows = await findingRows(setup);
     expect(rows.map((r) => [r.message, r.state])).toEqual([
       ["In app.", "open"],
@@ -107,6 +108,40 @@ describe("Incremental Review", () => {
     ]);
     for (const row of rows)
       expect(isResolved(await discussionOf(setup, row))).toBe(false);
+  });
+
+  it("marks a Finding fixed when a person resolved its thread after pushing the fix", async () => {
+    const setup = await setUp();
+    await review(setup, [submit(at(9, "First."))]);
+    const row = await findingBy(setup, "First.");
+    await push(setup, lines(changedFile.with(8, "fixed a")));
+    await setResolved(setup, row, true);
+    await review(setup, [resolve(row.id, "fixed")]);
+
+    expect((await findingBy(setup, "First.")).state).toBe("fixed");
+    const thread = await discussionOf(setup, row);
+    expect(isResolved(thread)).toBe(true);
+    expect(thread?.notes[0]?.body).toContain("Fixed in [");
+  });
+
+  it("settles the Findings of a file the merge request no longer changes, without the engine", async () => {
+    const setup = await setUp();
+    const file_path = "src/other.ts";
+    await pushCommit(setup, {
+      actions: [{ action: "create", file_path, content: lines(["one"]) }],
+    });
+    await review(setup, [submit(at(1, "In other.", { path: file_path }))]);
+    const row = await findingBy(setup, "In other.");
+
+    await pushCommit(setup, { actions: [{ action: "delete", file_path }] });
+    const second = await review(setup, []);
+
+    expect(second.requests).toEqual([]);
+    expect((await findingBy(setup, "In other.")).state).toBe("fixed");
+    const thread = await discussionOf(setup, row);
+    expect(isResolved(thread)).toBe(true);
+    expect(thread?.notes[0]?.body).toContain("Fixed in [");
+    expect(await statusBody(setup)).toContain("changes were only taken back");
   });
 
   it("reviews nothing that only came from merging the target branch into the source branch", async () => {

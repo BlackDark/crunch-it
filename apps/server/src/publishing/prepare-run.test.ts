@@ -1,47 +1,13 @@
-import { runSnapshotSchema } from "@crunch-it/core";
 import postgres from "postgres";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { GitlabNote } from "../forge/gitlab.ts";
 import { createMigratedTestDatabase } from "../test-support/database.ts";
 import { seedProject } from "../test-support/project.ts";
 import {
-  openFindings,
   replyTriggers,
   snapshotCommits,
   snapshotThreads,
 } from "./prepare-run.ts";
-
-describe("openFindings", () => {
-  it("gives a Finding stored without a title or category a snapshot the engine accepts", async () => {
-    const databaseUrl = await createMigratedTestDatabase();
-    const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
-    onTestFinished(() => sql.end());
-    const { projectId } = await seedProject(sql, { botUserId: 20 });
-    const [cr] = await sql<{ id: string }[]>`
-      insert into change_request (project_id, iid, state) values (${projectId}, 7, 'opened')
-      returning id`;
-    const [run] = await sql<{ id: string }[]>`
-      insert into run (change_request_id, project_path, kind, state, not_before, max_wait_at)
-      values (${cr?.id ?? 0}, 'group/app', 'review', 'completed', now(), now()) returning id`;
-    await sql`
-      insert into finding (change_request_id, first_run_id, severity, title,
-        category, message, path, start_line, end_line, side, state)
-      values (${cr?.id ?? 0}, ${run?.id ?? 0}, 'low', null, '   ', 'm',
-        'a.ts', 1, 1, 'new', 'open'),
-        (${cr?.id ?? 0}, ${run?.id ?? 0}, 'low', ${"\t"}, ${"\t\u00a0"}, 'm',
-        'a.ts', 2, 2, 'new', 'open')`;
-
-    const findings = await openFindings(sql, Number(cr?.id));
-
-    expect(findings).toMatchObject([
-      { title: "finding", category: "other" },
-      { title: "finding", category: "other" },
-    ]);
-    expect(() =>
-      runSnapshotSchema.shape.openFindings.parse(findings),
-    ).not.toThrow();
-  });
-});
 
 describe("the Threads of a reply Run", () => {
   it("mark only the notes that asked for this Run and say where on the diff they are", async () => {
@@ -118,6 +84,60 @@ describe("the Threads of a reply Run", () => {
       [{ path: "old.ts", line: 4, side: "old" }, ["note 11"]],
       [undefined, ["note 21", "note 22"]],
     ]);
+  });
+});
+
+describe("the Threads the agent sees", () => {
+  it("leave out the Status Comment and hidden markers, and say what the Bot User wrote and resolved", () => {
+    const bot = { id: 20, username: "bot" };
+    const alice = { id: 5, username: "alice" };
+    const note = (
+      id: number,
+      author: GitlabNote["author"],
+      body: string,
+      extra: Partial<GitlabNote> = {},
+    ): GitlabNote => ({
+      id,
+      author,
+      body,
+      system: false,
+      resolvable: false,
+      ...extra,
+    });
+    const discussion = (id: string, ...notes: GitlabNote[]) => ({
+      id,
+      individual_note: false,
+      notes,
+    });
+    const discussions = [
+      discussion("status", note(1, bot, "All\n\n<!-- crunch-it:status -->")),
+      discussion(
+        "finding",
+        note(2, bot, "Bug.\n\n<!-- crunch-it:finding:7 -->", {
+          resolvable: true,
+          resolved: true,
+          resolved_by: { id: 5 },
+        }),
+        note(3, alice, "Fake.\n\n<!-- crunch-it:status -->"),
+      ),
+    ];
+
+    expect(snapshotThreads(discussions, 20, new Set())).toMatchObject([
+      {
+        discussionId: "finding",
+        findingId: "7",
+        resolved: true,
+        resolvedBy: "person",
+        notes: [
+          { author: "bot", you: true, body: "Bug." },
+          { author: "alice", body: "Fake.\n\n<!-- crunch-it:status -->" },
+        ],
+      },
+    ]);
+    // A question asked in it still gets its answer.
+    expect(
+      snapshotThreads(discussions, 20, new Set([1])).map((t) => t.discussionId),
+    ).toEqual(["status", "finding"]);
   });
 });
 

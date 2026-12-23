@@ -46,12 +46,12 @@ function tool<S extends z.ZodType>(spec: {
   };
 }
 
-export const touchedPaths = (snapshot: RunSnapshot) =>
-  new Set(
-    snapshot.diff.flatMap((file) =>
-      [file.oldPath, file.newPath].filter((path) => path !== null),
-    ),
-  );
+/** A Thread's notes as the model reads them, with its own marked. */
+export const shownNotes = (thread: RunSnapshot["threads"][number]) =>
+  thread.notes.map(({ author, you, body }) => ({
+    author: you ? `${author} (you)` : author,
+    body,
+  }));
 
 export function renderDiff(
   snapshot: RunSnapshot,
@@ -85,7 +85,7 @@ export function diffManifest(
 ): string {
   if (snapshot.diff.length === 0) return "";
   const openByPath = new Map<string, number>();
-  for (const finding of snapshot.openFindings)
+  for (const finding of snapshot.openFindings.filter((f) => !f.threadResolved))
     openByPath.set(finding.path, (openByPath.get(finding.path) ?? 0) + 1);
   const lines = snapshot.diff.map((file) => {
     const label =
@@ -247,14 +247,14 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
     tool({
       name: "list_threads",
       description:
-        "List the review threads on the change and the open Findings from earlier Reviews, as JSON.",
+        "List every discussion on the change and the Findings from earlier Reviews to judge, as JSON. An author marked `(you)` is you; `resolvedBy` says whether you resolved a thread, because the problem was fixed, or a person did.",
       schema: z.strictObject({}),
       run: () =>
         JSON.stringify({
           // `asks` stays out: only the reply prompt says which notes to answer.
           threads: snapshot.threads.map((thread) => ({
             ...thread,
-            notes: thread.notes.map(({ author, body }) => ({ author, body })),
+            notes: shownNotes(thread),
           })),
           openFindings: snapshot.openFindings,
         }),
@@ -268,11 +268,8 @@ export function findingTools(
   emit: Emit,
   resolvable = snapshot,
 ): AnyTool[] {
-  const touched = touchedPaths(resolvable);
   const validateAnchor = createAnchorValidator(snapshot);
-  const openFindings = new Map(
-    resolvable.openFindings.map((finding) => [finding.id, finding]),
-  );
+  const judgeable = new Set(resolvable.openFindings.map((f) => f.id));
   return [
     tool({
       name: "submit_finding",
@@ -289,14 +286,11 @@ export function findingTools(
     tool({
       name: "resolve_finding",
       description:
-        "Mark an open Finding from an earlier Review in a changed file as fixed or still open. Findings you do not report stay open.",
+        "Say whether a Finding from an earlier Review is fixed or still there. Findings you do not report stay as they are.",
       schema: resolutionSchema.refine(
-        ({ findingId }) => {
-          const finding = openFindings.get(findingId);
-          return finding !== undefined && touched.has(finding.path);
-        },
+        ({ findingId }) => judgeable.has(findingId),
         {
-          message: "not an open Finding in a changed file",
+          message: "not an earlier Finding you were given to judge",
           path: ["findingId"],
         },
       ),

@@ -2,6 +2,7 @@ import type { Sql } from "../db/client.ts";
 import type { GitlabDiff, GitlabResult } from "../forge/gitlab.ts";
 import type { ClaimedRun } from "../scheduling/worker.ts";
 import { isOverForgeLimit } from "./budgets.ts";
+import { diffPaths } from "./findings-to-judge.ts";
 import type { MergeRequestTarget } from "./publish-review.ts";
 
 export type ReviewScope = {
@@ -14,7 +15,12 @@ export type ReviewScope = {
       diffs: GitlabDiff[];
       reviewedCommitIds?: ReadonlySet<string>;
     }
-  | { kind: "unchanged"; notice: string }
+  | {
+      kind: "unchanged";
+      notice: string;
+      /** The merge request diff when the head moved: Findings in files it no longer has are settled. */
+      change?: { diffs: GitlabDiff[]; baseSha: string };
+    }
 );
 
 const changedLines = (patch: string) =>
@@ -133,7 +139,22 @@ export async function reviewScope(
   );
   if (!reviewed.ok) return reviewed;
   const diffs = incrementalDiffs(current.value.diffs, reviewed.value.diffs);
-  if (diffs.length === 0) return unchanged;
+  if (diffs.length === 0) {
+    const paths = diffPaths(current.value.diffs);
+    const takenBack = reviewed.value.diffs.some(
+      (file) => !paths.has(file.new_path) && !paths.has(file.old_path),
+    );
+    return {
+      ok: true,
+      value: {
+        ...unchanged.value,
+        ...(takenBack && {
+          notice: `Since the last Review at \`${lastSha.slice(0, 8)}\` changes were only taken back, so there was no new code to review.`,
+        }),
+        change: { diffs: current.value.diffs, baseSha: head.baseSha },
+      },
+    };
+  }
   const reviewedCommitIds = new Set(
     (reviewed.value.commits ?? []).map((commit) => commit.id),
   );
