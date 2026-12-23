@@ -247,6 +247,7 @@ export const runSnapshotSchema = z.strictObject({
       discussionId: z.string(),
       findingId: z.string().nullable(),
       resolved: z.boolean(),
+      resolvedBy: z.enum(["you", "person"]).optional(),
       /** Where on the diff the Thread was started; unset on a general comment. */
       position: z
         .strictObject({
@@ -259,14 +260,21 @@ export const runSnapshotSchema = z.strictObject({
         z.strictObject({
           author: z.string(),
           body: z.string(),
+          /** The Bot User wrote it. */
+          you: z.literal(true).optional(),
           /** The note asked for this reply Run. */
           asks: z.literal(true).optional(),
         }),
       ),
     }),
   ),
+  /** The earlier Findings the Run judges. */
   openFindings: z.array(
-    findingSchema.omit({ suggestion: true }).extend({ id: z.string() }),
+    findingSchema.omit({ suggestion: true }).extend({
+      id: z.string(),
+      /** A person resolved its thread since the last Review: fixed or dismissed. */
+      threadResolved: z.literal(true).optional(),
+    }),
   ),
   /** Every file of the whole change, also on an incremental Review, with its added and removed lines. */
   changedFiles: z

@@ -558,7 +558,7 @@ describe("open Findings the review did not judge", () => {
     args: { findingId, status },
   });
 
-  it("are asked for once in the follow-up prompt, only in changed files", async () => {
+  it("are in the review prompt with their discussion, and asked for once more when still open", async () => {
     const { model, request, env } = await setup(
       {
         replies: [
@@ -569,7 +569,22 @@ describe("open Findings the review did not judge", () => {
         ],
       },
       {},
-      { ...sampleSnapshot, openFindings: sampleOpenFindings },
+      {
+        ...sampleSnapshot,
+        openFindings: sampleOpenFindings,
+        threads: [
+          {
+            discussionId: "d-1",
+            findingId: "f-1",
+            resolved: false,
+            notes: [
+              { author: "bot", you: true, body: "Missing check." },
+              { author: "alice", body: "Checked by the caller." },
+              { author: "bot", you: true, body: "Then say so here." },
+            ],
+          },
+        ],
+      },
     );
 
     const result = await runEngine({
@@ -577,6 +592,10 @@ describe("open Findings the review did not judge", () => {
       connect: childProcess(env),
     });
 
+    const asked = JSON.stringify(sentMessages(model, 0).at(-1)?.content);
+    expect(asked).toContain("f-2");
+    expect(asked).toContain("Checked by the caller.");
+    expect(asked).toContain("bot (you)");
     expect(result).toMatchObject({
       ok: true,
       value: {

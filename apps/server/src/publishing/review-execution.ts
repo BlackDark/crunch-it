@@ -27,6 +27,7 @@ import type {
   RunOutcome,
 } from "../scheduling/worker.ts";
 import { diffCeilingNotice, engineCaps, spendingCap } from "./budgets.ts";
+import { findingsToJudge } from "./findings-to-judge.ts";
 import { fingerprintFindings } from "./fingerprint.ts";
 import {
   type ForgeAccess,
@@ -126,7 +127,7 @@ async function publish(
       headSha: prepared.headSha,
       targetBranch: prepared.targetBranch,
       diffs: prepared.diffs,
-      touchedPaths: prepared.touchedPaths,
+      judge: prepared.judge,
       policy: configured.policy,
       findings: findings.value,
       select: (fresh) => selectFindings(configured.runConfig.config, fresh),
@@ -436,24 +437,38 @@ async function resume(
 const failed = (error: string): RunOutcome => ({ state: "failed", error });
 
 /**
- * Publishes a Review without the engine: no Findings, only the Verdict from
- * the open Findings and the reviewer state.
+ * Publishes a Review without the engine: no new Findings, only those settled
+ * whose file the merge request no longer changes, the Verdict from the open
+ * ones and the reviewer state.
  */
 async function reevaluate(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
   run: ClaimedRun,
   running: { lease: Lease; control: RunControl; view: RunState },
-  input: { scope: ReviewScope; policy: ReviewPolicy },
+  input: {
+    scope: Extract<ReviewScope, { kind: "unchanged" }>;
+    policy: ReviewPolicy;
+  },
 ): Promise<RunOutcome> {
   const { lease, control, view } = running;
+  const { change, headSha } = input.scope;
+  const judge = change
+    ? await findingsToJudge(deps.sql, context, run.changeRequestId, {
+        refs: { headSha, baseSha: change.baseSha },
+        diffs: change.diffs,
+        touchedPaths: [],
+        addsFile: false,
+      })
+    : { ok: true as const, value: { ask: [], takenBack: [] } };
+  if (!judge.ok) return failed(judge.error);
   const kept = await latestOverview(deps.sql, run.changeRequestId);
   const plan = await control.startPublishing((tx) =>
     stageReview(tx, run, {
-      headSha: input.scope.headSha,
+      headSha,
       targetBranch: input.scope.targetBranch,
       diffs: [],
-      touchedPaths: [],
+      judge: judge.value,
       policy: input.policy,
       findings: [],
       select: (findings) => findings,

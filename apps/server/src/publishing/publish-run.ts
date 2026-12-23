@@ -16,6 +16,7 @@ import type { GitlabResult } from "../forge/gitlab.ts";
 import { webLearningUrl } from "../learnings/learning-command.ts";
 import { markApplied } from "../learnings/learning-store.ts";
 import type { ClaimedRun, Lease, RunOutcome } from "../scheduling/worker.ts";
+import type { FindingsToJudge } from "./findings-to-judge.ts";
 import type { FingerprintedFinding } from "./fingerprint.ts";
 import { commitUrl, type ForgeContext } from "./forge-context.ts";
 import { publishReplies, type Reply } from "./publish-replies.ts";
@@ -117,8 +118,8 @@ export type ReviewInput = {
   headSha: string;
   targetBranch: string;
   diffs: ReviewPlan["diffs"];
-  /** The files of this Review's diff, the only ones whose Findings may be fixed. */
-  touchedPaths: string[];
+  /** The only earlier Findings this Review may fix. */
+  judge: FindingsToJudge;
   policy: ReviewPolicy;
   findings: FingerprintedFinding[];
   /** Caps the Findings left after those already open or dismissed are dropped. */
@@ -172,6 +173,7 @@ export async function stageReview(
     where change_request_id = ${run.changeRequestId}
       and state in ('open', 'dismissed') and fingerprint is not null`;
   const findings: PlannedFinding[] = [];
+  const replaced = new Set<string>();
   for (const { finding, replaces } of newFindings(input, known)) {
     const { fingerprint, hunkHash, ...planned } = finding;
     const [row] = await tx<{ id: string }[]>`
@@ -185,10 +187,15 @@ export async function stageReview(
         ${headSha})
       returning id`;
     findings.push({ id: String(row?.id), finding: planned });
+    if (replaces !== null) replaced.add(replaces);
   }
-  const fixedIds = input.resolutions
-    .filter((r) => r.status === "fixed" && /^\d+$/.test(r.findingId))
-    .map((r) => r.findingId);
+  const asked = new Set(input.judge.ask.map((f) => f.id));
+  const fixedIds = [
+    ...input.resolutions
+      .filter((r) => r.status === "fixed" && asked.has(r.findingId))
+      .map((r) => r.findingId),
+    ...input.judge.takenBack,
+  ].filter((id) => !replaced.has(id));
   const fixedRows = await tx<
     (Omit<Resolution, "finding"> &
       Omit<Finding, "suggestion"> & {
@@ -200,9 +207,8 @@ export async function stageReview(
            suggestion, path, start_line as "startLine", end_line as "endLine",
            side
     from finding
-    where change_request_id = ${run.changeRequestId} and state = 'open'
+    where change_request_id = ${run.changeRequestId} and state in ('open', 'dismissed')
       and discussion_id is not null and id = any(${fixedIds}::bigint[])
-      and path = any(${input.touchedPaths}::text[])
     order by id`;
   const resolve: Resolution[] = fixedRows.map(
     ({ findingId, discussionId, suggestion, ...finding }) => ({
@@ -211,10 +217,8 @@ export async function stageReview(
       finding: { ...finding, ...(suggestion === null ? {} : { suggestion }) },
     }),
   );
-  const stillOpen = await tx<
-    { id: string; severity: Severity; path: string }[]
-  >`
-    select id::text, severity, path from finding
+  const stillOpen = await tx<{ id: string; severity: Severity }[]>`
+    select id::text, severity from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and id <> all(${resolve.map((r) => r.findingId)}::bigint[])`;
   const judged = new Set(input.resolutions.map((r) => r.findingId));
@@ -251,9 +255,7 @@ export async function stageReview(
     judgedOpen: stillOpen.filter((f) => judged.has(f.id)).map((f) => f.id),
     unjudged: stillOpen
       .filter(
-        (f) =>
-          !judged.has(f.id) &&
-          (waiting.has(f.id) || input.touchedPaths.includes(f.path)),
+        (f) => !judged.has(f.id) && (waiting.has(f.id) || asked.has(f.id)),
       )
       .map((f) => f.id),
     ...(await plannedLearnings(tx, run, input.learnings)),
@@ -401,8 +403,8 @@ async function publishReviewPlan(
     verify: () => lease.verify(),
     fixed: async (findingId) => {
       await sql`
-        update finding set state = 'fixed'
-        where id = ${findingId} and state = 'open'`;
+        update finding set state = 'fixed', dismissed_by = null
+        where id = ${findingId} and state in ('open', 'dismissed')`;
       fixed++;
     },
   });

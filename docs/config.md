@@ -277,7 +277,7 @@ Besides these commands and the CLI below, the web app lists Learnings and lets a
 
 ### Proposals from dismissed Findings
 
-When a human with at least Developer role resolves a Finding's thread (dismisses it) on a Change Request that is not from a fork, the next review Run of that Change Request is offered the Finding (up to 10 per Run) and may propose one Learning from it with `propose_learning`. Thread sync records who dismissed the Finding; the Run checks that person's role. Each dismissed Finding is offered once, and yields at most one Learning. The proposal is pending: the Bot User replies in the Finding's Thread with the command that confirms it.
+When a human with at least Developer role resolves a Finding's thread (dismisses it) on a Change Request that is not from a fork, the next review Run of that Change Request is offered the Finding (up to 10 per Run) and may propose one Learning from it with `propose_learning`, unless that Run finds the problem fixed. Thread sync records who dismissed the Finding; the Run checks that person's role. Each dismissed Finding is offered once, and yields at most one Learning. The proposal is pending: the Bot User replies in the Finding's Thread with the command that confirms it.
 
 ### Caps
 

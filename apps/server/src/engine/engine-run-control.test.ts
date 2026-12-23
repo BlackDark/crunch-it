@@ -299,7 +299,7 @@ describe("engine run control", () => {
               },
               {
                 name: "resolve_finding",
-                args: { findingId: "f-2", status: "fixed" },
+                args: { findingId: "unknown", status: "fixed" },
               },
             ],
           },
@@ -321,10 +321,10 @@ describe("engine run control", () => {
       ok: true,
       value: { findings: [], resolutions: [] },
     });
-    const [oldSide, tooLong, blankTitle, untouched] = toolResults(model, 1);
+    const [oldSide, tooLong, blankTitle, unknown] = toolResults(model, 1);
     expect(oldSide).toContain("new side only");
     expect(tooLong).toContain("at most 3 lines");
     expect(blankTitle).toContain("title");
-    expect(untouched).toContain("not an open Finding in a changed file");
+    expect(unknown).toContain("not an earlier Finding you were given");
   });
 });

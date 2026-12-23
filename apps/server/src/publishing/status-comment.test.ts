@@ -197,18 +197,19 @@ describe("updateStatusComment", () => {
     );
   });
 
-  it("says how many earlier Findings in changed files the Review judged still open, and how many no Review judged yet", async () => {
+  it("says how many of the earlier Findings it was asked about the Review judged still open, and how many no Review judged yet", async () => {
     const s = await setup();
     const earlier = await s.run("completed", 30);
     await s.finding("Judged", "low", 40, earlier);
     await s.finding("Not judged", "low", 41, earlier);
     await s.finding("Elsewhere", "low", 42, earlier);
-    await s.sql`update finding set path = 'src/other.ts' where title = 'Elsewhere'`;
-    const [judged] = await s.sql<
-      { id: string }[]
-    >`select id::text from finding where title = 'Judged'`;
+    const [judged = "", unjudged = ""] = (
+      await s.sql<{ id: string }[]>`
+        select id::text from finding where title in ('Judged', 'Not judged')
+        order by id`
+    ).map((row) => row.id);
     const review = async (
-      touchedPaths: string[],
+      ask: string[],
       resolutions: { findingId: string; status: "open" }[],
     ) => {
       const id = await s.run("publishing", 5);
@@ -217,7 +218,7 @@ describe("updateStatusComment", () => {
           headSha: head,
           targetBranch: "main",
           diffs: [],
-          touchedPaths,
+          judge: { ask: ask.map((id) => ({ id })) as never, takenBack: [] },
           policy: undefined,
           findings: [],
           select: (findings) => findings,
@@ -241,8 +242,8 @@ describe("updateStatusComment", () => {
     };
 
     const first = await review(
-      ["src/app.ts"],
-      [{ findingId: judged?.id ?? "", status: "open" }],
+      [judged, unjudged],
+      [{ findingId: judged, status: "open" }],
     );
     expect(first).toContain("not fixed yet: 1.");
     expect(first).toContain("Not checked since their file changed: 1.");
