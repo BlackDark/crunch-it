@@ -56,7 +56,11 @@ describe("Incremental Review", () => {
     ]);
     const discussions = await botDiscussions(setup);
     expect(discussions).toHaveLength(3);
-    expect(isResolved(await discussionOf(setup, fixedOne))).toBe(true);
+    const thread = await discussionOf(setup, fixedOne);
+    expect(isResolved(thread)).toBe(true);
+    expect(thread?.notes[0]?.body).toContain(
+      `Fixed in [\`${head.slice(0, 8)}\`]`,
+    );
     expect(isResolved(await discussionOf(setup, kept))).toBe(false);
     expect(await lastReviewed(setup)).toEqual({
       sha: head,

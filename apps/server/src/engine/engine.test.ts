@@ -7,46 +7,50 @@ import {
   setup,
   toolResults,
 } from "../test-support/engine.ts";
-import { sampleSnapshot } from "../test-support/run-dir.ts";
+import { sampleOpenFindings, sampleSnapshot } from "../test-support/run-dir.ts";
 import { childProcess, runEngine } from "./client.ts";
 import type { Scenario } from "./scenario-model.ts";
 
 describe("engine", () => {
   it("drives a review Run from a scenario and returns Findings, a walkthrough and usage", async () => {
-    const { model, request, env } = await setup({
-      replies: [
-        { toolCalls: [{ name: "get_diff", args: {} }] },
-        {
-          toolCalls: [
-            {
-              name: "submit_finding",
-              args: {
-                severity: "high",
-                title: "Finding",
-                category: "correctness",
-                path: "src/app.ts",
-                startLine: 2,
-                endLine: 2,
-                side: "new",
-                message: "Off by one: `<=` runs n + 1 times.",
-                suggestion: "  for (let i = 0; i < n; i++) {}",
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "get_diff", args: {} }] },
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  title: "Finding",
+                  category: "correctness",
+                  path: "src/app.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Off by one: `<=` runs n + 1 times.",
+                  suggestion: "  for (let i = 0; i < n; i++) {}",
+                },
               },
+              {
+                name: "resolve_finding",
+                args: { findingId: "f-1", status: "fixed" },
+              },
+            ],
+            usage: {
+              prompt_tokens: 500,
+              completion_tokens: 40,
+              prompt_tokens_details: { cached_tokens: 300 },
             },
-            {
-              name: "resolve_finding",
-              args: { findingId: "f-1", status: "fixed" },
-            },
-          ],
-          usage: {
-            prompt_tokens: 500,
-            completion_tokens: 40,
-            prompt_tokens_details: { cached_tokens: 300 },
           },
-        },
-        { text: "Review done." },
-        { text: "Adds a counting loop to `count`." },
-      ],
-    });
+          { text: "Review done." },
+          { text: "Adds a counting loop to `count`." },
+        ],
+      },
+      {},
+      { ...sampleSnapshot, openFindings: sampleOpenFindings },
+    );
 
     const result = await runEngine({
       start: request,
@@ -545,6 +549,85 @@ describe("reviewer guide", () => {
         "reviewer_guide",
       );
     }
+  });
+});
+
+describe("open Findings the review did not judge", () => {
+  const judge = (findingId: string, status: "fixed" | "open") => ({
+    name: "resolve_finding",
+    args: { findingId, status },
+  });
+
+  it("are asked for once in the follow-up prompt, only in changed files", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { text: "Review done." },
+          { toolCalls: [judge("f-1", "fixed")] },
+          { text: "Judged." },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      { ...sampleSnapshot, openFindings: sampleOpenFindings },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        resolutions: [{ findingId: "f-1", status: "fixed" }],
+        walkthrough: "Walkthrough.",
+      },
+    });
+    const followUp = JSON.stringify(sentMessages(model, 1).at(-1)?.content);
+    expect(followUp).toContain("f-1");
+    expect(followUp).not.toContain("f-2");
+  });
+
+  it("can be settled after the last cohort, also those of an earlier one", async () => {
+    const diff = Array.from({ length: 16 }, (_, i) => ({
+      oldPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      newPath: `mod${Math.floor(i / 8)}/f${i}.ts`,
+      patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
+    }));
+    const [open] = sampleOpenFindings;
+    if (!open) throw new Error("no sample Finding");
+    const { request, env } = await setup(
+      {
+        replies: [
+          { text: "Cohort 1 done." },
+          { text: "Cohort 2 done." },
+          { toolCalls: [judge("early", "fixed")] },
+          { text: "Judged." },
+          { text: "Walkthrough." },
+        ],
+      },
+      {},
+      {
+        ...sampleSnapshot,
+        diff,
+        openFindings: [{ ...open, id: "early", path: "mod0/f0.ts" }],
+      },
+    );
+
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        resolutions: [{ findingId: "early", status: "fixed" }],
+      },
+    });
   });
 });
 

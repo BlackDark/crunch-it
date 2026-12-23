@@ -47,6 +47,9 @@ export type ReviewRunPlan = ReviewPlan & {
   resolve: Resolution[];
   /** The Findings still open that the Verdict weighed, besides the new ones; unset in older plans. */
   weighed?: string[];
+  /** The earlier Findings in changed files this Review judged still open, and those it did not judge; unset in older plans. */
+  judgedOpen?: string[];
+  unjudged?: string[];
   /** The Findings this Review resolved as fixed, set once their threads are resolved. */
   fixed?: number;
   /** Unset in older plans. */
@@ -207,10 +210,13 @@ export async function stageReview(
       finding: { ...finding, ...(suggestion === null ? {} : { suggestion }) },
     }),
   );
-  const stillOpen = await tx<{ id: string; severity: Severity }[]>`
-    select id::text, severity from finding
+  const stillOpen = await tx<
+    { id: string; severity: Severity; path: string }[]
+  >`
+    select id::text, severity, path from finding
     where change_request_id = ${run.changeRequestId} and state = 'open'
       and id <> all(${resolve.map((r) => r.findingId)}::bigint[])`;
+  const judged = new Set(input.resolutions.map((r) => r.findingId));
   const outcome =
     input.policy &&
     verdict({
@@ -235,6 +241,10 @@ export async function stageReview(
     findings,
     resolve: [...resolve],
     weighed: stillOpen.map((f) => f.id),
+    judgedOpen: stillOpen.filter((f) => judged.has(f.id)).map((f) => f.id),
+    unjudged: stillOpen
+      .filter((f) => !judged.has(f.id) && input.touchedPaths.includes(f.path))
+      .map((f) => f.id),
     ...(await plannedLearnings(tx, run, input.learnings)),
   };
 }

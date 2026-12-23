@@ -14,6 +14,32 @@ export function skill(name: string, body: string) {
   return `---\nname: ${name}\ndescription: ${name} description.\n---\n\n${body}\n`;
 }
 
+/** One in the changed file, one in a file the sample diff does not touch. */
+export const sampleOpenFindings: RunSnapshot["openFindings"] = [
+  {
+    id: "f-1",
+    path: "src/app.ts",
+    startLine: 1,
+    endLine: 1,
+    side: "new",
+    severity: "medium",
+    title: "Finding",
+    category: "correctness",
+    message: "Missing check.",
+  },
+  {
+    id: "f-2",
+    path: "src/untouched.ts",
+    startLine: 3,
+    endLine: 3,
+    side: "new",
+    severity: "low",
+    title: "Finding",
+    category: "style",
+    message: "Naming.",
+  },
+];
+
 export const sampleSnapshot: RunSnapshot = {
   version: 1,
   changeRequest: {
@@ -37,30 +63,7 @@ export const sampleSnapshot: RunSnapshot = {
       notes: [{ author: "bot", body: "Missing check." }],
     },
   ],
-  openFindings: [
-    {
-      id: "f-1",
-      path: "src/app.ts",
-      startLine: 1,
-      endLine: 1,
-      side: "new",
-      severity: "medium",
-      title: "Finding",
-      category: "correctness",
-      message: "Missing check.",
-    },
-    {
-      id: "f-2",
-      path: "src/untouched.ts",
-      startLine: 3,
-      endLine: 3,
-      side: "new",
-      severity: "low",
-      title: "Finding",
-      category: "style",
-      message: "Naming.",
-    },
-  ],
+  openFindings: [],
   changedFiles: [{ path: "src/app.ts", added: 2, removed: 1 }],
   learnings: [],
   dismissedFindings: [],

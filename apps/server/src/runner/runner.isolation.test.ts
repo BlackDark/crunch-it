@@ -23,6 +23,8 @@ import {
 import {
   makeRunDir,
   makeSharedRunDir,
+  sampleOpenFindings,
+  sampleSnapshot,
   skill,
   writeFile,
 } from "../test-support/run-dir.ts";
@@ -181,6 +183,11 @@ const reviewScenario: Scenario = {
   ],
 };
 
+const withOpenFindings = {
+  ...sampleSnapshot,
+  openFindings: sampleOpenFindings,
+};
+
 const quickScenario: Scenario = {
   replies: [{ text: "done" }, { text: "walkthrough" }],
 };
@@ -188,12 +195,12 @@ const quickScenario: Scenario = {
 describe("a Run through the runner container", () => {
   it("yields the same report as the child-process engine, and the worker can remove its Run directory", async () => {
     const local = await scenarioModel(reviewScenario, false);
-    const localRun = makeRunDir();
+    const localRun = makeRunDir(withOpenFindings);
     onTestFinished(() =>
       rmSync(localRun.dir, { recursive: true, force: true }),
     );
     const remote = await scenarioModel(reviewScenario);
-    const remoteRun = await makeSharedRunDir(runs);
+    const remoteRun = await makeSharedRunDir(runs, withOpenFindings);
 
     const expected = await runEngine({
       start: startFor(localRun.dir, local),
