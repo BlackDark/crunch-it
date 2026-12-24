@@ -421,6 +421,28 @@ describe("finished Runs", () => {
   });
 });
 
+describe("attentionRuns", () => {
+  it("counts the same seven UTC days as the Runs page's shortest range", async () => {
+    const e = await estate();
+    const cr = await e.changeRequest(e.app);
+    const failed = { state: "failed", dueInMs: 0 };
+    await e.run(cr, { ...failed, createdAt: "2026-12-17T23:59:59Z" });
+    const first = await e.run(cr, {
+      ...failed,
+      createdAt: "2026-12-18T00:00:00Z",
+    });
+
+    const attention = await attentionRuns(
+      e.sql,
+      [e.app],
+      new Date("2026-12-24T22:00:00Z"),
+    );
+
+    expect(attention.total).toBe(1);
+    expect(attention.runs.map((r) => r.id)).toEqual([first]);
+  });
+});
+
 describe("latestReviews", () => {
   it("gives the five Reviews that completed last, of visible Projects only", async () => {
     const e = await estate();

@@ -343,7 +343,10 @@ export async function attentionRuns(
   projects: VisibleProject[],
   now: Date,
 ) {
-  const since = new Date(now.getTime() - attentionDays * 24 * 60 * 60 * 1000);
+  // Whole UTC days, today included, as the Runs page's "7 days" lists them.
+  const since = new Date(now);
+  since.setUTCHours(0, 0, 0, 0);
+  since.setUTCDate(since.getUTCDate() - (attentionDays - 1));
   const rows = await sql<(FinishedRow & { count: number })[]>`
     select ${finishedColumns(sql)}, count(*) over ()::int as count
     from run r
