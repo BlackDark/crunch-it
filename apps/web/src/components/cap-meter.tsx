@@ -58,8 +58,11 @@ export function metersOf(status: CapStatus): Meter[] {
 export const ratioOf = (meter: Meter) =>
   meter.cap > 0 ? meter.spent / meter.cap : 0;
 
+/** From this share on a cap counts as nearly reached. */
+export const nearRatio = 0.8;
+
 const level = (ratio: number) =>
-  ratio >= 1 ? "critical" : ratio >= 0.8 ? "warning" : "normal";
+  ratio >= 1 ? "critical" : ratio >= nearRatio ? "warning" : "normal";
 
 /** How full a Project's or group's fullest cap is, for ordering. */
 export const fullestRatio = (status: CapStatus) =>

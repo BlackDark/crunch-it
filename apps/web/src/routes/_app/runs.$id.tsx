@@ -276,7 +276,6 @@ const tones = {
   neutral: { box: "bg-raised ring-line", head: "text-ink" },
 };
 
-/** A note above the Run's facts: why it failed or stopped. */
 /** Whether someone handled this Run that needs attention, and the button to say so or take it back. */
 function RunAttention(props: {
   id: number;
@@ -313,6 +312,7 @@ function RunAttention(props: {
   );
 }
 
+/** A note above the Run's facts: why it failed or stopped. */
 function RunNotice(
   props: ParentProps<{
     tone: keyof typeof tones;
