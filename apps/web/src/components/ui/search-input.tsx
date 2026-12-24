@@ -9,6 +9,8 @@ export function SearchInput(props: {
   label: string;
   value: string;
   onInput: (value: string) => void;
+  /** For a search the server runs, which refuses longer ones. */
+  maxLength?: number;
   class?: string;
 }) {
   let input: HTMLInputElement | undefined;
@@ -31,6 +33,7 @@ export function SearchInput(props: {
               props.onInput("");
             }
           }}
+          maxlength={props.maxLength}
           placeholder={props.label}
           class="h-9 w-full rounded-lg bg-raised pr-9 pl-9 text-sm ring-1 ring-line outline-none ring-inset placeholder:text-hint focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-search-cancel-button]:hidden"
         />

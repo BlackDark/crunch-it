@@ -30,10 +30,14 @@ async function read<T>(request: Promise<Response>): Promise<T> {
   const response = await request;
   if (response.status === 401) throw new SignedOut();
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      error?: string;
+    // The request validator answers with an object, which no one can read.
+    const { error } = (await response.json().catch(() => ({}))) as {
+      error?: unknown;
     };
-    throw new ApiError(body.error ?? `${response.status}`, response.status);
+    throw new ApiError(
+      typeof error === "string" ? error : `${response.status}`,
+      response.status,
+    );
   }
   return (await response.json()) as T;
 }

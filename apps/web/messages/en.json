@@ -22,7 +22,20 @@
   "signin_scope": "crunch-it asks for your profile only, then checks which Projects you can see.",
   "signin_failed": "Sign-in did not complete. Try again.",
   "overview_title": "Overview",
-  "overview_subtitle": "{month} · {count} Projects",
+  "overview_subtitle": [
+    {
+      "declarations": [
+        "input month",
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{month} · {count} Project",
+        "countPlural=*": "{month} · {count} Projects"
+      }
+    }
+  ],
   "stat_spend": "Spend this month",
   "stat_spend_lower": "Some models have no price",
   "stat_runs": "Runs this month",
@@ -169,7 +182,16 @@
   "caps_paused_day": "New Reviews paused until 00:00 UTC",
   "caps_paused_month": "New Reviews paused until the 1st, 00:00 UTC",
   "caps_summary": "{reached} of {total} reached · daily caps reset at 00:00 UTC",
-  "caps_summary_none": "{total} caps · daily caps reset at 00:00 UTC",
+  "caps_summary_none": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{count} cap · daily caps reset at 00:00 UTC",
+        "countPlural=*": "{count} caps · daily caps reset at 00:00 UTC"
+      }
+    }
+  ],
   "chart_partial": "so far",
   "stat_forecast": "On track for {amount}",
   "sort_label": "Sort",

@@ -16,7 +16,7 @@ import {
   RangeFilter,
   SilentSkipsToggle,
 } from "../../components/page.tsx";
-import { Pager } from "../../components/pager.tsx";
+import { Pager, useFirstPageWhenPast } from "../../components/pager.tsx";
 import {
   ProjectSelect,
   useProjectFilter,
@@ -29,10 +29,10 @@ import {
 } from "../../components/run-list.tsx";
 import { RunStateBadge } from "../../components/run-state.tsx";
 import {
+  CardSection,
   EmptyLine,
   EmptyState,
   ErrorCard,
-  ErrorState,
   FilteredEmptyState,
   InlineError,
 } from "../../components/states.tsx";
@@ -291,7 +291,6 @@ function WaitingRow(props: { run: WaitingRun }) {
 }
 
 function FinishedRuns() {
-  const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const projects = useProjectFilter(() => search().project);
@@ -334,10 +333,17 @@ function FinishedRuns() {
         author(),
     );
   // Every filter starts again on the first page.
-  const filter = (change: Record<string, unknown>) =>
-    navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
-  /** The acknowledged Runs leave the list, so the page they were on may now be past its end. */
-  const backToFirstPage = () => filter({});
+  const filter = (change: Record<string, unknown>, replace = false) =>
+    navigate({
+      search: (prev) => ({ ...prev, page: 1, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  useFirstPageWhenPast(
+    () => search().page,
+    list,
+    () => filter({}, true),
+  );
 
   return (
     <Card>
@@ -403,13 +409,10 @@ function FinishedRuns() {
               variant="secondary"
               disabled={acknowledge.isPending}
               onClick={() =>
-                acknowledge
-                  .mutate({
-                    ids: actionable(),
-                    acknowledged: !search().acknowledged,
-                  })
-                  .finally(backToFirstPage)
-                  .catch(() => {})
+                acknowledge.mutate({
+                  ids: actionable(),
+                  acknowledged: !search().acknowledged,
+                })
               }
             >
               {search().acknowledged
@@ -470,61 +473,52 @@ function FinishedRuns() {
       <div class="px-5">
         <AuthorNotice author={author()} />
       </div>
-      <Errored
-        fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
-        )}
-      >
-        <Loading fallback={<Skeleton class="mx-5 mb-5 h-96 rounded-lg" />}>
-          <div
-            class={[
-              "transition-opacity",
-              { "opacity-60": list.isFetching && !list.isLoading },
-            ]}
+      <CardSection fallback={<Skeleton class="mx-5 mb-5 h-96 rounded-lg" />}>
+        <div
+          class={[
+            "transition-opacity",
+            { "opacity-60": list.isFetching && !list.isLoading },
+          ]}
+        >
+          <Show
+            when={list.data.rows.length > 0}
+            fallback={
+              <Show
+                when={filtered()}
+                fallback={<EmptyState title={m.runs_finished_none()} />}
+              >
+                <FilteredEmptyState
+                  title={m.runs_finished_none_filtered()}
+                  onClear={() =>
+                    filter({
+                      project: undefined,
+                      state: undefined,
+                      stopReason: undefined,
+                      attention: undefined,
+                      acknowledged: undefined,
+                      silent: undefined,
+                      author: undefined,
+                    })
+                  }
+                />
+              </Show>
+            }
           >
-            <Show
-              when={list.data.rows.length > 0}
-              fallback={
-                <Show
-                  when={filtered()}
-                  fallback={<EmptyState title={m.runs_finished_none()} />}
-                >
-                  <FilteredEmptyState
-                    title={m.runs_finished_none_filtered()}
-                    onClear={() =>
-                      filter({
-                        project: undefined,
-                        state: undefined,
-                        stopReason: undefined,
-                        attention: undefined,
-                        acknowledged: undefined,
-                        silent: undefined,
-                        author: undefined,
-                      })
-                    }
-                  />
-                </Show>
-              }
-            >
-              <RunList
-                runs={list.data.rows.map((run) => ({
-                  ...run,
-                  project:
-                    projects.id() === undefined ? run.project : undefined,
-                }))}
-              />
-              <Pager
-                total={list.data.total}
-                pageSize={list.data.pageSize}
-                page={search().page}
-                onPage={(page) =>
-                  navigate({ search: (prev) => ({ ...prev, page }) })
-                }
-              />
-            </Show>
-          </div>
-        </Loading>
-      </Errored>
+            <RunList
+              runs={list.data.rows.map((run) => ({
+                ...run,
+                project: projects.id() === undefined ? run.project : undefined,
+              }))}
+            />
+            <Pager
+              total={list.data.total}
+              pageSize={list.data.pageSize}
+              page={search().page}
+              onPage={(page) => filter({ page })}
+            />
+          </Show>
+        </div>
+      </CardSection>
     </Card>
   );
 }

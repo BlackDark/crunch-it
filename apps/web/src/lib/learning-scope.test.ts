@@ -44,8 +44,11 @@ describe("scopeLearnings", () => {
     ).toEqual([11, 12]);
   });
 
-  it("filters nothing for a Project the user can no longer see", () => {
-    expect(scopeLearnings(all, [app], { project: 99 })).toHaveLength(5);
+  it("scopes to a Project before the Projects have loaded", () => {
+    expect(ids(scopeLearnings(all, [], { project: app.id }))).toEqual([
+      10, 11, 12,
+    ]);
+    expect(scopeLearnings(all, [], { project: 99 })).toEqual([]);
   });
 
   it("matches the search text in the text and the owner", () => {

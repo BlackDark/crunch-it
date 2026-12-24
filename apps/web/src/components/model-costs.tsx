@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/solid-query";
 import { ChevronRight } from "lucide";
-import { createSignal, For, Loading, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { type ModelRow, modelsQuery, type UsageWindow } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { cost, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
-import { EmptyLine, EmptyState } from "./states.tsx";
+import { CardSection, EmptyLine, EmptyState } from "./states.tsx";
 import { TokenTotal } from "./token-total.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
@@ -53,9 +53,9 @@ export function ModelCostTable(props: UsageWindow & { by: ModelGrouping }) {
     }),
   );
   return (
-    <Loading fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
+    <CardSection fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
       <ModelCostView by={props.by} rows={top.data} pairs={pairs.data} />
-    </Loading>
+    </CardSection>
   );
 }
 

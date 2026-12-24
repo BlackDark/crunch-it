@@ -108,6 +108,11 @@ function UsagePage() {
   const retry = useRetry();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  const filter = (change: Record<string, unknown>) =>
+    navigate({
+      search: (prev) => ({ ...prev, ...change }),
+      resetScroll: false,
+    });
   const projects = useProjectFilter(() => search().project);
   const project = projects.project;
   const byModel = () => search().by === "model" || search().by === "purpose";
@@ -141,7 +146,7 @@ function UsagePage() {
 
   const exportCsv = () => {
     const rows: object[] = byModel()
-      ? (models.data ?? []).map(({ model, purpose, ...row }: ModelRow) => ({
+      ? models.data.map(({ model, purpose, ...row }: ModelRow) => ({
           key: model ?? purpose,
           ...row,
         }))
@@ -161,25 +166,19 @@ function UsagePage() {
         range={
           <RangeFilter
             value={search().range}
-            onChange={(range) =>
-              navigate({ search: (prev) => ({ ...prev, range }) })
-            }
+            onChange={(range) => filter({ range })}
           />
         }
       >
         <ProjectSelect
           projects={projects.projects()}
           value={projects.id()}
-          onChange={(project) =>
-            navigate({ search: (prev) => ({ ...prev, project }) })
-          }
+          onChange={(project) => filter({ project })}
         />
         <AuthorSelect
           {...window(search().range)}
           value={author()}
-          onChange={(value) =>
-            navigate({ search: (prev) => ({ ...prev, author: value }) })
-          }
+          onChange={(value) => filter({ author: value })}
         />
         <div class="col-span-2 flex items-center gap-2">
           <span
@@ -191,7 +190,7 @@ function UsagePage() {
           <Segmented
             label={m.by_label()}
             value={search().by}
-            onChange={(by) => navigate({ search: (prev) => ({ ...prev, by }) })}
+            onChange={(by) => filter({ by })}
             options={[
               { value: "project", label: m.by_project() },
               { value: "group", label: m.by_group() },
@@ -236,13 +235,7 @@ function UsagePage() {
                     <FilteredEmptyState
                       title={m.usage_none()}
                       onClear={() =>
-                        navigate({
-                          search: (prev) => ({
-                            ...prev,
-                            project: undefined,
-                            author: undefined,
-                          }),
-                        })
+                        filter({ project: undefined, author: undefined })
                       }
                     />
                   </Show>
@@ -265,7 +258,11 @@ function UsagePage() {
                   title={tableTitle()}
                   subtitle={`${shortDay(query().since)} – ${shortDay(query().until)}`}
                   actions={
-                    <Button size="sm" onClick={exportCsv}>
+                    <Button
+                      size="sm"
+                      disabled={byModel() && !models.isSuccess}
+                      onClick={exportCsv}
+                    >
                       <Icon icon={Download} class="size-3.5" />
                       {m.usage_export()}
                     </Button>

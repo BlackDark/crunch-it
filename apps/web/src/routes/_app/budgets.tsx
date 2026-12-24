@@ -1,15 +1,7 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
 import { Wallet } from "lucide";
-import {
-  createMemo,
-  createSignal,
-  Errored,
-  For,
-  Loading,
-  onCleanup,
-  Show,
-} from "solid-js";
+import { createMemo, Errored, For, Loading, Show } from "solid-js";
 import { z } from "zod";
 import {
   CapMeters,
@@ -31,6 +23,7 @@ import { Segmented } from "../../components/ui/segmented.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { overviewQuery } from "../../lib/api.ts";
 import { useRetry } from "../../lib/retry.ts";
+import { useSearchText } from "../../lib/search-text.ts";
 import { m } from "../../paraglide/messages.js";
 
 const scopes = ["all", "project", "group"] as const;
@@ -54,27 +47,16 @@ function BudgetsPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const overview = useQuery(() => overviewQuery());
-  const filter = (change: Record<string, unknown>) =>
-    navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
-  const [typed, setTyped] = createSignal(() => search().q ?? "");
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
-  const onSearch = (value: string) => {
-    setTyped(value);
-    clearTimeout(timer);
-    timer = setTimeout(
-      () =>
-        navigate({
-          search: (prev) => ({
-            ...prev,
-            q: value.trim() || undefined,
-            page: 1,
-          }),
-          replace: true,
-        }),
-      250,
-    );
-  };
+  const filter = (change: Record<string, unknown>, replace = false) =>
+    navigate({
+      search: (prev) => ({ ...prev, page: 1, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  const searchText = useSearchText(
+    () => search().q,
+    (q) => filter({ q }, true),
+  );
 
   const all = createMemo(() =>
     overview.data.caps
@@ -101,8 +83,7 @@ function BudgetsPage() {
   const filtered = () =>
     Boolean(search().q) || search().scope !== "all" || search().level !== "all";
   const clearFilters = () => {
-    setTyped("");
-    clearTimeout(timer);
+    searchText.clear();
     filter({ q: undefined, scope: undefined, level: undefined });
   };
 
@@ -126,8 +107,8 @@ function BudgetsPage() {
       >
         <SearchInput
           label={m.budgets_search()}
-          value={typed()}
-          onInput={onSearch}
+          value={searchText.text()}
+          onInput={searchText.onInput}
           class="max-sm:col-span-2 sm:w-52"
         />
         <Segmented
@@ -147,15 +128,15 @@ function BudgetsPage() {
           <ErrorCard error={error()} retry={() => retry(reset)} />
         )}
       >
-        <Card>
-          <CardHeader
-            title={m.caps_title()}
-            subtitle={m.caps_summary({
-              reached: all().filter(isReached).length,
-              total: all().length,
-            })}
-          />
-          <Loading fallback={<Skeleton class="mx-5 mb-5 h-96 rounded-lg" />}>
+        <Loading fallback={<Skeleton class="h-96 rounded-card" />}>
+          <Card>
+            <CardHeader
+              title={m.caps_title()}
+              subtitle={m.caps_summary({
+                reached: all().filter(isReached).length,
+                total: all().length,
+              })}
+            />
             <Show
               when={shown().length > 0}
               fallback={
@@ -188,13 +169,11 @@ function BudgetsPage() {
                 total={shown().length}
                 pageSize={pageSize}
                 page={pageNumber()}
-                onPage={(page) =>
-                  navigate({ search: (prev) => ({ ...prev, page }) })
-                }
+                onPage={(page) => filter({ page })}
               />
             </Show>
-          </Loading>
-        </Card>
+          </Card>
+        </Loading>
       </Errored>
     </Page>
   );

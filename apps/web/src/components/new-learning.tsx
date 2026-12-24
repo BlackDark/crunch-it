@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { Plus } from "lucide";
-import { createSignal, Loading, Show } from "solid-js";
+import { createSignal, Loading, onCleanup, Show } from "solid-js";
 import { groupsQuery, type Project } from "../lib/api.ts";
 import { useCreateLearning } from "../lib/learning-actions.ts";
 import { m } from "../paraglide/messages.js";
@@ -73,6 +73,10 @@ function Form(props: {
   const chosen = () =>
     owner() ?? (owners().length === 1 ? owners()[0]?.value : undefined);
   const [text, setText] = createSignal("");
+  let closed = false;
+  onCleanup(() => {
+    closed = true;
+  });
   const submit = () => {
     const value = chosen();
     if (!value || !ruleReady(text()) || create.isPending) return;
@@ -88,7 +92,9 @@ function Form(props: {
           : { scope: "project", projectId: Number(key), text: text() },
       )
       .then(
-        ({ id }) => props.onCreated(id),
+        ({ id }) => {
+          if (!closed) props.onCreated(id);
+        },
         () => {},
       );
   };

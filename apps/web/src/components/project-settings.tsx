@@ -1,14 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { ExternalLink, TriangleAlert } from "lucide";
-import {
-  createSignal,
-  Errored,
-  For,
-  Loading,
-  Match,
-  Show,
-  Switch,
-} from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
 import {
   type EffectiveSetting,
   type LayerSource,
@@ -16,10 +8,9 @@ import {
   projectSettingsQuery,
 } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
-import { useRetry } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
-import { ErrorState } from "./states.tsx";
+import { CardSection } from "./states.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -29,7 +20,6 @@ import { Skeleton } from "./ui/skeleton.tsx";
  * from. Read-only: settings change in the files linked at the bottom.
  */
 export function ProjectSettingsCard(props: { id: number }) {
-  const retry = useRetry();
   const settings = useQuery(() => projectSettingsQuery(props.id));
   return (
     <Card>
@@ -38,15 +28,9 @@ export function ProjectSettingsCard(props: { id: number }) {
         subtitle={m.settings_subtitle()}
         actions={<Badge>{m.settings_read_only()}</Badge>}
       />
-      <Errored
-        fallback={(error, reset) => (
-          <ErrorState error={error()} retry={() => retry(reset)} />
-        )}
-      >
-        <Loading fallback={<Skeleton class="mx-5 mb-5 h-72 rounded-lg" />}>
-          <SettingsBody settings={settings.data} />
-        </Loading>
-      </Errored>
+      <CardSection fallback={<Skeleton class="mx-5 mb-5 h-72 rounded-lg" />}>
+        <SettingsBody settings={settings.data} />
+      </CardSection>
     </Card>
   );
 }
