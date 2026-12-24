@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query";
-import { For, Loading, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import {
   type PrecisionRow,
   precisionQuery,
@@ -8,7 +8,7 @@ import {
 import { count } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { ShareBar } from "./model-costs.tsx";
-import { EmptyState } from "./states.tsx";
+import { CardSection, EmptyState } from "./states.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { Card, CardHeader } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -33,14 +33,14 @@ export function FindingPrecision(props: UsageWindow & { scope: string }) {
         subtitle={m.precision_subtitle({ scope: props.scope })}
         actions={<Badge tone="warning">{m.precision_experimental()}</Badge>}
       />
-      <Loading fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
+      <CardSection fallback={<Skeleton class="mx-5 mb-5 h-24 rounded-lg" />}>
         <Show
           when={precision.data.length > 0}
           fallback={<EmptyState title={m.precision_none()} />}
         >
           <PrecisionTable rows={precision.data} />
         </Show>
-      </Loading>
+      </CardSection>
       <p class="border-t border-line px-5 py-3 text-xs text-ink-3">
         {m.precision_caveat()}
       </p>

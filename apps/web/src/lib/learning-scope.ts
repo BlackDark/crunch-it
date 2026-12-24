@@ -6,8 +6,8 @@ export const ownerOf = (learning: Learning) =>
 
 /**
  * The Learnings that reach the chosen Project, its own and those of the
- * groups above it, and that match the search text. A Project the user can no
- * longer see filters nothing.
+ * groups above it, and that match the search text. Until the Projects have
+ * loaded, one of its own Learnings gives the Project's path.
  */
 export function scopeLearnings(
   all: Learning[],
@@ -15,12 +15,15 @@ export function scopeLearnings(
   filter: { project?: number; q?: string },
 ): Learning[] {
   const q = filter.q?.trim().toLowerCase();
-  const path = projects.find((p) => p.id === filter.project)?.path;
+  const path = (
+    projects.find((p) => p.id === filter.project) ??
+    all.find((l) => l.project?.id === filter.project)?.project
+  )?.path;
   return all.filter(
     (l) =>
-      (path === undefined ||
-        l.project?.path === path ||
-        (l.groupPath !== null && path.startsWith(`${l.groupPath}/`))) &&
+      (filter.project === undefined ||
+        l.project?.id === filter.project ||
+        (l.groupPath !== null && path?.startsWith(`${l.groupPath}/`))) &&
       (!q ||
         l.text.toLowerCase().includes(q) ||
         ownerOf(l).toLowerCase().includes(q)),

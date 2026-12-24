@@ -54,6 +54,7 @@ import {
   type LearningState,
   learningsQuery,
   type Project,
+  projectsQuery,
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { dateTime, relative } from "../../lib/format.ts";
@@ -108,8 +109,9 @@ const expiresAt = (created: string) =>
 function LearningsPage() {
   const retry = useRetry();
   const learnings = useQuery(() => learningsQuery());
+  const search = Route.useSearch();
   // Only the Project filter and New Learning need these: they never hold the page.
-  const projects = useProjectFilter(() => undefined);
+  const projects = useProjectFilter(() => search().project);
   const header = () => <LearningsHeader projects={projects.projects()} />;
   return (
     <Page class="lg:flex lg:h-dvh lg:flex-col lg:pb-6">
@@ -132,7 +134,11 @@ function LearningsPage() {
             </>
           }
         >
-          <Body all={learnings.data} projects={projects.projects()} />
+          <Body
+            all={learnings.data}
+            projects={projects.projects()}
+            project={projects.id()}
+          />
         </Loading>
       </Errored>
     </Page>
@@ -154,19 +160,32 @@ function LearningsHeader(props: { projects: Project[] }) {
   );
 }
 
-function Body(props: { all: Learning[]; projects: Project[] }) {
+function Body(props: {
+  all: Learning[];
+  projects: Project[];
+  /** The Project filter; one the user can no longer see filters nothing. */
+  project: number | undefined;
+}) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  /** The Project filter; one the user can no longer see filters nothing. */
-  const project = createMemo(() =>
-    props.projects.find((p) => p.id === search().project),
-  );
-  const scoped = createMemo(() =>
-    scopeLearnings(props.all, props.projects, {
-      project: search().project,
+  const filter = (change: Record<string, unknown>, replace = false) =>
+    navigate({
+      search: (prev) => ({ ...prev, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  const projects = useQuery(() => projectsQuery());
+  const scoped = createMemo(() => {
+    const project = props.project;
+    // Only the Projects tell which groups are above one without Learnings of
+    // its own, so that case waits for them, or shows why they are missing.
+    const known =
+      project === undefined || props.all.some((l) => l.project?.id === project);
+    return scopeLearnings(props.all, known ? props.projects : projects.data, {
+      project,
       q: search().q,
-    }),
-  );
+    });
+  });
   const counts = createMemo(() => {
     const out: Record<Filter, number> = {
       pending: 0,
@@ -182,7 +201,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
     return out;
   });
   /** A search or Project filter, which the state tabs' counts already reflect. */
-  const filtered = () => Boolean(search().q || project());
+  const filtered = () => Boolean(search().q || props.project !== undefined);
   const visible = createMemo(() =>
     scoped().filter(
       (l) => search().state === "all" || l.state === search().state,
@@ -192,15 +211,13 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
     props.all.find((l) => l.id === search().id),
   );
 
-  const select = (id: number | undefined) =>
-    navigate({ search: (prev) => ({ ...prev, id }) });
   let list: HTMLUListElement | undefined;
   const move = (step: number) => {
     const items = visible();
     const index = items.findIndex((l) => l.id === search().id);
     const next = items[Math.min(items.length - 1, Math.max(0, index + step))];
     if (!next) return;
-    select(next.id);
+    filter({ id: next.id });
     list?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
   };
 
@@ -232,32 +249,19 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
               <SearchInput
                 label={m.learnings_search()}
                 value={search().q ?? ""}
-                onInput={(value) =>
-                  navigate({
-                    search: (prev) => ({ ...prev, q: value || undefined }),
-                    replace: true,
-                  })
-                }
+                onInput={(value) => filter({ q: value || undefined }, true)}
                 class="min-w-0 flex-1"
               />
               <ProjectSelect
                 projects={props.projects}
-                value={project()?.id}
-                onChange={(id) =>
-                  navigate({
-                    search: (prev) => ({ ...prev, project: id }),
-                  })
-                }
+                value={props.project}
+                onChange={(id) => filter({ project: id })}
                 class="w-40 shrink-0"
               />
             </div>
             <Tabs
               value={search().state}
-              onChange={(value) =>
-                navigate({
-                  search: (prev) => ({ ...prev, state: value as Filter }),
-                })
-              }
+              onChange={(value) => filter({ state: value })}
             >
               <Tabs.List
                 aria-label={m.learnings_title()}
@@ -303,7 +307,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                     icon={filtered() ? SearchX : NotebookPen}
                     title={
                       filtered()
-                        ? search().q && !project()
+                        ? search().q && props.project === undefined
                           ? m.learnings_none_search({ q: search().q ?? "" })
                           : m.learnings_none()
                         : search().state === "pending"
@@ -316,13 +320,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                         size="sm"
                         class="mt-4"
                         onClick={() =>
-                          navigate({
-                            search: (prev) => ({
-                              ...prev,
-                              q: undefined,
-                              project: undefined,
-                            }),
-                          })
+                          filter({ q: undefined, project: undefined })
                         }
                       >
                         {m.filters_clear()}
@@ -339,11 +337,7 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
                         size="sm"
                         variant="secondary"
                         class="mt-4"
-                        onClick={() =>
-                          navigate({
-                            search: (prev) => ({ ...prev, state: "all" }),
-                          })
-                        }
+                        onClick={() => filter({ state: "all" })}
                       >
                         {m.learnings_show_all({ count: counts().all })}
                       </Button>
@@ -421,7 +415,12 @@ function Body(props: { all: Learning[]; projects: Project[] }) {
               />
             }
           >
-            {(learning) => <Detail learning={learning()} />}
+            {(learning) => (
+              // Each Learning gets its own draft, messages and errors.
+              <Show when={learning().id} keyed>
+                <Detail learning={learning()} />
+              </Show>
+            )}
           </Show>
         </Card>
       </div>
@@ -433,17 +432,12 @@ function Detail(props: { learning: Learning }) {
   const action = useLearningAction();
   const edit = useEditLearning();
   const learning = () => props.learning;
-  // The last restore, for the Learning it was started from.
   const [restored, setRestored] = createSignal<{
-    learningId: number;
     restored: number;
     overCap: number;
   }>();
-  // The rule being edited; a new selection ends the edit.
-  const [draft, setDraft] = createSignal<string | undefined>(() => {
-    void learning().id;
-    return undefined;
-  });
+  /** The rule being edited. */
+  const [draft, setDraft] = createSignal<string>();
   // Each Edit or Cancel starts a new session.
   let session = 0;
   const startEdit = () => {
@@ -452,6 +446,7 @@ function Detail(props: { learning: Learning }) {
   };
   const cancelEdit = () => {
     session++;
+    edit.reset();
     setDraft(undefined);
   };
   const save = () => {
@@ -681,18 +676,12 @@ function Detail(props: { learning: Learning }) {
               resetId={resetId()}
               project={ownerOf(learning())}
               canEdit={learning().canEdit}
-              onRestored={(result) =>
-                setRestored({ learningId: learning().id, ...result })
-              }
+              onRestored={setRestored}
             />
           )}
         </Show>
         {/* Outside the note: the Learning is active once its reset is restored. */}
-        <Show
-          when={
-            restored()?.learningId === learning().id ? restored() : undefined
-          }
-        >
+        <Show when={restored()}>
           {(result) => (
             <p role="status" class="mt-4 max-w-3xl text-sm text-ink-2">
               {result().overCap > 0

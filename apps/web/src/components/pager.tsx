@@ -1,5 +1,6 @@
+import type { UseQueryResult } from "@tanstack/solid-query";
 import { ChevronLeft, ChevronRight } from "lucide";
-import { Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { count } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
@@ -7,6 +8,28 @@ import { Button } from "./ui/button.tsx";
 
 /** Rows per page of the lists paged in the browser, as the server pages the rest. */
 export const pageSize = 25;
+
+/**
+ * Leaves a page past the end, from an old link or a list that shrank: its
+ * empty answer would read as an empty list. A stale answer waits for the new
+ * one, since the list may have grown.
+ */
+export function useFirstPageWhenPast(
+  page: () => number,
+  list: UseQueryResult<{ rows: unknown[] }>,
+  goFirst: () => void,
+) {
+  createEffect(
+    () =>
+      page() > 1 &&
+      list.isSuccess &&
+      !list.isStale &&
+      list.data.rows.length === 0,
+    (past) => {
+      if (past) goFirst();
+    },
+  );
+}
 
 /** "26–50 of 230" with previous and next; hidden when one page holds all. */
 export function Pager(props: {

@@ -1,12 +1,12 @@
+import type { JSX } from "@solidjs/web";
 import { useQueryClient } from "@tanstack/solid-query";
 import { Link, useRouter } from "@tanstack/solid-router";
 import type { IconNode } from "lucide";
 import { CircleAlert, ExternalLink, FolderSearch, SearchX } from "lucide";
-import type { ParentProps } from "solid-js";
-import { Show } from "solid-js";
+import { Errored, Loading, type ParentProps, Show } from "solid-js";
 import { ApiError } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
-import { retryPage } from "../lib/retry.ts";
+import { retryPage, useRetry } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { Page } from "./page.tsx";
@@ -98,10 +98,32 @@ export function ErrorCard(props: { error: unknown; retry: () => void }) {
   );
 }
 
-/** Whether an error is a 404: hidden and missing read the same. */
+/**
+ * A card's content that reads its own data: while that loads or after it
+ * fails, the card's heading and the rest of the page stay.
+ */
+export function CardSection(props: ParentProps<{ fallback: JSX.Element }>) {
+  const retry = useRetry();
+  return (
+    <Errored
+      fallback={(error, reset) => (
+        <ErrorState error={error()} retry={() => retry(reset)} />
+      )}
+    >
+      <Loading fallback={props.fallback}>{props.children}</Loading>
+    </Errored>
+  );
+}
+
+/**
+ * Whether a record is missing: hidden ones answer 404 too, and an id that
+ * cannot be one, such as "abc" in the address, answers 400.
+ */
 export const isNotFound = (error: unknown) =>
   error instanceof ApiError &&
-  (error.status === 404 || error.message === "not found");
+  (error.status === 404 ||
+    error.status === 400 ||
+    error.message === "not found");
 
 /** A page or record that does not exist, or that the user cannot see; the title can name it. */
 export function NotFoundCard(props: { title: string }) {

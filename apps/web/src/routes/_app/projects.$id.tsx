@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { createSignal, For, Loading, Show } from "solid-js";
+import { createSignal, Errored, For, Loading, Show } from "solid-js";
 import { CapMeters } from "../../components/cap-meter.tsx";
 import { ChangeRequestTable } from "../../components/change-request-table.tsx";
 import { DetailPage } from "../../components/detail.tsx";
@@ -10,7 +10,12 @@ import { ArrowLink, BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectSettingsCard } from "../../components/project-settings.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats, StatsSkeleton } from "../../components/stat.tsx";
-import { EmptyLine, ForgeLink } from "../../components/states.tsx";
+import {
+  CardSection,
+  EmptyLine,
+  ErrorCard,
+  ForgeLink,
+} from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import {
@@ -24,6 +29,7 @@ import {
 } from "../../lib/api.ts";
 import { compact, cost, count, usdHeadline } from "../../lib/format.ts";
 import { window } from "../../lib/range.ts";
+import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/projects/$id")({
@@ -55,6 +61,7 @@ function ProjectPage() {
 }
 
 function ProjectBody(props: { id: number }) {
+  const retry = useRetry();
   const project = useQuery(() => projectQuery(props.id));
   const range = window("30");
   const usage = useQuery(() =>
@@ -89,21 +96,27 @@ function ProjectBody(props: { id: number }) {
 
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
-      <Loading fallback={<StatsSkeleton />}>
-        <Stats>
-          <Stat
-            label={m.project_spend_title()}
-            value={cost(
-              total()?.cost_usd ?? 0,
-              total()?.cost_is_lower_bound ?? false,
-              usdHeadline,
-            )}
-          />
-          <Stat label={m.col_runs()} value={count(runs())} />
-          <Stat label={m.col_tokens()} value={compact(tokens())} />
-          <Stat label={m.col_findings()} value={count(findings())} />
-        </Stats>
-      </Loading>
+      <Errored
+        fallback={(error, reset) => (
+          <ErrorCard error={error()} retry={() => retry(reset)} />
+        )}
+      >
+        <Loading fallback={<StatsSkeleton />}>
+          <Stats>
+            <Stat
+              label={m.project_spend_title()}
+              value={cost(
+                total()?.cost_usd ?? 0,
+                total()?.cost_is_lower_bound ?? false,
+                usdHeadline,
+              )}
+            />
+            <Stat label={m.col_runs()} value={count(runs())} />
+            <Stat label={m.col_tokens()} value={compact(tokens())} />
+            <Stat label={m.col_findings()} value={count(findings())} />
+          </Stats>
+        </Loading>
+      </Errored>
       <Card id="caps" class="scroll-mt-6">
         <CardHeader title={m.caps_title()} />
         {/* From 1024px the Project's and its groups' caps sit side by side. */}
@@ -147,7 +160,7 @@ function ProjectBody(props: { id: number }) {
             </ArrowLink>
           }
         />
-        <Loading fallback={<Skeleton class="mx-5 mb-5 h-64 rounded-lg" />}>
+        <CardSection fallback={<Skeleton class="mx-5 mb-5 h-64 rounded-lg" />}>
           <Show
             when={changes.data.rows.length > 0}
             fallback={<EmptyLine>{m.cr_none()}</EmptyLine>}
@@ -165,7 +178,7 @@ function ProjectBody(props: { id: number }) {
               }}
             />
           </Show>
-        </Loading>
+        </CardSection>
       </Card>
       <ModelBreakdown
         since={range.since}

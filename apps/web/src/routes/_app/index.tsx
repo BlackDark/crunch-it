@@ -17,6 +17,7 @@ import { QueueFigures } from "../../components/queue-figures.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { Stat, Stats, StatsSkeleton } from "../../components/stat.tsx";
 import {
+  CardSection,
   EmptyState,
   ErrorCard,
   InlineError,
@@ -147,7 +148,7 @@ function OverviewBody() {
     const reached = caps().filter(isReached).length;
     return reached > 0
       ? m.caps_summary({ reached, total: caps().length })
-      : m.caps_summary_none({ total: caps().length });
+      : m.caps_summary_none({ count: caps().length });
   };
   const maxProject = () =>
     Math.max(0, ...overview.data.monthByProject.map((p) => p.costUsd));
@@ -204,7 +205,11 @@ function OverviewBody() {
             <CardHeader
               title={m.spend_title()}
               subtitle={m.spend_subtitle()}
-              actions={<ArrowLink to="/usage">{m.nav_usage()}</ArrowLink>}
+              actions={
+                <ArrowLink to="/usage" search={{ range: "month" }}>
+                  {m.nav_usage()}
+                </ArrowLink>
+              }
             />
             <Show
               when={overview.data.monthByProject.length > 0}
@@ -437,7 +442,7 @@ function PendingLearnings() {
           </ArrowLink>
         }
       />
-      <Loading
+      <CardSection
         fallback={
           <div class="grid gap-3 px-5 pb-5">
             <Skeleton class="h-16" />
@@ -514,7 +519,7 @@ function PendingLearnings() {
             {m.pending_more({ count: pending().length - 6 })}
           </Link>
         </Show>
-      </Loading>
+      </CardSection>
     </Card>
   );
 }

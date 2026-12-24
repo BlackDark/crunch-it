@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute } from "@tanstack/solid-router";
-import { createSignal, Errored, Loading, onCleanup, Show } from "solid-js";
+import { Errored, Loading, Show } from "solid-js";
 import { z } from "zod";
 import {
   AuthorNotice,
@@ -15,6 +15,7 @@ import {
   RangeFilter,
   SilentSkipsToggle,
 } from "../../components/page.tsx";
+import { useFirstPageWhenPast } from "../../components/pager.tsx";
 import {
   ProjectSelect,
   useProjectFilter,
@@ -37,6 +38,7 @@ import { shortDay } from "../../lib/format.ts";
 import { changeRequestStateLabel } from "../../lib/labels.ts";
 import { ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
+import { useSearchText } from "../../lib/search-text.ts";
 import { m } from "../../paraglide/messages.js";
 
 const states = [
@@ -91,27 +93,22 @@ function ChangeRequestsPage() {
   });
   const list = useQuery(() => changeRequestsQuery(query()));
   // Every filter starts again on the first page.
-  const filter = (change: Record<string, unknown>) =>
-    navigate({ search: (prev) => ({ ...prev, ...change, page: 1 }) });
-  const [typed, setTyped] = createSignal(() => search().q ?? "");
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
-  const onSearch = (value: string) => {
-    setTyped(value);
-    clearTimeout(timer);
-    timer = setTimeout(
-      () =>
-        navigate({
-          search: (prev) => ({
-            ...prev,
-            q: value.trim() || undefined,
-            page: 1,
-          }),
-          replace: true,
-        }),
-      250,
-    );
-  };
+  const filter = (change: Record<string, unknown>, replace = false) =>
+    navigate({
+      search: (prev) => ({ ...prev, page: 1, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  const searchText = useSearchText(
+    () => search().q,
+    (q) => filter({ q }, true),
+  );
+
+  useFirstPageWhenPast(
+    () => search().page,
+    list,
+    () => filter({}, true),
+  );
 
   const filtered = () =>
     Boolean(
@@ -128,8 +125,7 @@ function ChangeRequestsPage() {
     projects.id() === undefined &&
     !author();
   const clearFilters = () => {
-    setTyped("");
-    clearTimeout(timer);
+    searchText.clear();
     filter({
       q: undefined,
       state: undefined,
@@ -152,8 +148,9 @@ function ChangeRequestsPage() {
       >
         <SearchInput
           label={m.cr_search()}
-          value={typed()}
-          onInput={onSearch}
+          value={searchText.text()}
+          onInput={searchText.onInput}
+          maxLength={200}
           class="sm:w-52"
         />
         <Select
@@ -224,9 +221,7 @@ function ChangeRequestsPage() {
                 <ChangeRequestTable
                   page={list.data}
                   pageNumber={search().page}
-                  onPage={(page) =>
-                    navigate({ search: (prev) => ({ ...prev, page }) })
-                  }
+                  onPage={(page) => filter({ page })}
                   sort={query().sort}
                   dir={search().dir}
                   onSort={(sort, dir) => filter({ sort, dir })}
