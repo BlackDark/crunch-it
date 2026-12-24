@@ -64,6 +64,7 @@ import {
   useRestoreReset,
 } from "../../lib/learning-actions.ts";
 import { ownerOf, scopeLearnings } from "../../lib/learning-scope.ts";
+import { dayMs } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
 
@@ -102,7 +103,7 @@ const filterLabel: Record<Filter, () => string> = {
 /** Pending Learnings expire this many days after they are proposed. */
 const pendingDays = 30;
 const expiresAt = (created: string) =>
-  new Date(Date.parse(created) + pendingDays * 86_400_000).toISOString();
+  new Date(Date.parse(created) + pendingDays * dayMs).toISOString();
 
 function LearningsPage() {
   const retry = useRetry();
