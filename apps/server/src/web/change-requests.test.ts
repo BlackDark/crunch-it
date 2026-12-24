@@ -124,6 +124,20 @@ describe("changeRequestList", () => {
     ]);
   });
 
+  it("knows the total cost of a Change Request with a Run that made no model calls", async () => {
+    const e = await estate();
+    const [app] = e.projects as [VisibleProject];
+    const cr = await e.changeRequest(app);
+    await e.run(cr, "2026-12-02T10:00:00Z", [1]);
+    await e.run(cr, "2026-12-03T10:00:00Z", [], { state: "queued" });
+
+    const list = await changeRequestList(e.sql, e.projects, december);
+
+    expect(list.rows).toEqual([
+      expect.objectContaining({ totalCost: 1, totalIsLowerBound: false }),
+    ]);
+  });
+
   it("sorts and pages with equal costs in a stable order", async () => {
     const e = await estate();
     const [app] = e.projects as [VisibleProject];

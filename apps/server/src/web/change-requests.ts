@@ -150,7 +150,8 @@ export async function changeRequestList(
     ), totals as (
       select r.change_request_id as id, max(r.created_at) as last_run,
         coalesce(sum(mc.cost), 0)::float8 as total,
-        coalesce(bool_or(mc.cost is null), false) as unpriced
+        coalesce(bool_or(mc.cost is null) filter (where mc.id is not null), false)
+          as unpriced
       from run r left join model_call mc on mc.run_id = r.id
       where r.change_request_id in (select id from ranged) and ${counted}
       group by r.change_request_id
