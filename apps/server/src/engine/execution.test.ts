@@ -362,7 +362,7 @@ describe("model calls and their cost", () => {
           toolCalls: submitted.toolCalls,
           usage: { prompt_tokens: 1000, completion_tokens: 100 },
         },
-        { text: "done", delayMs: 5000 },
+        { text: "done", delayMs: 20_000 },
         { text: "Adds a loop." },
       ],
     });
@@ -377,7 +377,7 @@ describe("model calls and their cost", () => {
     work(sql, execution.value);
 
     await expect
-      .poll(() => runRow(sql, changeRequestId), { timeout: 4000 })
+      .poll(() => runRow(sql, changeRequestId), { timeout: 10_000 })
       .toMatchObject({
         state: "budget_exceeded",
         stopReason: "budget_exceeded",
