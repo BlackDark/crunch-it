@@ -1,25 +1,61 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query";
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from "@tanstack/solid-query";
 import {
   changeLearning,
   createLearning,
   editLearning,
+  type Learning,
   type LearningAction,
   type NewLearning,
   promoteLearning,
   restoreReset,
 } from "./api.ts";
 
+const mutationKey = ["learnings"];
+
 /** A change to Learnings; afterwards the lists and counts are read again. */
 function useLearningChange<I, O>(change: (input: I) => Promise<O>) {
   const client = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["learnings"] }),
+      client.invalidateQueries({ queryKey: ["overview"] }),
+    ]);
   return useMutation(() => ({
-    mutationFn: change,
-    onSettled: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ["learnings"] }),
-        client.invalidateQueries({ queryKey: ["overview"] }),
-      ]),
+    mutationKey,
+    // Not in `onSettled`: the mutation cache no longer counts the change as
+    // pending there, while the page still shows the Learning as it was.
+    mutationFn: async (input: I) => {
+      try {
+        return await change(input);
+      } finally {
+        await refresh();
+      }
+    },
   }));
+}
+
+/**
+ * Whether a change to a Learning still runs, or one to the reset that
+ * disabled it, from any page of the app. The next one waits for it: the
+ * server keeps whichever write ends last, and a promoted Learning keeps its
+ * id, so a late change would reach its group.
+ */
+export function useIsChanging() {
+  const running = useMutationState(() => ({
+    filters: { mutationKey, status: "pending" },
+    select: (mutation) =>
+      mutation.state.variables as { id?: number; resetId?: number },
+  }));
+  return (learning: Pick<Learning, "id" | "resetId">) =>
+    running().some(
+      ({ id, resetId }) =>
+        id === learning.id ||
+        (resetId !== undefined && resetId === learning.resetId),
+    );
 }
 
 /** Accept, disable or enable a Learning. */
@@ -42,4 +78,6 @@ export const usePromoteLearning = () =>
   );
 
 export const useRestoreReset = () =>
-  useLearningChange((resetId: number) => restoreReset(resetId));
+  useLearningChange((input: { resetId: number }) =>
+    restoreReset(input.resetId),
+  );

@@ -63,6 +63,7 @@ import { focusMain, useRecoverFocus } from "../../lib/focus.ts";
 import { dateTime, relative } from "../../lib/format.ts";
 import {
   useEditLearning,
+  useIsChanging,
   useLearningAction,
   usePromoteLearning,
   useRestoreReset,
@@ -474,7 +475,9 @@ function Body(props: {
 function Detail(props: { learning: Learning }) {
   const action = useLearningAction();
   const edit = useEditLearning();
+  const isChanging = useIsChanging();
   const learning = () => props.learning;
+  const changing = () => isChanging(learning());
   const [restored, setRestored] = createSignal<{
     restored: number;
     overCap: number;
@@ -499,7 +502,7 @@ function Detail(props: { learning: Learning }) {
   };
   const save = () => {
     const text = draft();
-    if (text === undefined || !ruleReady(text) || edit.isPending) return;
+    if (text === undefined || !ruleReady(text) || changing()) return;
     // Only the session that saved closes; a later one keeps its draft.
     const saving = session;
     edit.mutate({ id: learning().id, text }).then(
@@ -629,10 +632,10 @@ function Detail(props: { learning: Learning }) {
                 type="submit"
                 variant="primary"
                 disabled={!ruleReady(draft() ?? "")}
-                inactive={edit.isPending}
+                inactive={changing()}
               >
                 <Icon icon={Check} />
-                {edit.isPending ? m.action_working() : m.action_save()}
+                {changing() ? m.action_working() : m.action_save()}
               </Button>
               <Button onClick={cancelEdit}>{m.action_cancel()}</Button>
             </div>
@@ -663,7 +666,7 @@ function Detail(props: { learning: Learning }) {
             >
               <Button
                 variant="primary"
-                inactive={action.isPending}
+                inactive={changing()}
                 onClick={() => run("accept")}
               >
                 <Icon icon={Check} />
@@ -681,7 +684,7 @@ function Detail(props: { learning: Learning }) {
                 variant={
                   learning().state === "pending" ? "secondary" : "danger"
                 }
-                inactive={action.isPending}
+                inactive={changing()}
                 onClick={() => run("disable")}
               >
                 <Icon icon={learning().state === "pending" ? X : Ban} />
@@ -699,7 +702,7 @@ function Detail(props: { learning: Learning }) {
             >
               <Button
                 variant="primary"
-                inactive={action.isPending}
+                inactive={changing()}
                 onClick={() => run("enable")}
               >
                 <Icon icon={Play} />
@@ -719,9 +722,13 @@ function Detail(props: { learning: Learning }) {
                 learning().scope === "project" && learning().state === "active"
               }
             >
-              <PromoteMenu learning={learning()} onPromoted={settle} />
+              <PromoteMenu
+                learning={learning()}
+                changing={changing()}
+                onPromoted={settle}
+              />
             </Show>
-            <Show when={action.isPending}>
+            <Show when={changing() && draft() === undefined}>
               <span class="text-sm text-ink-3">{m.action_working()}</span>
             </Show>
           </Show>
@@ -842,14 +849,18 @@ function Detail(props: { learning: Learning }) {
 }
 
 /** Moves an active Project Learning to a group above its Project. */
-function PromoteMenu(props: { learning: Learning; onPromoted: () => void }) {
+function PromoteMenu(props: {
+  learning: Learning;
+  changing: boolean;
+  onPromoted: () => void;
+}) {
   const [open, setOpen] = createSignal(false);
   const promote = usePromoteLearning();
   return (
     <DropdownMenu open={open()} onOpenChange={setOpen} gutter={6}>
       <DropdownMenu.Trigger class={buttonVariants({ variant: "secondary" })}>
         <Icon icon={FolderUp} />
-        {promote.isPending ? m.action_working() : m.action_promote()}
+        {m.action_promote()}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class={cn(menuContentClass, "min-w-64")}>
@@ -860,6 +871,7 @@ function PromoteMenu(props: { learning: Learning; onPromoted: () => void }) {
             <Loading fallback={<Skeleton class="mx-2.5 mb-2 h-7 rounded-md" />}>
               <PromoteTargets
                 learning={props.learning}
+                changing={props.changing}
                 onPick={(groupPath) =>
                   promote.mutate({ id: props.learning.id, groupPath }).then(
                     () => {
@@ -884,6 +896,7 @@ function PromoteMenu(props: { learning: Learning; onPromoted: () => void }) {
 
 function PromoteTargets(props: {
   learning: Learning;
+  changing: boolean;
   onPick: (groupPath: string) => void;
 }) {
   // Group roles are read from the Forge, so only once the menu opens.
@@ -898,7 +911,7 @@ function PromoteTargets(props: {
     >
       {(group) => (
         <DropdownMenu.Item
-          disabled={!group().canEdit}
+          disabled={!group().canEdit || props.changing}
           onSelect={() => props.onPick(group().path)}
           class={cn(menuItemClass, "font-mono text-[13px]")}
         >
@@ -921,6 +934,10 @@ function ResetNote(props: {
   onRestored: (result: { restored: number; overCap: number }) => void;
 }) {
   const restore = useRestoreReset();
+  const learnings = useQuery(() => learningsQuery());
+  const isChanging = useIsChanging();
+  const changing = () =>
+    learnings.data.some((l) => l.resetId === props.resetId && isChanging(l));
   return (
     <div class="mt-4 max-w-3xl rounded-xl bg-raised/60 p-4 text-sm ring-1 ring-line">
       <p class="flex items-start gap-2 text-ink-2">
@@ -931,9 +948,11 @@ function ResetNote(props: {
         <Button
           size="sm"
           class="mt-3"
-          inactive={restore.isPending}
+          inactive={changing()}
           onClick={() =>
-            restore.mutate(props.resetId).then(props.onRestored, () => {})
+            restore
+              .mutate({ resetId: props.resetId })
+              .then(props.onRestored, () => {})
           }
         >
           {restore.isPending ? m.action_working() : m.action_restore_reset()}
