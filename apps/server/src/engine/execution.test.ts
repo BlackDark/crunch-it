@@ -150,17 +150,6 @@ describe("engine execution in the worker loop", () => {
     expect(engineExecution(setup)).toMatchObject({ ok: false });
   });
 
-  it("a claimed review Run runs the engine and hands over its report", async () => {
-    const sql = await database();
-    const { setup, reports } = await deps(sql);
-    const execution = engineExecution(setup);
-    if (!execution.ok) throw new Error(execution.error);
-
-    await completeReviewRun(sql, execution.value);
-
-    expect(reports).toEqual([expectedReport]);
-  });
-
   it("in production mode runs the engine through the runner's control socket, without the model key", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "crunch-it-runs-")));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));

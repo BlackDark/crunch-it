@@ -33,12 +33,6 @@ describe("verdict", () => {
     ).toBe("reviewed");
   });
 
-  it("reviews instead of requesting changes where the Forge cannot", () => {
-    expect(
-      verdict({ ...policy, canRequestChanges: false, open: ["critical"] }),
-    ).toBe("reviewed");
-  });
-
   it("approves only when approval is allowed", () => {
     expect(verdict({ ...policy, open: [] })).toBe("approved");
     expect(verdict({ ...policy, mayApprove: false, open: [] })).toBe(
@@ -46,7 +40,7 @@ describe("verdict", () => {
     );
   });
 
-  it("never approves past a blocking Finding, even where the Forge cannot request changes", () => {
+  it("reviews, and never approves, past a blocking Finding where the Forge cannot request changes", () => {
     expect(
       verdict({ ...policy, canRequestChanges: false, open: ["critical"] }),
     ).toBe("reviewed");
