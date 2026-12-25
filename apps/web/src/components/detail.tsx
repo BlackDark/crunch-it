@@ -49,7 +49,6 @@ export function DetailPage(
     /** The page's name until its record is read. */
     title: string;
     notFound: string;
-    /** Stands in for what the page starts with. */
     skeleton?: JSX.Element;
   }>,
 ) {
