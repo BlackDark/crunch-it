@@ -106,6 +106,10 @@ const pendingDays = 30;
 const expiresAt = (created: string) =>
   new Date(Date.parse(created) + pendingDays * dayMs).toISOString();
 
+/** The list beside the selected Learning, filling the height from 1024px. */
+const columnsClass =
+  "grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6";
+
 function LearningsPage() {
   const retry = useRetry();
   const learnings = useQuery(() => learningsQuery());
@@ -127,9 +131,9 @@ function LearningsPage() {
           fallback={
             <>
               {header()}
-              <div class="grid gap-4 lg:grid-cols-[26rem_1fr]">
-                <Skeleton class="h-[60dvh] rounded-card" />
-                <Skeleton class="h-[60dvh] rounded-card max-lg:hidden" />
+              <div class={columnsClass}>
+                <Skeleton class="rounded-card max-lg:h-[60dvh]" />
+                <Skeleton class="rounded-card max-lg:hidden" />
               </div>
             </>
           }
@@ -238,13 +242,13 @@ function Body(props: {
           </BackLink>
         </div>
       </Show>
-      <div class="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(22rem,28rem)_1fr] lg:gap-6">
+      <div class={columnsClass}>
         <Card
           class={cn("flex min-h-0 flex-col overflow-hidden", {
             "max-lg:hidden": selected() !== undefined,
           })}
         >
-          <div class="grid gap-3 border-b border-line p-3">
+          <div class="grid grid-cols-1 gap-3 border-b border-line p-3">
             <div class="flex gap-2">
               <SearchInput
                 label={m.learnings_search()}

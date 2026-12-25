@@ -52,11 +52,11 @@ function OverviewSkeleton() {
   return (
     <div class="grid grid-cols-1 gap-4 lg:gap-6">
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
-        <Skeleton class="h-64 rounded-card lg:col-span-8" />
-        <Skeleton class="h-64 rounded-card lg:col-span-4" />
+        <Skeleton class="h-64 rounded-card lg:col-span-8 lg:h-[332px]" />
+        <Skeleton class="h-64 rounded-card lg:col-span-4 lg:h-[332px]" />
       </div>
-      <StatsSkeleton />
-      <Skeleton class="h-[360px] rounded-card" />
+      <StatsSkeleton notes />
+      <Skeleton class="h-[308px] rounded-card sm:h-[368px]" />
     </div>
   );
 }
@@ -77,7 +77,8 @@ function OverviewPage() {
         <Loading
           fallback={
             <>
-              <PageHeader title={m.overview_title()} />
+              {/* The subtitle's line stays empty, so nothing moves once it fills. */}
+              <PageHeader title={m.overview_title()} subtitle={"\u00a0"} />
               <OverviewSkeleton />
             </>
           }
@@ -183,7 +184,11 @@ function OverviewBody() {
           <Stat
             label={m.stat_pending()}
             value={count(overview.data.pendingLearnings)}
-            note={m.stat_pending_hint()}
+            note={
+              overview.data.pendingLearnings > 0
+                ? m.stat_pending_hint()
+                : undefined
+            }
           />
         </Link>
       </Stats>
@@ -284,7 +289,7 @@ function OverviewBody() {
                 </Show>
               }
             />
-            <div class="flex-1 divide-y divide-line px-5">
+            <div class="flex-1 divide-y divide-line px-5 pb-2">
               <For
                 each={caps().slice(0, 3)}
                 keyed={(status) => `${status.scope}:${status.name}`}

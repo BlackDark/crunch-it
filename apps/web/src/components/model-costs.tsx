@@ -145,7 +145,7 @@ export function ModelCostView(props: {
               return (
                 <tbody class="border-b border-line tabular last:border-b-0">
                   <tr class="transition-colors hover:bg-raised/50">
-                    <td class="max-w-[22rem] py-2.5 pr-3 pl-3">
+                    <td class="w-full max-w-0 min-w-32 py-2.5 pr-3 pl-3">
                       <button
                         type="button"
                         class="flex max-w-full items-center gap-1.5 rounded-md px-2 py-0.5 text-left hover:text-accent-ink"
@@ -190,7 +190,7 @@ export function ModelCostView(props: {
                     <td class="px-3 py-2.5 text-right max-lg:hidden">
                       <ShareBar share={share(row())} />
                     </td>
-                    <td class="py-2.5 pr-5 pl-3 text-right font-medium">
+                    <td class="py-2.5 pr-5 pl-3 text-right font-medium whitespace-nowrap">
                       <span class={cn(unpriced(row()) && "text-ink-3")}>
                         {cost(row().cost_usd, row().cost_is_lower_bound)}
                       </span>
@@ -205,7 +205,7 @@ export function ModelCostView(props: {
                         <tr class="bg-raised/30 text-ink-2">
                           <td
                             class={cn(
-                              "max-w-[22rem] truncate py-2 pr-3 pl-12",
+                              "w-full max-w-0 min-w-32 truncate py-2 pr-3 pl-12",
                               other() === "model" && "font-mono text-[13px]",
                             )}
                           >
@@ -223,7 +223,7 @@ export function ModelCostView(props: {
                           <td class="px-3 py-2 text-right max-lg:hidden">
                             <ShareBar share={share(pair())} />
                           </td>
-                          <td class="py-2 pr-5 pl-3 text-right">
+                          <td class="py-2 pr-5 pl-3 text-right whitespace-nowrap">
                             {cost(pair().cost_usd, pair().cost_is_lower_bound)}
                           </td>
                         </tr>
@@ -284,7 +284,7 @@ export function ShareBar(props: {
             style={{ width: width() }}
           />
         </div>
-        <span class={cn("w-10", props.valueClass)}>
+        <span class={cn("w-10 text-right", props.valueClass)}>
           {percent(props.share ?? 0)}
         </span>
       </div>

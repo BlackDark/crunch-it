@@ -40,14 +40,28 @@ export function Stats(props: ParentProps<{ class?: string }>) {
   );
 }
 
-/** Four placeholder tiles matching {@link Stats}. */
-export function StatsSkeleton() {
+/** {@link Stats} with three tiles. */
+export const threeColumns = "sm:grid-cols-3 lg:grid-cols-3";
+
+/** Placeholder tiles matching {@link Stats}, with room for notes or not. */
+export function StatsSkeleton(props: {
+  notes?: boolean;
+  /** Three tiles, the last a row of its own on phones, instead of four. */
+  three?: boolean;
+}) {
+  const tile = () =>
+    cn(
+      "rounded-card",
+      props.notes ? "h-24 sm:h-[111px]" : "h-[76px] sm:h-[91px]",
+    );
   return (
-    <Stats>
-      <Skeleton class="h-[104px] rounded-card" />
-      <Skeleton class="h-[104px] rounded-card" />
-      <Skeleton class="h-[104px] rounded-card" />
-      <Skeleton class="h-[104px] rounded-card" />
+    <Stats class={props.three ? threeColumns : undefined}>
+      <Skeleton class={tile()} />
+      <Skeleton class={tile()} />
+      <Skeleton class={cn(tile(), props.three && "max-sm:col-span-2")} />
+      <Show when={!props.three}>
+        <Skeleton class={tile()} />
+      </Show>
     </Stats>
   );
 }

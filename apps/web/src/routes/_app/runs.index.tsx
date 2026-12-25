@@ -201,7 +201,7 @@ function RunLink(props: {
 
 function RunningRow(props: { run: RunningRun }) {
   return (
-    <li class="flex items-center gap-3 px-5 py-2.5">
+    <li class="flex items-center gap-x-3 gap-y-1 px-5 py-2.5 max-sm:flex-wrap">
       <RunLink
         run={props.run}
         details={
@@ -216,9 +216,10 @@ function RunningRow(props: { run: RunningRun }) {
             : []
         }
       />
-      <div class="shrink-0 text-right">
+      {/* Phones: a line of its own, so the title keeps the width. */}
+      <div class="shrink-0 text-right max-sm:flex max-sm:basis-full max-sm:items-center max-sm:justify-between">
         <RunStateBadge state={props.run.state} />
-        <div class="mt-1 text-xs text-ink-2 tabular">
+        <div class="mt-1 text-xs text-ink-2 tabular max-sm:mt-0">
           {props.run.elapsedMs === null ? "" : duration(props.run.elapsedMs)}
           {" · "}
           {m.runs_so_far({
@@ -373,7 +374,7 @@ function FinishedRuns() {
         <Button
           variant="secondary"
           aria-pressed={search().attention ? "true" : "false"}
-          class="col-span-2 aria-pressed:bg-critical/10 aria-pressed:ring-critical/30"
+          class="max-sm:basis-full! aria-pressed:bg-critical/10 aria-pressed:ring-critical/30"
           onClick={() =>
             filter({
               attention: search().attention ? undefined : true,
@@ -407,6 +408,7 @@ function FinishedRuns() {
           <Show when={actionable().length > 0}>
             <Button
               variant="secondary"
+              class="max-sm:basis-full!"
               disabled={acknowledge.isPending}
               onClick={() =>
                 acknowledge.mutate({
@@ -422,7 +424,7 @@ function FinishedRuns() {
           </Show>
           <InlineError
             error={acknowledge.isError ? acknowledge.error : undefined}
-            class="col-span-2"
+            class="max-sm:basis-full!"
           />
         </Show>
         <Select

@@ -44,6 +44,7 @@ function ProjectPage() {
     <DetailPage
       back={<BackLink to="/">{m.nav_overview()}</BackLink>}
       notFound={m.project_not_found()}
+      tiles
     >
       <PageHeader
         back={<BackLink to="/">{m.nav_overview()}</BackLink>}
@@ -120,7 +121,7 @@ function ProjectBody(props: { id: number }) {
       <Card id="caps" class="scroll-mt-6">
         <CardHeader title={m.caps_title()} />
         {/* From 1024px the Project's and its groups' caps sit side by side. */}
-        <div class="grid divide-y divide-line px-5 pb-2 lg:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] lg:gap-x-10 lg:divide-y-0">
+        <div class="grid grid-cols-1 divide-y divide-line px-5 pb-2 lg:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))] lg:gap-x-10 lg:divide-y-0">
           <For
             each={project.data.caps}
             keyed={(status) => `${status.scope}:${status.name}`}

@@ -46,7 +46,7 @@ export function QueueFigures(props: {
             </dt>
             <dd
               class={[
-                "truncate font-semibold tracking-tight tabular text-ink",
+                "truncate font-semibold tracking-tight max-sm:whitespace-normal tabular text-ink",
                 props.layout === "row"
                   ? "mt-1 text-base sm:text-xl"
                   : "text-lg",

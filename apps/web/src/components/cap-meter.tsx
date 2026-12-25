@@ -97,7 +97,7 @@ function MeterBar(props: { meter: Meter; name: string }) {
     <div>
       <div class="flex items-baseline justify-between gap-3 text-xs">
         <span class="text-ink-2">{label()}</span>
-        <span class="tabular text-ink-2">
+        <span class="text-right tabular text-ink-2">
           <span class="font-medium text-ink">{amount()}</span>
           <span
             class={cn(
