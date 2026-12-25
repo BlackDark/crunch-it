@@ -3,6 +3,7 @@ import { Errored, For, Loading, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import { useRetry } from "../lib/retry.ts";
 import { Page } from "./page.tsx";
+import { StatsSkeleton } from "./stat.tsx";
 import { ErrorCard, isNotFound, NotFoundCard } from "./states.tsx";
 import { Card } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
@@ -31,7 +32,12 @@ function DetailError(props: {
  * stays above, where the loaded page's heading puts it.
  */
 export function DetailPage(
-  props: ParentProps<{ back: JSX.Element; notFound: string }>,
+  props: ParentProps<{
+    back: JSX.Element;
+    notFound: string;
+    /** Whether the page starts with a row of figures. */
+    tiles?: boolean;
+  }>,
 ) {
   const retry = useRetry();
   return (
@@ -55,7 +61,12 @@ export function DetailPage(
               <Skeleton class="h-9 w-72 max-w-full rounded-md" />
               <Skeleton class="mt-2 mb-6 h-4 w-48 rounded-md" />
               <div class="grid gap-4 lg:gap-6">
-                <Skeleton class="h-24 rounded-card" />
+                <Show
+                  when={props.tiles}
+                  fallback={<Skeleton class="h-24 rounded-card" />}
+                >
+                  <StatsSkeleton />
+                </Show>
                 <Skeleton class="h-72 rounded-card" />
               </div>
             </>

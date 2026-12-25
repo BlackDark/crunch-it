@@ -427,10 +427,11 @@ export function AppShell(props: ParentProps) {
             <Link
               to={item.to}
               aria-current={active(item.to) ? "page" : undefined}
-              class={[
+              // A string: the router joins an array's classes with commas.
+              class={cn(
                 "relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium",
                 active(item.to) ? "text-accent-ink" : "text-ink-2",
-              ]}
+              )}
             >
               <span class="relative">
                 <Icon icon={item.icon} class="size-[22px]" />

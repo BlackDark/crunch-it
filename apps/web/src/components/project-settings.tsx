@@ -120,10 +120,10 @@ function SettingsBody(props: { settings: ProjectSettings }) {
                     href={file().url}
                     target="_blank"
                     rel="noreferrer"
-                    class="inline-flex items-center gap-1 font-medium text-accent-ink hover:underline"
+                    class="inline-flex min-w-0 items-center gap-1 font-medium wrap-anywhere text-accent-ink hover:underline"
                   >
                     {sourceLabel(file().source)}
-                    <Icon icon={ExternalLink} class="size-3" />
+                    <Icon icon={ExternalLink} class="size-3 shrink-0" />
                   </a>
                   <Show when={!file().found}>
                     <Badge>{m.settings_file_missing()}</Badge>

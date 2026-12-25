@@ -34,8 +34,9 @@ import {
   ProjectSelect,
   useProjectFilter,
 } from "../../components/project-filter.tsx";
+import { ProjectPath } from "../../components/project-path.tsx";
 import { SortHeader } from "../../components/sort-button.tsx";
-import { Stat, Stats } from "../../components/stat.tsx";
+import { Stat, Stats, StatsSkeleton } from "../../components/stat.tsx";
 import {
   EmptyState,
   ErrorCard,
@@ -180,7 +181,7 @@ function UsagePage() {
           value={author()}
           onChange={(value) => filter({ author: value })}
         />
-        <div class="col-span-2 flex items-center gap-2">
+        <div class="flex items-center gap-2 max-sm:basis-full! max-sm:flex-col max-sm:items-stretch max-sm:gap-1.5">
           <span
             class="shrink-0 text-xs font-medium text-ink-3"
             aria-hidden="true"
@@ -198,7 +199,7 @@ function UsagePage() {
               { value: "model", label: m.by_model() },
               { value: "purpose", label: m.by_purpose() },
             ]}
-            class="max-sm:flex max-sm:min-w-0 max-sm:flex-1 max-sm:[&>*]:flex-1 max-sm:[&>*]:px-1"
+            class="max-sm:flex max-sm:[&>*]:flex-auto"
           />
         </div>
       </FilterBar>
@@ -211,8 +212,8 @@ function UsagePage() {
         <Loading
           fallback={
             <div class="grid grid-cols-1 gap-4 lg:gap-6">
-              <Skeleton class="h-24 rounded-card" />
-              <Skeleton class="h-72 rounded-card" />
+              <StatsSkeleton />
+              <Skeleton class="h-[308px] rounded-card sm:h-[368px]" />
               <Skeleton class="h-96 rounded-card" />
             </div>
           }
@@ -403,7 +404,7 @@ function GroupHeader(props: {
       scope="colgroup"
       colspan={props.span}
       class={cn(
-        "border-b border-line px-3 pt-2.5 pb-1.5 text-center font-medium",
+        "border-b border-line px-3 pt-2.5 pb-1.5 text-center align-bottom font-medium",
         props.hidden,
       )}
     >
@@ -417,7 +418,10 @@ function PartHeader(props: { hidden: string; children: JSX.Element }) {
   return (
     <th
       scope="col"
-      class={cn("px-3 py-2.5 text-right font-medium", props.hidden)}
+      class={cn(
+        "px-3 py-2.5 text-right align-bottom font-medium",
+        props.hidden,
+      )}
     >
       {props.children}
     </th>
@@ -442,7 +446,7 @@ function UsageTable(props: {
     maxCost() > 0 ? Math.max(1, (row.cost_usd / maxCost()) * 100) : 0;
   const hasCommands = () => props.rows.some((row) => row.commands > 0);
   const keyCell = (row: UsageRow) =>
-    props.by === "day" ? shortDay(row.key) : row.key;
+    props.by === "day" ? shortDay(row.key) : <ProjectPath path={row.key} />;
   const keyFont = () =>
     props.by === "day" ? "font-sans tabular" : "font-mono text-[13px]";
   const sorted = createMemo(() => {
@@ -481,7 +485,7 @@ function UsageTable(props: {
       class={cn(
         key === "key" && "pl-5",
         key === "cost" && "pr-5",
-        rowSpan > 1 && "align-bottom",
+        "align-bottom",
         align === "right" ? "text-right" : "text-left",
       )}
       onClick={() =>
@@ -525,12 +529,12 @@ function UsageTable(props: {
           {(row) => (
             <li class="px-5 py-3">
               <div class="flex items-baseline justify-between gap-3">
-                <span class={cn("truncate", keyFont())}>
+                <span class={cn("min-w-0 truncate", keyFont())}>
                   <KeyLink id={props.projectIds?.get(row().key)}>
                     {keyCell(row())}
                   </KeyLink>
                 </span>
-                <span class="text-sm font-semibold tabular">
+                <span class="shrink-0 text-sm font-semibold whitespace-nowrap tabular">
                   {cost(row().cost_usd, row().cost_is_lower_bound)}
                 </span>
               </div>
@@ -599,9 +603,11 @@ function UsageTable(props: {
             <For each={shown()} keyed={(row) => row.key}>
               {(row) => (
                 <tr class="transition-colors hover:bg-raised/50">
+                  {/* The key takes the room the other columns leave, so the
+                      table never scrolls sideways. */}
                   <td
                     class={cn(
-                      "max-w-[22rem] truncate py-2.5 pr-3 pl-5",
+                      "w-full max-w-0 min-w-52 truncate py-2.5 pr-3 pl-5",
                       keyFont(),
                     )}
                     title={row().key}
@@ -658,7 +664,7 @@ function UsageTable(props: {
                           style={{ width: `${share(row())}%` }}
                         />
                       </div>
-                      <span class="w-24">
+                      <span class="min-w-20 whitespace-nowrap">
                         {cost(row().cost_usd, row().cost_is_lower_bound)}
                       </span>
                     </div>

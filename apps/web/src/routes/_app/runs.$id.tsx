@@ -211,11 +211,12 @@ function RunBody() {
                 <For each={run.data.findings} keyed={(f) => f.id}>
                   {(finding) => (
                     <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-2.5 text-sm">
+                      {/* On phones the title wraps beside the badge, the rest below. */}
                       <SeverityBadge severity={finding().severity} />
                       <Show
                         when={finding().title}
                         fallback={
-                          <span class="min-w-0 flex-1 truncate text-ink-3 italic">
+                          <span class="min-w-0 flex-1 text-ink-3 italic wrap-anywhere max-sm:basis-[calc(100%-6rem)] sm:truncate sm:pr-0.5">
                             {m.finding_untitled({
                               category: finding().category,
                             })}
@@ -223,12 +224,18 @@ function RunBody() {
                         }
                       >
                         {(title) => (
-                          <span class="min-w-0 flex-1 truncate text-ink">
+                          <span
+                            class="min-w-0 flex-1 text-ink wrap-anywhere max-sm:basis-[calc(100%-6rem)] sm:truncate"
+                            title={title()}
+                          >
                             {title()}
                           </span>
                         )}
                       </Show>
-                      <span class="font-mono text-xs text-ink-3">
+                      <span
+                        class="min-w-0 max-w-full font-mono text-xs text-ink-3 max-sm:break-all sm:max-w-1/2 sm:truncate"
+                        title={`${finding().path}:${finding().line}`}
+                      >
                         {finding().path}:{finding().line}
                       </span>
                       <span class="text-xs text-ink-2">

@@ -31,6 +31,7 @@ function ChangeRequestPage() {
     <DetailPage
       back={<BackLink to="/change-requests">{m.cr_title()}</BackLink>}
       notFound={m.cr_not_found()}
+      tiles
     >
       <PageHeader
         back={<BackLink to="/change-requests">{m.cr_title()}</BackLink>}

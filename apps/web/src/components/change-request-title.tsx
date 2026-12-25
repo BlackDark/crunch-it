@@ -18,7 +18,7 @@ export function ChangeRequestTitle(props: {
       <Show
         when={props.title}
         fallback={
-          <span class="truncate italic text-ink-3">{m.untitled()}</span>
+          <span class="truncate pr-0.5 italic text-ink-3">{m.untitled()}</span>
         }
       >
         <span class="truncate">{props.title}</span>

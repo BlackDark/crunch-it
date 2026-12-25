@@ -126,7 +126,7 @@ export function ChangeRequestTable(
           ]}
         />
       </div>
-      <ul class="divide-y divide-line border-t border-line md:hidden">
+      <ul class="divide-y divide-line border-t border-line text-sm md:hidden">
         <For each={rows()} keyed={(row) => row.id}>
           {(row) => (
             <li class="px-5 py-3">
@@ -138,7 +138,7 @@ export function ChangeRequestTable(
               </div>
               <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2 tabular">
                 <ChangeRequestStateBadge state={row().state} />
-                <Show when={props.showAuthor && "author" in row()}>
+                <Show when={props.showAuthor && row().author}>
                   <Author row={row()} />
                 </Show>
                 <Show when={props.showProject}>

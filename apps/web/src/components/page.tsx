@@ -102,7 +102,8 @@ export const ArrowLink = createLink(ArrowAnchor);
 
 /**
  * A page's filters: the range on the left, the rest on the right; on phones
- * the range spans the width and the rest sit two to a row.
+ * the range spans the width and the rest sit two to a row, a last single one
+ * filling it.
  */
 export function FilterBar(props: {
   range?: JSX.Element;
@@ -122,7 +123,7 @@ export function FilterBar(props: {
         <div class={cn("min-w-0", props.rangeClass)}>{props.range}</div>
       </Show>
       <Show when={props.children}>
-        <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 [&>*]:min-w-0">
+        <div class="flex flex-wrap items-center gap-2 max-sm:[&>*]:grow max-sm:[&>*]:basis-[calc(50%-0.25rem)] sm:gap-3 [&>*]:min-w-0">
           {props.children}
         </div>
       </Show>

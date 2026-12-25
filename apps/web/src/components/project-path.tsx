@@ -3,9 +3,10 @@ import { createMemo, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 
 /**
- * A Project or group path that stays readable when space runs out: the top
- * namespace stays whole, the segments between shrink first, down to "…",
- * and only then the name truncates. Screen readers get the whole path.
+ * A Project or group path that stays readable when space runs out: the
+ * segments between the top namespace and the name shrink first, down to "…",
+ * then a long top namespace, and only then the name. Screen readers get the
+ * whole path.
  */
 export function ProjectPath(props: { path: string; class?: string }) {
   const parts = createMemo(() => {
@@ -21,12 +22,22 @@ export function ProjectPath(props: { path: string; class?: string }) {
     >
       <span class="sr-only">{props.path}</span>
       <Show when={parts().top !== undefined}>
+        <span
+          class={
+            (parts().top?.length ?? 0) > 12
+              ? "min-w-[12ch] shrink-[99] truncate"
+              : "shrink-0"
+          }
+          aria-hidden="true"
+        >
+          {parts().top}
+        </span>
         <span class="shrink-0" aria-hidden="true">
-          {parts().top}/
+          /
         </span>
       </Show>
       <Show when={parts().middle}>
-        <span class="min-w-[1ch] shrink-[999] truncate" aria-hidden="true">
+        <span class="min-w-[1ch] shrink-[99999] truncate" aria-hidden="true">
           {parts().middle}
         </span>
         <span class="shrink-0" aria-hidden="true">

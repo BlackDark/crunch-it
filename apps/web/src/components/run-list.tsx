@@ -66,7 +66,7 @@ export function RunHeading(props: {
                 "path" in part
                   ? "min-w-[10ch]"
                   : part.shrink
-                    ? "min-w-0"
+                    ? "min-w-0 shrink-[99999]"
                     : "shrink-0 whitespace-nowrap",
                 part.class,
               )}
@@ -123,11 +123,20 @@ function RunListRow(props: { run: RunRow }) {
             },
           ]
         : []),
-      // Phones keep the title, notes and date; the path would crowd them out.
+      // Phones and narrow cards keep the title, notes and date; the path
+      // would crowd them out.
       ...(props.run.project
-        ? [{ path: props.run.project.path, class: "max-sm:hidden" }]
+        ? [
+            {
+              path: props.run.project.path,
+              class: "max-sm:hidden @max-[18rem]:hidden",
+            },
+          ]
         : []),
-      { text: dateTime(props.run.createdAt) },
+      {
+        text: dateTime(props.run.createdAt),
+        class: "max-sm:min-w-0 max-sm:shrink",
+      },
       ...(props.run.acknowledgedAt
         ? [
             {
@@ -152,7 +161,7 @@ function RunListRow(props: { run: RunRow }) {
         params={{ id: String(props.run.id) }}
         class="group focus-inset flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-raised/50"
       >
-        <span class="min-w-0 flex-1">
+        <span class="@container min-w-0 flex-1">
           <RunHeading
             id={props.run.id}
             kind={props.run.kind}

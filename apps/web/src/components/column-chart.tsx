@@ -72,10 +72,12 @@ function ColumnChart(props: {
     const top = axisTop(ys);
     const bars = () =>
       uPlot.paths.bars?.({ size: [0.72, 28], gap: 2, radius: 0.22 });
-    const every = Math.max(
-      1,
-      Math.ceil(columns.length / Math.max(2, Math.floor(el.clientWidth / 72))),
-    );
+    /** Labels every so many columns, as many as the current width has room for. */
+    const every = (width: number) =>
+      Math.max(
+        1,
+        Math.ceil(columns.length / Math.max(2, Math.floor(width / 72))),
+      );
     const font = `11px ${token("--font-sans") || "system-ui"}`;
     chart = new uPlot(
       {
@@ -104,8 +106,8 @@ function ColumnChart(props: {
             grid: { show: false },
             ticks: { show: true, stroke: axis, size: 4, width: 1 },
             border: { show: true, stroke: axis, width: 1 },
-            splits: () =>
-              xs.filter((i) => (columns.length - 1 - i) % every === 0),
+            splits: (u) =>
+              xs.filter((i) => (columns.length - 1 - i) % every(u.width) === 0),
             values: (_u, splits) => splits.map((i) => columns[i]?.label ?? ""),
             gap: 6,
             size: 28,
@@ -295,9 +297,10 @@ function ColumnChart(props: {
               }}
             />
             <div
-              class="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg bg-surface px-3 py-2 text-xs shadow-lg ring-1 ring-line-strong"
+              class="pointer-events-none absolute z-10 w-36 -translate-x-1/2 -translate-y-full rounded-lg bg-surface px-3 py-2 text-xs shadow-lg ring-1 ring-line-strong"
               style={{
-                left: `${h().left}px`,
+                // Half its width from either edge, so it stays in the card.
+                left: `clamp(4.5rem, ${h().left}px, calc(100% - 4.5rem))`,
                 top: `${Math.max(h().top - 8, 52)}px`,
               }}
             >

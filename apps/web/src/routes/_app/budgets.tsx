@@ -109,7 +109,7 @@ function BudgetsPage() {
           label={m.budgets_search()}
           value={searchText.text()}
           onInput={searchText.onInput}
-          class="max-sm:col-span-2 sm:w-52"
+          class="max-sm:basis-full! sm:w-52"
         />
         <Segmented
           label={m.budgets_scope()}
@@ -120,7 +120,7 @@ function BudgetsPage() {
             { value: "project", label: m.budgets_scope_project() },
             { value: "group", label: m.budgets_scope_group() },
           ]}
-          class="max-sm:col-span-2 max-sm:flex max-sm:[&>*]:flex-1"
+          class="max-sm:flex max-sm:basis-full! max-sm:[&>*]:flex-1"
         />
       </FilterBar>
       <Errored
@@ -157,13 +157,16 @@ function BudgetsPage() {
                 </Show>
               }
             >
-              <div class="grid border-t border-line px-5 lg:grid-cols-2 lg:gap-x-10 [&>*]:border-b [&>*]:border-line">
-                <For
-                  each={page()}
-                  keyed={(status) => `${status.scope}:${status.name}`}
-                >
-                  {(status) => <CapMeters status={status()} />}
-                </For>
+              {/* The last row's rule would double the edge below, so it is clipped. */}
+              <div class="overflow-hidden border-t border-line px-5">
+                <div class="-mb-px grid grid-cols-1 lg:grid-cols-2 lg:gap-x-10 [&>*]:border-b [&>*]:border-line">
+                  <For
+                    each={page()}
+                    keyed={(status) => `${status.scope}:${status.name}`}
+                  >
+                    {(status) => <CapMeters status={status()} />}
+                  </For>
+                </div>
               </div>
               <Pager
                 total={shown().length}
