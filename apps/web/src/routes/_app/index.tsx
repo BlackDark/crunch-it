@@ -37,7 +37,10 @@ import {
   usdHeadline,
 } from "../../lib/format.ts";
 import { tokensCount } from "../../lib/labels.ts";
-import { useLearningAction } from "../../lib/learning-actions.ts";
+import {
+  useIsChanging,
+  useLearningAction,
+} from "../../lib/learning-actions.ts";
 import { ownerOf } from "../../lib/learning-scope.ts";
 import { useRetry } from "../../lib/retry.ts";
 import { m } from "../../paraglide/messages.js";
@@ -450,6 +453,7 @@ function ModelsThisMonth() {
 function PendingLearnings() {
   const learnings = useQuery(() => learningsQuery());
   const action = useLearningAction();
+  const isChanging = useIsChanging();
   const recoverFocus = useRecoverFocus();
   const pending = () => learnings.data.filter((l) => l.state === "pending");
   const accept = (id: number, button: HTMLElement) => {
@@ -532,7 +536,7 @@ function PendingLearnings() {
                       variant="secondary"
                       class="ml-auto shrink-0"
                       aria-label={`${m.action_accept()}: ${learning().text}`}
-                      inactive={action.isPending}
+                      inactive={action.isPending || isChanging(learning())}
                       onClick={(event) =>
                         accept(learning().id, event.currentTarget)
                       }
