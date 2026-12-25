@@ -1,12 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import { Errored, For, Loading, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { useRetry } from "../lib/retry.ts";
 import { Page } from "./page.tsx";
-import { StatsSkeleton } from "./stat.tsx";
 import { ErrorCard, isNotFound, NotFoundCard } from "./states.tsx";
 import { Card } from "./ui/card.tsx";
 import { Skeleton } from "./ui/skeleton.tsx";
+
+/** Names a detail page whose own heading has not been read. */
+function UnreadHeading(props: { title: string }) {
+  usePageTitle(() => props.title);
+  return <h1 class="sr-only">{props.title}</h1>;
+}
 
 /**
  * A detail page's error: a 404 reads the same whether hidden or missing, and
@@ -16,11 +22,17 @@ function DetailError(props: {
   error: unknown;
   retry: () => void;
   notFound: string;
+  title: string;
 }) {
   return (
     <Show
       when={isNotFound(props.error)}
-      fallback={<ErrorCard error={props.error} retry={props.retry} />}
+      fallback={
+        <>
+          <UnreadHeading title={props.title} />
+          <ErrorCard error={props.error} retry={props.retry} />
+        </>
+      }
     >
       <NotFoundCard title={props.notFound} />
     </Show>
@@ -34,9 +46,11 @@ function DetailError(props: {
 export function DetailPage(
   props: ParentProps<{
     back: JSX.Element;
+    /** The page's name until its record is read. */
+    title: string;
     notFound: string;
-    /** Whether the page starts with a row of figures. */
-    tiles?: boolean;
+    /** Stands in for what the page starts with. */
+    skeleton?: JSX.Element;
   }>,
 ) {
   const retry = useRetry();
@@ -50,6 +64,7 @@ export function DetailPage(
               error={error()}
               retry={() => retry(reset)}
               notFound={props.notFound}
+              title={props.title}
             />
           </>
         )}
@@ -57,16 +72,12 @@ export function DetailPage(
         <Loading
           fallback={
             <>
+              <UnreadHeading title={props.title} />
               <div class="mb-2">{props.back}</div>
               <Skeleton class="h-9 w-72 max-w-full rounded-md" />
               <Skeleton class="mt-2 mb-6 h-4 w-48 rounded-md" />
               <div class="grid gap-4 lg:gap-6">
-                <Show
-                  when={props.tiles}
-                  fallback={<Skeleton class="h-24 rounded-card" />}
-                >
-                  <StatsSkeleton />
-                </Show>
+                {props.skeleton ?? <Skeleton class="h-24 rounded-card" />}
                 <Skeleton class="h-72 rounded-card" />
               </div>
             </>
@@ -127,7 +138,7 @@ export function Facts(props: {
                 {item().value}
               </dd>
               <Show when={item().note}>
-                <p class="mt-0.5 text-xs text-ink-3">{item().note}</p>
+                <dd class="mt-0.5 text-xs text-ink-3">{item().note}</dd>
               </Show>
             </div>
           )}

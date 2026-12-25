@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query";
 import { Plus } from "lucide";
-import { createSignal, Loading, onCleanup, Show } from "solid-js";
+import { createSignal, Loading, onCleanup, onSettled, Show } from "solid-js";
 import { groupsQuery, type Project } from "../lib/api.ts";
 import { useCreateLearning } from "../lib/learning-actions.ts";
 import { m } from "../paraglide/messages.js";
@@ -77,6 +77,11 @@ function Form(props: {
   onCleanup(() => {
     closed = true;
   });
+  let form: HTMLFormElement | undefined;
+  // The dialog focused itself while the groups were still being read.
+  onSettled(() =>
+    form?.querySelector<HTMLElement>("button, textarea")?.focus(),
+  );
   const submit = () => {
     const value = chosen();
     if (!value || !ruleReady(text()) || create.isPending) return;
@@ -104,6 +109,7 @@ function Form(props: {
       fallback={<p class="text-sm text-ink-2">{m.learning_new_nowhere()}</p>}
     >
       <form
+        ref={(el) => (form = el)}
         class="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -136,7 +142,8 @@ function Form(props: {
           <Button
             type="submit"
             variant="primary"
-            disabled={!chosen() || !ruleReady(text()) || create.isPending}
+            disabled={!chosen() || !ruleReady(text())}
+            inactive={create.isPending}
           >
             {create.isPending ? m.action_working() : m.learning_new_create()}
           </Button>

@@ -8,11 +8,17 @@ import { BackLink, PageHeader } from "../../components/page.tsx";
 import { ProjectLink } from "../../components/project-path.tsx";
 import { RunList } from "../../components/run-list.tsx";
 import { ChangeRequestStateBadge } from "../../components/run-state.tsx";
-import { Stat, Stats } from "../../components/stat.tsx";
+import {
+  Stat,
+  Stats,
+  StatsSkeleton,
+  threeColumns,
+} from "../../components/stat.tsx";
 import { EmptyLine, ForgeLink } from "../../components/states.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { changeRequestQuery } from "../../lib/api.ts";
 import { cost, count, usdHeadline } from "../../lib/format.ts";
+import { changeRequestName } from "../../lib/labels.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/change-requests/$id")({
@@ -30,12 +36,14 @@ function ChangeRequestPage() {
   return (
     <DetailPage
       back={<BackLink to="/change-requests">{m.cr_title()}</BackLink>}
+      title={m.col_change_request()}
       notFound={m.cr_not_found()}
-      tiles
+      skeleton={<StatsSkeleton three notes />}
     >
       <PageHeader
         back={<BackLink to="/change-requests">{m.cr_title()}</BackLink>}
-        title={
+        title={changeRequestName(detail.data)}
+        heading={
           <>
             <span class="mr-2 font-mono font-medium text-ink-3">
               !{detail.data.iid}
@@ -69,7 +77,7 @@ function ChangeRequestPage() {
         <ForgeLink href={detail.data.forgeUrl} />
       </PageHeader>
       <div class="grid grid-cols-1 gap-4 lg:gap-6">
-        <Stats class="sm:grid-cols-3 lg:grid-cols-3">
+        <Stats class={threeColumns}>
           <Stat
             label={m.cr_total_cost()}
             value={cost(

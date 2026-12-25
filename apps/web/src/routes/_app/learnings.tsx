@@ -1,5 +1,5 @@
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
-import { Tabs } from "@kobalte/core/tabs";
+import { ToggleGroup } from "@kobalte/core/toggle-group";
 import { useQuery } from "@tanstack/solid-query";
 import { createFileRoute, Link } from "@tanstack/solid-router";
 import {
@@ -14,11 +14,11 @@ import {
   Pencil,
   Play,
   RotateCcw,
-  SearchX,
   Users,
   X,
 } from "lucide";
 import {
+  createEffect,
   createMemo,
   createSignal,
   Errored,
@@ -40,6 +40,7 @@ import { SeverityBadge } from "../../components/run-state.tsx";
 import {
   EmptyState,
   ErrorCard,
+  FilteredEmptyState,
   InlineError,
 } from "../../components/states.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
@@ -48,6 +49,7 @@ import { Card } from "../../components/ui/card.tsx";
 import { menuContentClass, menuItemClass } from "../../components/ui/menu.tsx";
 import { SearchInput } from "../../components/ui/search-input.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
+import { announce } from "../../lib/announce.ts";
 import {
   groupsQuery,
   type Learning,
@@ -57,6 +59,7 @@ import {
   projectsQuery,
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
+import { focusMain, useRecoverFocus } from "../../lib/focus.ts";
 import { dateTime, relative } from "../../lib/format.ts";
 import {
   useEditLearning,
@@ -216,14 +219,45 @@ function Body(props: {
   );
 
   let list: HTMLUListElement | undefined;
+  const row = (id: number) =>
+    list?.querySelector<HTMLElement>(`[data-id="${id}"]`);
   const move = (step: number) => {
     const items = visible();
-    const index = items.findIndex((l) => l.id === search().id);
+    const focused = document.activeElement?.getAttribute("data-id");
+    const from = focused ? Number(focused) : search().id;
+    const index = items.findIndex((l) => l.id === from);
     const next = items[Math.min(items.length - 1, Math.max(0, index + step))];
     if (!next) return;
-    filter({ id: next.id });
-    list?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus();
+    filter({ id: next.id }, true);
+    row(next.id)?.focus();
   };
+
+  // Below 1024px the list and the open Learning take turns, so the focus
+  // follows: to the way back, and from there to the row it came from.
+  let back: HTMLDivElement | undefined;
+  let shown: number | undefined | null = null;
+  createEffect(
+    () => selected()?.id,
+    (id) => {
+      const before = shown;
+      shown = id;
+      if (before === null || matchMedia("(width >= 64rem)").matches) return;
+      if (id !== undefined) back?.querySelector("a")?.focus();
+      else if (before !== undefined) row(before)?.focus();
+    },
+  );
+
+  let states: HTMLDivElement | undefined;
+  // On phones the row of states scrolls; the chosen or focused one stays in view.
+  const centre = (item: HTMLElement | null | undefined) => {
+    if (states && item)
+      states.scrollLeft =
+        item.offsetLeft - (states.clientWidth - item.offsetWidth) / 2;
+  };
+  createEffect(
+    () => search().state,
+    (state) => centre(states?.querySelector(`[data-state="${state}"]`)),
+  );
 
   return (
     <>
@@ -232,15 +266,21 @@ function Body(props: {
       </div>
       {/* Phones show the list or one Learning; from it, back as elsewhere. */}
       <Show when={selected()}>
-        <div class="mb-2 lg:hidden">
-          <BackLink
-            from="/learnings"
-            to="/learnings"
-            search={(prev) => ({ ...prev, id: undefined })}
-          >
-            {m.learnings_back()}
-          </BackLink>
-        </div>
+        {(learning) => (
+          <div ref={(el) => (back = el)} class="mb-2 lg:hidden">
+            <h1 class="sr-only">
+              {m.learning_heading({ id: String(learning().id) })}
+            </h1>
+            <BackLink
+              from="/learnings"
+              to="/learnings"
+              resetScroll={false}
+              search={(prev) => ({ ...prev, id: undefined })}
+            >
+              {m.learnings_back()}
+            </BackLink>
+          </div>
+        )}
       </Show>
       <div class={columnsClass}>
         <Card
@@ -263,29 +303,30 @@ function Body(props: {
                 class="w-40 shrink-0"
               />
             </div>
-            <Tabs
+            <ToggleGroup
+              ref={(el: HTMLDivElement) => (states = el)}
+              aria-label={m.col_state()}
               value={search().state}
-              onChange={(value) => filter({ state: value })}
+              // A click on the chosen state clears it; keep one chosen.
+              onChange={(value) => value && filter({ state: value })}
+              class="scrollbar-none relative -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
             >
-              <Tabs.List
-                aria-label={m.learnings_title()}
-                class="scrollbar-none -mx-3 flex gap-1 overflow-x-auto px-3 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
-              >
-                <For each={filters}>
-                  {(filter) => (
-                    <Tabs.Trigger
-                      value={filter}
-                      class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised hover:text-ink data-[selected]:bg-accent-soft data-[selected]:text-accent-ink data-[selected]:hover:bg-accent-soft data-[selected]:hover:text-accent-ink"
-                    >
-                      {filterLabel[filter]()}
-                      <span class="tabular text-xs opacity-70">
-                        {counts()[filter]}
-                      </span>
-                    </Tabs.Trigger>
-                  )}
-                </For>
-              </Tabs.List>
-            </Tabs>
+              <For each={filters}>
+                {(filter) => (
+                  <ToggleGroup.Item
+                    data-state={filter}
+                    onFocus={(e: { currentTarget: HTMLElement }) =>
+                      centre(e.currentTarget)
+                    }
+                    value={filter}
+                    class="focus-inset flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-ink-2 transition-colors hover:bg-raised hover:text-ink data-[pressed]:bg-accent-soft data-[pressed]:text-accent-ink data-[pressed]:ring-1 data-[pressed]:ring-accent data-[pressed]:ring-inset data-[pressed]:hover:bg-accent-soft data-[pressed]:hover:text-accent-ink"
+                  >
+                    {filterLabel[filter]()}
+                    <span class="tabular text-xs">{counts()[filter]}</span>
+                  </ToggleGroup.Item>
+                )}
+              </For>
+            </ToggleGroup>
           </div>
           <ul
             ref={(el) => (list = el)}
@@ -307,46 +348,44 @@ function Body(props: {
               keyed={(learning) => learning.id}
               fallback={
                 <li>
-                  <EmptyState
-                    icon={filtered() ? SearchX : NotebookPen}
-                    title={
-                      filtered()
-                        ? search().q && props.project === undefined
-                          ? m.learnings_none_search({ q: search().q ?? "" })
-                          : m.learnings_none()
-                        : search().state === "pending"
-                          ? m.pending_none()
-                          : m.learnings_state_none()
-                    }
-                  >
-                    <Show when={filtered()}>
-                      <Button
-                        size="sm"
-                        class="mt-4"
-                        onClick={() =>
+                  <Show
+                    when={!filtered()}
+                    fallback={
+                      <FilteredEmptyState
+                        title={
+                          search().q && props.project === undefined
+                            ? m.learnings_none_search({ q: search().q ?? "" })
+                            : m.learnings_none()
+                        }
+                        onClear={() =>
                           filter({ q: undefined, project: undefined })
                         }
-                      >
-                        {m.filters_clear()}
-                      </Button>
-                    </Show>
-                    <Show
-                      when={
-                        !filtered() &&
-                        search().state !== "all" &&
-                        counts().all > 0
+                      />
+                    }
+                  >
+                    <EmptyState
+                      icon={NotebookPen}
+                      title={
+                        search().state === "pending"
+                          ? m.pending_none()
+                          : m.learnings_state_none()
                       }
                     >
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        class="mt-4"
-                        onClick={() => filter({ state: "all" })}
-                      >
-                        {m.learnings_show_all({ count: counts().all })}
-                      </Button>
-                    </Show>
-                  </EmptyState>
+                      <Show when={search().state !== "all" && counts().all > 0}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          class="mt-4"
+                          onClick={() => {
+                            filter({ state: "all" });
+                            focusMain();
+                          }}
+                        >
+                          {m.learnings_show_all({ count: counts().all })}
+                        </Button>
+                      </Show>
+                    </EmptyState>
+                  </Show>
                 </li>
               }
             >
@@ -442,6 +481,10 @@ function Detail(props: { learning: Learning }) {
   }>();
   /** The rule being edited. */
   const [draft, setDraft] = createSignal<string>();
+  let editButton: HTMLButtonElement | undefined;
+  /** After an action whose own button is gone. */
+  const recoverFocus = useRecoverFocus();
+  const settle = () => recoverFocus(() => editButton);
   // Each Edit or Cancel starts a new session.
   let session = 0;
   const startEdit = () => {
@@ -452,6 +495,7 @@ function Detail(props: { learning: Learning }) {
     session++;
     edit.reset();
     setDraft(undefined);
+    settle();
   };
   const save = () => {
     const text = draft();
@@ -459,7 +503,12 @@ function Detail(props: { learning: Learning }) {
     // Only the session that saved closes; a later one keeps its draft.
     const saving = session;
     edit.mutate({ id: learning().id, text }).then(
-      () => saving === session && setDraft(undefined),
+      () => {
+        announce(m.done_edit());
+        if (saving !== session) return;
+        setDraft(undefined);
+        settle();
+      },
       () => {},
     );
   };
@@ -521,8 +570,20 @@ function Detail(props: { learning: Learning }) {
         return m.learning_next_expired();
     }
   };
-  const run = (kind: "accept" | "disable" | "enable") =>
-    action.mutate({ id: learning().id, action: kind });
+  const run = (kind: "accept" | "disable" | "enable") => {
+    const done = {
+      accept: m.done_accept,
+      disable: learning().state === "pending" ? m.done_reject : m.done_disable,
+      enable: m.done_enable,
+    }[kind];
+    action.mutate({ id: learning().id, action: kind }).then(
+      () => {
+        announce(done());
+        settle();
+      },
+      () => {},
+    );
+  };
 
   return (
     <article class="flex h-full flex-col">
@@ -567,7 +628,8 @@ function Detail(props: { learning: Learning }) {
               <Button
                 type="submit"
                 variant="primary"
-                disabled={!ruleReady(draft() ?? "") || edit.isPending}
+                disabled={!ruleReady(draft() ?? "")}
+                inactive={edit.isPending}
               >
                 <Icon icon={Check} />
                 {edit.isPending ? m.action_working() : m.action_save()}
@@ -601,7 +663,7 @@ function Detail(props: { learning: Learning }) {
             >
               <Button
                 variant="primary"
-                disabled={action.isPending}
+                inactive={action.isPending}
                 onClick={() => run("accept")}
               >
                 <Icon icon={Check} />
@@ -619,7 +681,7 @@ function Detail(props: { learning: Learning }) {
                 variant={
                   learning().state === "pending" ? "secondary" : "danger"
                 }
-                disabled={action.isPending}
+                inactive={action.isPending}
                 onClick={() => run("disable")}
               >
                 <Icon icon={learning().state === "pending" ? X : Ban} />
@@ -637,7 +699,7 @@ function Detail(props: { learning: Learning }) {
             >
               <Button
                 variant="primary"
-                disabled={action.isPending}
+                inactive={action.isPending}
                 onClick={() => run("enable")}
               >
                 <Icon icon={Play} />
@@ -647,7 +709,7 @@ function Detail(props: { learning: Learning }) {
             <Show
               when={learning().state !== "expired" && draft() === undefined}
             >
-              <Button onClick={startEdit}>
+              <Button ref={(el) => (editButton = el)} onClick={startEdit}>
                 <Icon icon={Pencil} />
                 {m.action_edit()}
               </Button>
@@ -657,7 +719,7 @@ function Detail(props: { learning: Learning }) {
                 learning().scope === "project" && learning().state === "active"
               }
             >
-              <PromoteMenu learning={learning()} />
+              <PromoteMenu learning={learning()} onPromoted={settle} />
             </Show>
             <Show when={action.isPending}>
               <span class="text-sm text-ink-3">{m.action_working()}</span>
@@ -680,7 +742,10 @@ function Detail(props: { learning: Learning }) {
               resetId={resetId()}
               project={ownerOf(learning())}
               canEdit={learning().canEdit}
-              onRestored={setRestored}
+              onRestored={(result) => {
+                setRestored(result);
+                settle();
+              }}
             />
           )}
         </Show>
@@ -777,7 +842,7 @@ function Detail(props: { learning: Learning }) {
 }
 
 /** Moves an active Project Learning to a group above its Project. */
-function PromoteMenu(props: { learning: Learning }) {
+function PromoteMenu(props: { learning: Learning; onPromoted: () => void }) {
   const [open, setOpen] = createSignal(false);
   const promote = usePromoteLearning();
   return (
@@ -796,7 +861,13 @@ function PromoteMenu(props: { learning: Learning }) {
               <PromoteTargets
                 learning={props.learning}
                 onPick={(groupPath) =>
-                  promote.mutate({ id: props.learning.id, groupPath })
+                  promote.mutate({ id: props.learning.id, groupPath }).then(
+                    () => {
+                      announce(m.done_promote({ group: groupPath }));
+                      props.onPromoted();
+                    },
+                    () => {},
+                  )
                 }
               />
             </Loading>
@@ -860,7 +931,7 @@ function ResetNote(props: {
         <Button
           size="sm"
           class="mt-3"
-          disabled={restore.isPending}
+          inactive={restore.isPending}
           onClick={() =>
             restore.mutate(props.resetId).then(props.onRestored, () => {})
           }

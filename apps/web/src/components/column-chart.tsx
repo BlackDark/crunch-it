@@ -259,13 +259,11 @@ function ColumnChart(props: {
   };
 
   return (
-    <div
-      class="absolute inset-0 flex flex-col"
-      role="img"
-      aria-label={props.label}
-    >
+    <div class="absolute inset-0 flex flex-col">
       <div
         ref={(el) => (host = el)}
+        role="img"
+        aria-label={props.label}
         class="relative min-h-0 w-full flex-1 overflow-hidden"
       />
       <Show when={partial() || cut()}>
@@ -336,6 +334,20 @@ export function CostChart(props: { columns: Column[] }) {
           label={m.chart_cost_title()}
         />
       </div>
+      {/* The columns' values, which the drawing cannot tell a screen reader. */}
+      <ul class="sr-only" aria-label={m.chart_cost_title()}>
+        <For each={props.columns} keyed={(column) => column.label}>
+          {(column) => (
+            <li>
+              {[
+                `${column().label}: ${usd(column().value)}`,
+                ...(column().details ?? []),
+                ...(column().partial ? [m.chart_partial()] : []),
+              ].join(", ")}
+            </li>
+          )}
+        </For>
+      </ul>
     </div>
   );
 }

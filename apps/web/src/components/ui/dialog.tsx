@@ -37,7 +37,7 @@ export function Dialog(props: {
         <div class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
           <KDialog.Content
             onOpenAutoFocus={focusFirstField}
-            class="max-h-[calc(100dvh-1rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl bg-surface p-5 shadow-2xl ring-1 ring-line-strong outline-none sm:rounded-2xl sm:p-6"
+            class="max-h-[calc(100dvh-1rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl bg-surface p-5 shadow-2xl ring-1 ring-line-strong outline-hidden sm:rounded-2xl sm:p-6"
           >
             <div class="flex items-start gap-3">
               <div class="min-w-0 flex-1">

@@ -15,6 +15,7 @@ import {
   PageHeader,
   RangeFilter,
   SilentSkipsToggle,
+  toggleClass,
 } from "../../components/page.tsx";
 import { Pager, useFirstPageWhenPast } from "../../components/pager.tsx";
 import {
@@ -49,6 +50,7 @@ import {
   type WaitingRun,
 } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
+import { useRecoverFocus } from "../../lib/focus.ts";
 import { cost, count, duration } from "../../lib/format.ts";
 import {
   knownStopReasons,
@@ -58,7 +60,10 @@ import {
 } from "../../lib/labels.ts";
 import { ranges, window } from "../../lib/range.ts";
 import { useRetry } from "../../lib/retry.ts";
-import { useAcknowledgeRuns } from "../../lib/run-actions.ts";
+import {
+  announceAcknowledged,
+  useAcknowledgeRuns,
+} from "../../lib/run-actions.ts";
 import { m } from "../../paraglide/messages.js";
 
 const states = [
@@ -324,6 +329,19 @@ function FinishedRuns() {
           .map((run) => run.id)
       : [];
   const list = useQuery(() => finishedQuery(query()));
+  const recoverFocus = useRecoverFocus();
+  let acknowledgedToggle: HTMLButtonElement | undefined;
+  const acknowledgeShown = () => {
+    const ids = actionable();
+    const acknowledged = !search().acknowledged;
+    acknowledge.mutate({ ids, acknowledged }).then(
+      () => {
+        announceAcknowledged(ids.length, acknowledged);
+        recoverFocus(() => acknowledgedToggle);
+      },
+      () => {},
+    );
+  };
   const filtered = () =>
     Boolean(
       projects.id() !== undefined ||
@@ -398,7 +416,8 @@ function FinishedRuns() {
           <Button
             variant="secondary"
             aria-pressed={search().acknowledged ? "true" : "false"}
-            class="aria-pressed:bg-raised aria-pressed:ring-line-strong"
+            ref={(el) => (acknowledgedToggle = el)}
+            class={toggleClass}
             onClick={() =>
               filter({ acknowledged: search().acknowledged ? undefined : true })
             }
@@ -409,13 +428,8 @@ function FinishedRuns() {
             <Button
               variant="secondary"
               class="max-sm:basis-full!"
-              disabled={acknowledge.isPending}
-              onClick={() =>
-                acknowledge.mutate({
-                  ids: actionable(),
-                  acknowledged: !search().acknowledged,
-                })
-              }
+              inactive={acknowledge.isPending}
+              onClick={acknowledgeShown}
             >
               {search().acknowledged
                 ? m.runs_unacknowledge_shown({ count: actionable().length })

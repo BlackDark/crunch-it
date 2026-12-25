@@ -21,7 +21,7 @@ export function Select(props: {
 }) {
   const content = () => (
     <KSelect.Content class="z-50 max-h-80 min-w-56 overflow-hidden rounded-xl bg-surface p-1 shadow-xl ring-1 ring-line-strong">
-      <KSelect.Listbox class="scrollbar-thin max-h-72 overflow-y-auto outline-none" />
+      <KSelect.Listbox class="scrollbar-thin max-h-72 overflow-y-auto outline-hidden" />
     </KSelect.Content>
   );
   const selected = () =>
@@ -45,7 +45,7 @@ export function Select(props: {
       itemComponent={(item) => (
         <KSelect.Item
           item={item.item}
-          class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink outline-none data-[highlighted]:bg-raised"
+          class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink focus-inset data-[highlighted]:bg-raised"
         >
           <KSelect.ItemLabel
             class={cn(
@@ -64,7 +64,7 @@ export function Select(props: {
       <KSelect.Trigger
         aria-label={props.label}
         class={cn(
-          "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-none ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-inherit",
+          "flex h-9 min-w-0 items-center gap-2 rounded-lg bg-raised px-3 text-sm ring-1 ring-line outline-hidden ring-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-inherit",
           props.class,
         )}
       >
