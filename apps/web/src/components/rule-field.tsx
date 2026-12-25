@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
 import { m } from "../paraglide/messages.js";
 
@@ -16,6 +16,11 @@ export function RuleField(props: {
   /** Show the "Rule" label, where nothing else names the field. */
   labelled?: boolean;
 }) {
+  let field: HTMLTextAreaElement | undefined;
+  // The browser honours `autofocus` only once per page load.
+  onSettled(() => {
+    if (props.autofocus) field?.focus();
+  });
   const left = () => maxRuleLength - props.value.trim().length;
   return (
     <label class="block">
@@ -29,10 +34,10 @@ export function RuleField(props: {
         {m.learning_rule()}
       </span>
       <textarea
+        ref={(el) => (field = el)}
         value={props.value}
         rows={4}
         maxlength={maxRuleLength + 50}
-        autofocus={props.autofocus}
         placeholder={m.learning_rule_placeholder()}
         onInput={(e) => props.onInput(e.currentTarget.value)}
         onKeyDown={(e) => {
@@ -41,7 +46,7 @@ export function RuleField(props: {
             props.onSubmit?.();
           }
         }}
-        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-none ring-inset placeholder:text-hint focus-visible:ring-2 focus-visible:ring-accent"
+        class="block w-full resize-y rounded-lg bg-raised px-3 py-2.5 text-[15px] leading-6 text-ink ring-1 ring-line outline-hidden ring-inset placeholder:text-hint focus-visible:ring-2 focus-visible:ring-accent"
       />
       <Show when={left() <= nearLimit}>
         <span

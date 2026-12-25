@@ -30,6 +30,7 @@ import {
   type ParentProps,
   Show,
 } from "solid-js";
+import { announce, announcement } from "../lib/announce.ts";
 import { meQuery, overviewQuery, signOut } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { setTheme, type ThemeChoice, themeChoice } from "../lib/theme.ts";
@@ -37,6 +38,7 @@ import { m } from "../paraglide/messages.js";
 import { BrandMark } from "./brand-mark.tsx";
 import { Icon } from "./icon.tsx";
 import { menuContentClass, menuItemClass } from "./ui/menu.tsx";
+import { tooltipClass } from "./ui/tooltip.ts";
 
 type NavItem = {
   to: "/" | "/usage" | "/budgets" | "/change-requests" | "/runs" | "/learnings";
@@ -74,8 +76,9 @@ function Avatar(props: { name: string; image: string | null; class?: string }) {
       when={props.image}
       fallback={
         <span
+          aria-hidden="true"
           class={[
-            "grid size-8 place-items-center rounded-full bg-raised text-xs font-semibold text-ink-2 ring-1 ring-line",
+            "grid size-8 shrink-0 place-items-center rounded-full bg-raised text-xs font-semibold text-ink-2 ring-1 ring-line",
             props.class,
           ]}
         >
@@ -157,10 +160,12 @@ function UserMenu(props: {
           "flex w-full items-center gap-3 rounded-lg text-left transition-colors hover:bg-raised",
           props.compact ? "justify-center p-1" : "p-2",
         ]}
-        aria-label={m.menu_account()}
       >
         <Avatar name={me.data.name} image={me.data.image} />
-        <Show when={!props.compact}>
+        <Show
+          when={!props.compact}
+          fallback={<span class="sr-only">{me.data.name}</span>}
+        >
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-medium">
               {me.data.name}
@@ -170,6 +175,7 @@ function UserMenu(props: {
             </span>
           </span>
         </Show>
+        <span class="sr-only">{m.menu_account()}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class={menuContentClass}>
@@ -278,7 +284,9 @@ function NavigationProgress() {
         shown() ? "opacity-100" : "opacity-0",
       ]}
     >
-      <div class="h-full w-1/3 animate-[progress_1.1s_ease-in-out_infinite] bg-accent" />
+      <Show when={shown()}>
+        <div class="h-full w-1/3 animate-[progress_1.1s_ease-in-out_infinite] bg-accent motion-reduce:w-full motion-reduce:animate-none" />
+      </Show>
     </div>
   );
 }
@@ -310,6 +318,11 @@ export function AppShell(props: ParentProps) {
   const pending = () =>
     overview.isSuccess ? overview.data.pendingLearnings : undefined;
   const location = useLocation();
+  // What an action did is no news on the next page.
+  createEffect(
+    () => location().pathname,
+    () => announce(""),
+  );
   // A Project's page is reached from many pages and belongs to none.
   const active = (to: NavItem["to"]) =>
     to === "/"
@@ -383,7 +396,12 @@ export function AppShell(props: ParentProps) {
                     />
                   </Tooltip.Trigger>
                   <Tooltip.Portal>
-                    <Tooltip.Content class="z-50 rounded-md bg-ink px-2 py-1 text-xs font-medium text-page shadow-lg xl:hidden">
+                    <Tooltip.Content
+                      class={cn(
+                        tooltipClass,
+                        "px-2 py-1 font-medium xl:hidden",
+                      )}
+                    >
                       {item.label()}
                     </Tooltip.Content>
                   </Tooltip.Portal>
@@ -417,6 +435,12 @@ export function AppShell(props: ParentProps) {
       >
         {props.children}
       </main>
+      <p role="status" class="sr-only">
+        {/* Keyed, so the same words are read out again. */}
+        <Show when={announcement()} keyed>
+          {(latest) => <span>{latest.text}</span>}
+        </Show>
+      </p>
 
       <nav
         aria-label={m.nav_main()}

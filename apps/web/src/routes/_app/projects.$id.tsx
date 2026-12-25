@@ -43,12 +43,14 @@ function ProjectPage() {
   return (
     <DetailPage
       back={<BackLink to="/">{m.nav_overview()}</BackLink>}
+      title={m.col_project()}
       notFound={m.project_not_found()}
-      tiles
+      skeleton={<StatsSkeleton />}
     >
       <PageHeader
         back={<BackLink to="/">{m.nav_overview()}</BackLink>}
-        title={<span class="font-mono">{project.data.path}</span>}
+        title={project.data.path}
+        heading={<span class="font-mono">{project.data.path}</span>}
         subtitle={m.project_subtitle()}
       >
         <ForgeLink href={project.data.forgeUrl} />

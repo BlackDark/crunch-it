@@ -46,7 +46,8 @@ function Author(props: { row: ChangeRequestRow }) {
       when={"author" in props.row}
       fallback={
         <span class="text-ink-3" title={m.author_hidden()}>
-          {m.placeholder()}
+          <span aria-hidden="true">{m.placeholder()}</span>
+          <span class="sr-only">{m.author_hidden()}</span>
         </span>
       }
     >
@@ -54,7 +55,8 @@ function Author(props: { row: ChangeRequestRow }) {
         when={props.row.author}
         fallback={
           <span class="text-ink-3" title={m.author_unknown()}>
-            {m.placeholder()}
+            <span aria-hidden="true">{m.placeholder()}</span>
+            <span class="sr-only">{m.author_unknown()}</span>
           </span>
         }
       >

@@ -25,7 +25,9 @@ import {
 import { Button } from "../../components/ui/button.tsx";
 import { Card, CardHeader } from "../../components/ui/card.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
+import { announce } from "../../lib/announce.ts";
 import { learningsQuery, overviewQuery } from "../../lib/api.ts";
+import { useRecoverFocus } from "../../lib/focus.ts";
 import {
   cost,
   count,
@@ -221,59 +223,71 @@ function OverviewBody() {
               fallback={<EmptyState title={m.spend_none()} class="py-10" />}
             >
               <div class="px-5 pb-4">
-                <div class="grid grid-cols-[minmax(0,1fr)_5rem] gap-x-4 border-b border-line pb-2 text-xs font-medium text-ink-3 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
-                  <span>{m.col_project()}</span>
-                  <span class="text-right max-sm:hidden">{m.col_runs()}</span>
-                  <span class="text-right max-sm:hidden">
-                    {m.col_findings()}
-                  </span>
-                  <span class="text-right">{m.col_cost()}</span>
-                </div>
-                <For
-                  each={overview.data.monthByProject.slice(0, 8)}
-                  keyed={(row) => row.path}
-                >
-                  {(row) => (
-                    <div class="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-4 border-b border-line py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_4rem_5rem_6rem]">
-                      <div class="min-w-0">
-                        <Show
-                          when={row().id}
-                          fallback={
-                            <ProjectPath
-                              path={row().path}
-                              class="text-[13px]"
-                            />
-                          }
-                        >
-                          {(id) => (
-                            <ProjectLink
-                              id={id()}
-                              path={row().path}
-                              class="text-[13px]"
-                            />
-                          )}
-                        </Show>
-                        <div class="mt-1.5 h-1 rounded-full bg-raised">
-                          <div
-                            class="h-full rounded-full bg-series-1"
-                            style={{
-                              width: `${maxProject() > 0 ? Math.max(1, (row().costUsd / maxProject()) * 100) : 0}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                        {count(row().runs)}
-                      </span>
-                      <span class="text-right text-sm tabular text-ink-2 max-sm:hidden">
-                        {count(row().findings)}
-                      </span>
-                      <span class="text-right text-sm font-medium tabular">
-                        {cost(row().costUsd, row().costIsLowerBound)}
-                      </span>
-                    </div>
-                  )}
-                </For>
+                <table class="w-full table-fixed text-right text-sm tabular">
+                  <thead class="border-b border-line text-xs text-ink-3 [&_th]:pb-2 [&_th]:font-medium">
+                    <tr>
+                      <th scope="col" class="text-left">
+                        {m.col_project()}
+                      </th>
+                      <th scope="col" class="w-20 pl-4 max-sm:hidden">
+                        {m.col_runs()}
+                      </th>
+                      <th scope="col" class="w-24 pl-4 max-sm:hidden">
+                        {m.col_findings()}
+                      </th>
+                      <th scope="col" class="w-24 pl-4 sm:w-28">
+                        {m.col_cost()}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-line">
+                    <For
+                      each={overview.data.monthByProject.slice(0, 8)}
+                      keyed={(row) => row.path}
+                    >
+                      {(row) => (
+                        <tr>
+                          <th scope="row" class="py-2.5 text-left font-normal">
+                            <Show
+                              when={row().id}
+                              fallback={
+                                <ProjectPath
+                                  path={row().path}
+                                  class="text-[13px]"
+                                />
+                              }
+                            >
+                              {(id) => (
+                                <ProjectLink
+                                  id={id()}
+                                  path={row().path}
+                                  class="text-[13px]"
+                                />
+                              )}
+                            </Show>
+                            <div class="mt-1.5 h-1 rounded-full bg-raised">
+                              <div
+                                class="h-full rounded-full bg-series-1"
+                                style={{
+                                  width: `${maxProject() > 0 ? Math.max(1, (row().costUsd / maxProject()) * 100) : 0}%`,
+                                }}
+                              />
+                            </div>
+                          </th>
+                          <td class="text-ink-2 max-sm:hidden">
+                            {count(row().runs)}
+                          </td>
+                          <td class="text-ink-2 max-sm:hidden">
+                            {count(row().findings)}
+                          </td>
+                          <td class="font-medium whitespace-nowrap">
+                            {cost(row().costUsd, row().costIsLowerBound)}
+                          </td>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
               </div>
             </Show>
           </Card>
@@ -436,7 +450,24 @@ function ModelsThisMonth() {
 function PendingLearnings() {
   const learnings = useQuery(() => learningsQuery());
   const action = useLearningAction();
+  const recoverFocus = useRecoverFocus();
   const pending = () => learnings.data.filter((l) => l.state === "pending");
+  const accept = (id: number, button: HTMLElement) => {
+    const card = button.closest("section");
+    const buttons = () => [...(card?.querySelectorAll("button") ?? [])];
+    const index = buttons().indexOf(button as HTMLButtonElement);
+    action.mutate({ id, action: "accept" }).then(
+      () => {
+        announce(m.done_accept());
+        // The next one takes the accepted one's place; after the last, the link to all.
+        recoverFocus(
+          () => buttons()[index] ?? buttons().at(-1),
+          () => card?.querySelector("a"),
+        );
+      },
+      () => {},
+    );
+  };
   return (
     <Card class="flex flex-col">
       <CardHeader
@@ -501,9 +532,9 @@ function PendingLearnings() {
                       variant="secondary"
                       class="ml-auto shrink-0"
                       aria-label={`${m.action_accept()}: ${learning().text}`}
-                      disabled={action.isPending}
-                      onClick={() =>
-                        action.mutate({ id: learning().id, action: "accept" })
+                      inactive={action.isPending}
+                      onClick={(event) =>
+                        accept(learning().id, event.currentTarget)
                       }
                     >
                       <Icon icon={Check} class="size-3.5" />

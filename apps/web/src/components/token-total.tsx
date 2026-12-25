@@ -1,8 +1,10 @@
 import { Tooltip } from "@kobalte/core/tooltip";
 import { For, Show } from "solid-js";
 import { cacheReadShare, tokensOf } from "../lib/api.ts";
+import { cn } from "../lib/cn.ts";
 import { compact, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
+import { tooltipClass } from "./ui/tooltip.ts";
 
 type TokenParts = {
   tokens_input: number;
@@ -31,7 +33,7 @@ export function TokenTotal(props: { row: TokenParts }) {
         {compact(tokensOf(props.row))}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Content class="z-50 rounded-md bg-ink px-3 py-2 text-xs text-page shadow-lg tabular">
+        <Tooltip.Content class={cn(tooltipClass, "px-3 py-2 tabular")}>
           <dl class="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
             <For each={parts()}>
               {(part) => (

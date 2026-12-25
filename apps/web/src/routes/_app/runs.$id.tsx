@@ -25,7 +25,10 @@ import {
   stopReasonWhy,
   triggerLabel,
 } from "../../lib/labels.ts";
-import { useAcknowledgeRuns } from "../../lib/run-actions.ts";
+import {
+  announceAcknowledged,
+  useAcknowledgeRuns,
+} from "../../lib/run-actions.ts";
 import { m } from "../../paraglide/messages.js";
 
 export const Route = createFileRoute("/_app/runs/$id")({
@@ -42,6 +45,7 @@ function RunPage() {
   return (
     <DetailPage
       back={<BackLink to="/runs">{m.runs_title()}</BackLink>}
+      title={m.run_title({ id: params().id })}
       notFound={m.run_not_found({ id: params().id })}
     >
       <RunBody />
@@ -294,8 +298,13 @@ function RunAttention(props: {
 }) {
   const acknowledge = useAcknowledgeRuns();
   const done = () => props.attention.acknowledgedAt !== null;
-  const toggle = () =>
-    acknowledge.mutate({ ids: [props.id], acknowledged: !done() });
+  const toggle = () => {
+    const acknowledged = !done();
+    acknowledge.mutate({ ids: [props.id], acknowledged }).then(
+      () => announceAcknowledged(1, acknowledged),
+      () => {},
+    );
+  };
   return (
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-card px-4 py-3 ring-1 ring-line ring-inset sm:px-5">
       <p class="text-sm text-ink-2">
@@ -307,7 +316,7 @@ function RunAttention(props: {
           : m.run_needs_attention()}
       </p>
       <Show when={props.attention.canAcknowledge}>
-        <Button size="sm" disabled={acknowledge.isPending} onClick={toggle}>
+        <Button size="sm" inactive={acknowledge.isPending} onClick={toggle}>
           {done() ? m.run_acknowledge_undo() : m.run_acknowledge()}
         </Button>
       </Show>

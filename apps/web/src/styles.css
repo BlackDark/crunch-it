@@ -77,6 +77,14 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Phones: what gets the focus stays clear of the top bar and the tabs. */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-top: 4rem;
+      scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+    }
+  }
+
   body {
     font-family: var(--font-sans);
     min-height: 100dvh;
@@ -149,5 +157,21 @@
   &:focus-visible {
     outline-offset: -2px;
     border-radius: 0.5rem;
+  }
+}
+
+/* Forced colours drop backgrounds, the only mark of these states. */
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [aria-selected="true"],
+  [aria-current]:not([aria-current="false"]),
+  [data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+
+    /* The focus must still differ from these states. */
+    &:focus-visible {
+      outline: 4px double CanvasText;
+    }
   }
 }

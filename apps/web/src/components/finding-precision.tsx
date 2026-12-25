@@ -57,7 +57,10 @@ function PrecisionTable(props: { rows: PrecisionRow[] }) {
             <th scope="col" class="py-2.5 pr-3 pl-5 text-left font-medium">
               {m.col_category()}
             </th>
-            <th scope="col" class="px-3 py-2.5 text-right font-medium">
+            <th
+              scope="col"
+              class="px-3 max-sm:px-1 py-2.5 text-right font-medium"
+            >
               {m.col_findings()}
             </th>
             <th
@@ -91,7 +94,9 @@ function PrecisionTable(props: { rows: PrecisionRow[] }) {
                 <td class="max-w-[16rem] truncate py-2.5 pr-3 pl-5">
                   {row().category}
                 </td>
-                <td class="px-3 py-2.5 text-right">{count(row().findings)}</td>
+                <td class="px-3 max-sm:px-1 py-2.5 text-right">
+                  {count(row().findings)}
+                </td>
                 <td class="px-3 py-2.5 text-right text-ink-2 max-sm:hidden">
                   {count(row().open)}
                 </td>

@@ -4,7 +4,7 @@ import { omit } from "solid-js";
 import { cn } from "../../lib/cn.ts";
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[background-color,color,box-shadow,opacity] duration-150 disabled:pointer-events-none disabled:opacity-50 select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[background-color,color,box-shadow,opacity] duration-150 disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 select-none",
   {
     variants: {
       variant: {
@@ -25,11 +25,31 @@ export const buttonVariants = cva(
   },
 );
 
-type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> &
-  VariantProps<typeof buttonVariants>;
+type ButtonProps = Omit<
+  JSX.ButtonHTMLAttributes<HTMLButtonElement>,
+  "onClick"
+> &
+  VariantProps<typeof buttonVariants> & {
+    onClick?: (
+      event: MouseEvent & { currentTarget: HTMLButtonElement },
+    ) => void;
+    /**
+     * Does nothing for now, but keeps the focus, which `disabled` drops:
+     * for a button that turns off right after its own click.
+     */
+    inactive?: boolean;
+  };
 
 export function Button(props: ButtonProps) {
-  const rest = omit(props, "class", "variant", "size", "type");
+  const rest = omit(
+    props,
+    "class",
+    "variant",
+    "size",
+    "type",
+    "inactive",
+    "onClick",
+  );
   return (
     <button
       type={props.type ?? "button"}
@@ -37,6 +57,13 @@ export function Button(props: ButtonProps) {
         buttonVariants({ variant: props.variant, size: props.size }),
         props.class,
       )}
+      // Kobalte's dialogs keep the focus inside by tabindex, not by `disabled`.
+      tabindex={props.disabled ? -1 : undefined}
+      aria-disabled={props.inactive ? "true" : undefined}
+      onClick={(event) => {
+        if (props.inactive) event.preventDefault();
+        else props.onClick?.(event);
+      }}
       {...rest}
     />
   );

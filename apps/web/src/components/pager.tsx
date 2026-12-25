@@ -43,7 +43,7 @@ export function Pager(props: {
   const last = () => Math.max(1, Math.ceil(props.total / props.pageSize));
   return (
     <Show when={props.total > props.pageSize}>
-      <nav class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-xs text-ink-2 tabular">
+      <div class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-xs text-ink-2 tabular">
         <span>
           {m.page_range({
             from: count(from()),
@@ -56,7 +56,7 @@ export function Pager(props: {
             size="sm"
             variant="secondary"
             aria-label={m.page_prev()}
-            disabled={props.page <= 1}
+            inactive={props.page <= 1}
             onClick={() => props.onPage(props.page - 1)}
           >
             <Icon icon={ChevronLeft} class="size-3.5" />
@@ -65,13 +65,13 @@ export function Pager(props: {
             size="sm"
             variant="secondary"
             aria-label={m.page_next()}
-            disabled={props.page >= last()}
+            inactive={props.page >= last()}
             onClick={() => props.onPage(props.page + 1)}
           >
             <Icon icon={ChevronRight} class="size-3.5" />
           </Button>
         </div>
-      </nav>
+      </div>
     </Show>
   );
 }

@@ -27,7 +27,7 @@ export function Segmented<T extends string>(props: {
         {(option) => (
           <ToggleGroup.Item
             value={option().value}
-            class="h-8 rounded-md px-3 text-[13px] whitespace-nowrap font-medium text-ink-2 transition-colors hover:text-ink data-[pressed]:bg-surface data-[pressed]:text-ink data-[pressed]:shadow-sm data-[pressed]:ring-1 data-[pressed]:ring-line"
+            class="h-8 min-w-0 rounded-md px-3 max-sm:px-1.5 text-[13px] whitespace-nowrap font-medium text-ink-2 transition-colors hover:text-ink data-[pressed]:bg-accent-soft data-[pressed]:text-accent-ink data-[pressed]:ring-1 data-[pressed]:ring-accent data-[pressed]:ring-inset"
           >
             {option().label}
           </ToggleGroup.Item>

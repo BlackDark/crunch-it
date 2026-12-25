@@ -1,11 +1,20 @@
-import type { JSX } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { useQueryClient } from "@tanstack/solid-query";
 import { Link, useRouter } from "@tanstack/solid-router";
 import type { IconNode } from "lucide";
 import { CircleAlert, ExternalLink, FolderSearch, SearchX } from "lucide";
-import { Errored, Loading, type ParentProps, Show } from "solid-js";
+import {
+  createEffect,
+  Errored,
+  Loading,
+  type ParentProps,
+  Show,
+} from "solid-js";
+import { announce } from "../lib/announce.ts";
 import { ApiError } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
+import { focusMain } from "../lib/focus.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { retryPage, useRetry } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
@@ -20,6 +29,8 @@ export function EmptyState(
     body?: string;
     icon?: IconNode;
     class?: string;
+    /** The title is the page's heading, or an error to read out at once. */
+    role?: "heading" | "alert";
   }>,
 ) {
   return (
@@ -32,7 +43,13 @@ export function EmptyState(
       <div class="grid size-11 place-items-center rounded-xl bg-raised text-ink-3 ring-1 ring-line">
         <Icon icon={props.icon ?? FolderSearch} class="size-5" />
       </div>
-      <p class="mt-4 text-sm font-medium text-ink">{props.title}</p>
+      <Dynamic
+        component={props.role === "heading" ? "h1" : "p"}
+        role={props.role === "alert" ? "alert" : undefined}
+        class="mt-4 text-sm font-medium text-ink"
+      >
+        {props.title}
+      </Dynamic>
       {props.body ? (
         <p class="mt-1 max-w-sm text-sm leading-6 text-ink-2">{props.body}</p>
       ) : null}
@@ -55,9 +72,17 @@ export function FilteredEmptyState(props: {
   title: string;
   onClear: () => void;
 }) {
+  createEffect(() => props.title, announce);
   return (
     <EmptyState icon={SearchX} title={props.title}>
-      <Button size="sm" class="mt-4" onClick={() => props.onClear()}>
+      <Button
+        size="sm"
+        class="mt-4"
+        onClick={() => {
+          props.onClear();
+          focusMain();
+        }}
+      >
         {m.filters_clear()}
       </Button>
     </EmptyState>
@@ -71,10 +96,17 @@ export function ErrorState(props: { error: unknown; retry: () => void }) {
   return (
     <EmptyState
       icon={CircleAlert}
+      role="alert"
       title={m.error_title()}
       body={m.error_body()}
     >
-      <Button class="mt-4" onClick={() => props.retry()}>
+      <Button
+        class="mt-4"
+        onClick={() => {
+          props.retry();
+          focusMain();
+        }}
+      >
         {m.error_retry()}
       </Button>
       <Show when={detail()}>
@@ -127,9 +159,15 @@ export const isNotFound = (error: unknown) =>
 
 /** A page or record that does not exist, or that the user cannot see; the title can name it. */
 export function NotFoundCard(props: { title: string }) {
+  usePageTitle(() => props.title);
   return (
     <Card>
-      <EmptyState icon={SearchX} title={props.title} body={m.not_found_body()}>
+      <EmptyState
+        icon={SearchX}
+        role="heading"
+        title={props.title}
+        body={m.not_found_body()}
+      >
         <Link to="/" class={buttonVariants({ class: "mt-4" })}>
           {m.not_found_home()}
         </Link>

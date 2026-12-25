@@ -1,13 +1,16 @@
+import { Tooltip } from "@kobalte/core/tooltip";
 import type { JSX } from "@solidjs/web";
 import { createLink } from "@tanstack/solid-router";
 import { ArrowRight, ChevronLeft, Eye, EyeOff } from "lucide";
 import { omit, type ParentProps, Show } from "solid-js";
 import { cn } from "../lib/cn.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import type { Range } from "../lib/range.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { Button } from "./ui/button.tsx";
 import { Segmented } from "./ui/segmented.tsx";
+import { tooltipClass } from "./ui/tooltip.ts";
 
 /** Page width: fluid up to 1600px with gutters that grow with the screen. */
 export function Page(props: ParentProps<{ class?: string }>) {
@@ -29,12 +32,15 @@ export function Page(props: ParentProps<{ class?: string }>) {
  */
 export function PageHeader(
   props: ParentProps<{
-    title: JSX.Element;
+    /** Names the browser tab, and is the heading unless `heading` says more. */
+    title: string;
+    heading?: JSX.Element;
     subtitle?: JSX.Element;
     back?: JSX.Element;
     badge?: JSX.Element;
   }>,
 ) {
+  usePageTitle(() => props.title);
   return (
     <header class="pb-6">
       <Show when={props.back}>
@@ -44,7 +50,7 @@ export function PageHeader(
         <div class="min-w-0">
           <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
             <h1 class="min-w-0 text-2xl leading-8 font-semibold tracking-tight break-words text-ink sm:text-[28px] sm:leading-9">
-              {props.title}
+              {props.heading ?? props.title}
             </h1>
             {props.badge}
           </div>
@@ -147,10 +153,14 @@ export function RangeFilter(props: {
         { value: "90", label: m.range_90() },
         { value: "month", label: m.range_month() },
       ]}
-      class="max-sm:flex max-sm:w-full max-sm:[&>*]:flex-1"
+      class="max-sm:flex max-sm:w-full max-sm:[&>*]:flex-auto"
     />
   );
 }
+
+/** A button that stays pressed while its filter is on. */
+export const toggleClass =
+  "aria-pressed:bg-accent-soft aria-pressed:text-accent-ink aria-pressed:ring-accent";
 
 /** Shows the Runs that skipped silently too, which every list hides by default. */
 export function SilentSkipsToggle(props: {
@@ -158,15 +168,24 @@ export function SilentSkipsToggle(props: {
   onChange: (silent: boolean) => void;
 }) {
   return (
-    <Button
-      variant="secondary"
-      aria-pressed={props.value ? "true" : "false"}
-      title={m.silent_skips_hint()}
-      class="aria-pressed:bg-accent-soft aria-pressed:text-accent-ink aria-pressed:ring-accent/30"
-      onClick={() => props.onChange(!props.value)}
-    >
-      <Icon icon={props.value ? Eye : EyeOff} class="size-3.5" />
-      {m.silent_skips()}
-    </Button>
+    <Tooltip placement="bottom" gutter={6} openDelay={250}>
+      <Tooltip.Trigger
+        as={Button}
+        variant="secondary"
+        aria-pressed={props.value ? "true" : "false"}
+        class={toggleClass}
+        onClick={() => props.onChange(!props.value)}
+      >
+        <Icon icon={props.value ? Eye : EyeOff} class="size-3.5" />
+        {m.silent_skips()}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content
+          class={cn(tooltipClass, "max-w-72 px-3 py-2 leading-5")}
+        >
+          {m.silent_skips_hint()}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip>
   );
 }

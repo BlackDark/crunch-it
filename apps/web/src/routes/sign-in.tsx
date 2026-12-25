@@ -8,6 +8,7 @@ import { Icon } from "../components/icon.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Skeleton } from "../components/ui/skeleton.tsx";
 import { providersQuery, signIn } from "../lib/api.ts";
+import { usePageTitle } from "../lib/page-title.ts";
 import { m } from "../paraglide/messages.js";
 
 export const Route = createFileRoute("/sign-in")({
@@ -36,8 +37,9 @@ function SignIn() {
   const providers = useQuery(() => providersQuery());
   const [leaving, setLeaving] = createSignal<string>();
   const [requestFailed, setRequestFailed] = createSignal(false);
+  usePageTitle(() => m.nav_sign_in());
   return (
-    <div class="relative grid min-h-dvh place-items-center overflow-hidden px-4">
+    <main class="relative grid min-h-dvh place-items-center overflow-hidden px-4">
       <div
         aria-hidden="true"
         class="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,var(--color-accent-soft),transparent_70%)]"
@@ -79,7 +81,7 @@ function SignIn() {
                   size="lg"
                   variant="primary"
                   class="h-auto w-full justify-start py-2.5"
-                  disabled={leaving() !== undefined}
+                  inactive={leaving() !== undefined}
                   onClick={async () => {
                     setLeaving(provider.id);
                     setRequestFailed(false);
@@ -116,6 +118,6 @@ function SignIn() {
           {m.signin_scope()}
         </p>
       </div>
-    </div>
+    </main>
   );
 }
