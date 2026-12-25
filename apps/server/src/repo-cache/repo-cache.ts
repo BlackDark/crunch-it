@@ -22,8 +22,6 @@ import type { ForgeAuth } from "./git.ts";
 import { keyedLock } from "./keyed-lock.ts";
 import { sweepCache } from "./sweep.ts";
 
-export type { ForgeAuth } from "./git.ts";
-
 export type ContextRef = { kind: "head" } | { kind: "branch"; name: string };
 
 export type RunCheckout = {

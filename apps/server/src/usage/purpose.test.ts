@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runCost } from "../publishing/run-cost.ts";
 import { seedRuns } from "../test-support/run-seed.ts";
-import { purposeOf } from "./purpose.ts";
 
 const table = [
   { role: "review", kind: "review", purpose: "review" },
@@ -15,14 +14,7 @@ const table = [
 ] as const;
 
 describe("the Purpose of a model call", () => {
-  it.each(table)(
-    "$role in a $kind Run is $purpose",
-    ({ role, kind, purpose }) => {
-      expect(purposeOf(role, kind)).toBe(purpose);
-    },
-  );
-
-  it("is the same in SQL, and old fallback rows count as on the fallback model", async () => {
+  it("comes from the role and the Run's kind, and old fallback rows count as on the fallback model", async () => {
     const { sql } = await seedRuns(
       table.map(({ role, kind }) => ({
         path: "g/p",

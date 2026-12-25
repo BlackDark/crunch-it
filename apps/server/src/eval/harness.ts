@@ -46,7 +46,6 @@ export const evalExpectedSchema = z.strictObject({
 });
 
 export type EvalExpectation = z.infer<typeof expectationSchema>;
-export type EvalExpected = z.infer<typeof evalExpectedSchema>;
 
 export type CaseScore = {
   mustFindHits: number;
