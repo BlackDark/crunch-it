@@ -270,7 +270,7 @@ describe("engine run control", () => {
     if (result.ok) expect(result.value.walkthrough).toBeUndefined();
   });
 
-  it("rejects a blank title and a suggestion on the old side or over the line limit", async () => {
+  it("rejects a blank title, lines outside the diff hunks, and a suggestion on the old side or over the line limit", async () => {
     const finding = {
       severity: "low",
       title: "Finding",
@@ -298,6 +298,10 @@ describe("engine run control", () => {
                 args: { ...finding, side: "new", title: "   " },
               },
               {
+                name: "submit_finding",
+                args: { ...finding, side: "new", startLine: 50, endLine: 50 },
+              },
+              {
                 name: "resolve_finding",
                 args: { findingId: "unknown", status: "fixed" },
               },
@@ -321,10 +325,14 @@ describe("engine run control", () => {
       ok: true,
       value: { findings: [], resolutions: [] },
     });
-    const [oldSide, tooLong, blankTitle, unknown] = toolResults(model, 1);
+    const [oldSide, tooLong, blankTitle, outside, unknown] = toolResults(
+      model,
+      1,
+    );
     expect(oldSide).toContain("new side only");
     expect(tooLong).toContain("at most 3 lines");
     expect(blankTitle).toContain("title");
+    expect(outside).toContain("Valid ranges: new: 1-3");
     expect(unknown).toContain("not an earlier Finding you were given");
   });
 });

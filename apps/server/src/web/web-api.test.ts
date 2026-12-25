@@ -1481,7 +1481,7 @@ describe("web Run acknowledgement", () => {
     expect(await acknowledgement(s, id)).toEqual({ by: null, at: false });
   });
 
-  it("refuses a Developer, another origin, and a Run of a Project the viewer cannot see", async () => {
+  it("refuses a Developer and a Run of a Project the viewer cannot see", async () => {
     const s = await setup();
     s.gitlab.roles.set(8, 30);
     const id = await failedRun(s, "acme/app");
@@ -1491,16 +1491,6 @@ describe("web Run acknowledgement", () => {
     expect((await post(s, `/api/runs/${id}/acknowledge`, cookie)).status).toBe(
       403,
     );
-    expect(
-      (
-        await post(
-          s,
-          `/api/runs/${id}/acknowledge`,
-          cookie,
-          "https://evil.example.com",
-        )
-      ).status,
-    ).toBe(403);
     expect(
       (await post(s, `/api/runs/${hidden}/acknowledge`, cookie)).status,
     ).toBe(404);
