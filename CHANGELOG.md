@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.13.3](https://github.com/BlackDark/crunch-it/compare/v0.13.2...v0.13.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **web:** count Needs attention over the same days as the list it opens ([deb991b](https://github.com/BlackDark/crunch-it/commit/deb991bf22a060a71718f69148d4b6c0cbb44496))
+* **web:** hold a Learning's actions while a change to it runs ([d2daf13](https://github.com/BlackDark/crunch-it/commit/d2daf1374df52858c792dabca4503485dddf21e9))
+* **web:** keep a Run without model calls from hiding the total cost ([ccf81dd](https://github.com/BlackDark/crunch-it/commit/ccf81ddbdeb3ddf9ea79bb5e2d39836465b6c574))
+* **web:** make every page work by keyboard, screen reader and forced colours ([af53ddc](https://github.com/BlackDark/crunch-it/commit/af53ddcd722b738e7d8201ac8b600a0f56550969))
+* **web:** stop content from being cut off on phones and mid-size screens ([5a499a2](https://github.com/BlackDark/crunch-it/commit/5a499a243b98fe5ef023c02323dc2dc0d40e79df))
+* **web:** stop lists, searches and failed cards from losing what is on screen ([80873bc](https://github.com/BlackDark/crunch-it/commit/80873bc0915fe94b77b801993fea05cd4ea6df94))
+
+
+### Refactoring
+
+* remove unused code and redundant tests ([#196](https://github.com/BlackDark/crunch-it/issues/196)) ([9a131f7](https://github.com/BlackDark/crunch-it/commit/9a131f70738f3c38925df529cb4a3c11050a88ec))
+* **web:** drop unused messages and repeated constants ([b3ba120](https://github.com/BlackDark/crunch-it/commit/b3ba1204925969ae937a3c13edf51632834361dd))
+
+
+### Documentation
+
+* **web:** drop comments that repeat the names ([44f12a6](https://github.com/BlackDark/crunch-it/commit/44f12a69be2b6f8c22229421b8621c3c343054b2))
+
 ## [0.13.2](https://github.com/BlackDark/crunch-it/compare/v0.13.1...v0.13.2) (2026-12-23)
 
 
