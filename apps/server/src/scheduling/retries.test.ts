@@ -47,7 +47,37 @@ describe("retrying failed Runs", () => {
     expect(notices.map((notice) => notice.state)).toEqual([
       "retry_wait",
       "retry_wait",
+      "failed",
     ]);
+  });
+
+  it("skips onRunNotice when execution already updated the Status Comment", async () => {
+    const {
+      changeRequest,
+      schedule,
+      worker,
+      runRows,
+      sql,
+      notices,
+      onRunNotice,
+    } = await resilienceHarness();
+    const id = await changeRequest();
+    await schedule({ kind: "review", window: "command", explicit: true }, id);
+    worker(
+      "w1",
+      async () => ({
+        state: "failed",
+        error: "model timeout",
+        statusWritten: true,
+      }),
+      sql,
+      { onRunNotice },
+    );
+
+    await expect
+      .poll(() => runRows(id))
+      .toEqual([expect.objectContaining({ state: "retry_wait", attempt: 2 })]);
+    expect(notices).toEqual([]);
   });
 });
 

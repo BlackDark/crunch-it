@@ -23,7 +23,11 @@ async function editStatus(
   context: ForgeContext,
   run: { id: number; changeRequestId: number },
   state: string,
-  noticed: { create: boolean; notices: string[] } = {
+  noticed: {
+    create: boolean;
+    notices: string[];
+    failure?: RunNotice["failure"];
+  } = {
     create: false,
     notices: [],
   },
@@ -40,6 +44,7 @@ async function editStatus(
       headSha: row?.headSha ?? null,
     },
     notices: noticed.notices,
+    failure: noticed.failure,
     cost: await runCost(deps.sql, run),
     simulated: deps.simulated,
   });
@@ -76,6 +81,7 @@ export function runNotices(deps: NoticeDeps) {
       {
         create: skipped,
         notices: skipped ? [authorisedHeadMovedNotice] : [],
+        failure: notice.failure,
       },
     );
     if (!edited.ok) throw new Error(edited.error);
@@ -107,11 +113,7 @@ export function cleanupExecution(deps: NoticeDeps): RunExecution {
     );
     if (!reconciled.ok) return { state: "failed", error: reconciled.error };
     const cleared = await clearBotDrafts(context, lease.verify);
-    if (!cleared.ok)
-      return {
-        state: "failed",
-        error: "lost" in cleared ? "lease lost" : cleared.error,
-      };
+    if (!cleared.ok) return { state: "failed", error: cleared.error };
     const mergeRequest = await forge.mergeRequest(projectId, iid);
     if (!mergeRequest.ok) return { state: "failed", error: mergeRequest.error };
     const state = mergeRequest.value.state;

@@ -246,7 +246,7 @@ export async function updateStatusComment(
   sql: Sql,
   context: ForgeContext,
   update: StatusUpdate,
-): Promise<Result<void>> {
+): Promise<Result<{ written: boolean }>> {
   const { changeRequestId, create, current, ...view } = update;
   return withStatusLock(sql, changeRequestId, () =>
     renderAndWrite(sql, context, changeRequestId, create, current, view),
@@ -260,7 +260,7 @@ async function renderAndWrite(
   create: StatusUpdate["create"],
   current: StatusUpdate["current"],
   view: Omit<StatusUpdate, "changeRequestId" | "create" | "current">,
-): Promise<Result<void>> {
+): Promise<Result<{ written: boolean }>> {
   const runs = await runLines(sql, changeRequestId, {
     ...current,
     totals: view.cost?.run,
@@ -294,7 +294,7 @@ async function renderAndWrite(
       update change_request set status_comment_id = ${written.value}
       where id = ${changeRequestId}`;
   }
-  return { ok: true, value: undefined };
+  return { ok: true, value: { written: written.value !== undefined } };
 }
 
 async function pausedState(sql: Sql, changeRequestId: number) {

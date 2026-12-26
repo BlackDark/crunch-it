@@ -62,6 +62,8 @@ export type RunOutcome =
       error?: string;
       /** A request the model endpoint rejected: no retry, or only on the fallback model. */
       retry?: "never" | "fallback";
+      /** Set when execution already updated the Status Comment for this outcome. */
+      statusWritten?: boolean;
     }
   // A transient Forge error (5xx, 429) after startPublishing succeeded.
   | { state: "publish_retry"; error: string; retryAfterMs?: number };
@@ -97,6 +99,12 @@ export type RunNotice = {
   runId: number;
   changeRequestId: number;
   state: "retry_wait" | "failed" | "skipped";
+  failure?: {
+    error: string;
+    attempt: number;
+    maxAttempts: number;
+    permanent?: boolean;
+  };
 };
 
 export type WorkerDeps = {
@@ -174,7 +182,7 @@ async function settleReaped(deps: WorkerDeps, reaped: Settled) {
 }
 
 async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
-  const notifies = await deps.sql.begin(async (tx) => {
+  const settledState = await deps.sql.begin(async (tx) => {
     const [row] = await tx<SettlingRun[]>`
       select r.state, r.attempt, r.max_attempts as "maxAttempts",
              r.publish_attempts as "publishAttempts",
@@ -184,7 +192,7 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
       where r.id = ${claim.run.id} and cr.lease_owner = ${claim.key.owner}
         and cr.lease_epoch = ${claim.key.epoch}
       for update`;
-    if (!row) return false;
+    if (!row) return undefined;
     const next = afterEnding(row, ending);
     await applyTransition(tx, claim.run.id, next, {
       stopReason: "stopReason" in ending ? ending.stopReason : undefined,
@@ -192,15 +200,35 @@ async function endRun(deps: WorkerDeps, claim: Claim, ending: Ending) {
       headSha: claim.run.headSha,
       baseSha: claim.run.baseSha,
     });
-    const notifies = next.state === "retry_wait" && ending.state !== "shutdown";
-    if (!notifies) await releaseLease(tx, claim.key);
-    return notifies;
+    const statusWritten =
+      ending.state === "failed" &&
+      "statusWritten" in ending &&
+      ending.statusWritten === true;
+    const noticeState =
+      ending.state !== "shutdown" &&
+      !statusWritten &&
+      (next.state === "retry_wait" || next.state === "failed")
+        ? next.state
+        : undefined;
+    if (noticeState === undefined) await releaseLease(tx, claim.key);
+    return noticeState;
   });
-  if (!notifies) return;
-  await notify(deps, {
-    key: claim.key,
+  if (settledState === undefined) return;
+  const error = "error" in ending ? ending.error : undefined;
+  await sendNotice(deps, {
     runId: claim.run.id,
-    state: "retry_wait",
+    changeRequestId: claim.key.changeRequestId,
+    state: settledState,
+    ...(error !== undefined
+      ? {
+          failure: {
+            error,
+            attempt: claim.run.attempt,
+            maxAttempts: claim.run.maxAttempts,
+            permanent: settledState === "failed",
+          },
+        }
+      : {}),
   });
   await release(deps.sql, claim.key);
 }
@@ -292,6 +320,7 @@ async function processClaim(
     if (!lost()) await endRun(deps, claim, ending);
     return;
   }
+  if (shutdown()) return endRun(deps, claim, { state: "shutdown" });
   const live = await deps.readLiveState(claim.changeRequest, active.signal);
   if (lost()) return;
   if (shutdown()) return endRun(deps, claim, { state: "shutdown" });
@@ -349,6 +378,7 @@ export function startWorker(deps: WorkerDeps) {
       moving: undefined,
     };
     try {
+      if (stopped) await shutDown(active);
       await processClaim(deps, timing, active, held.lease);
     } finally {
       active = undefined;
