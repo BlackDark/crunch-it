@@ -8,7 +8,8 @@ export type GitlabProject = {
 export type GitlabHook = { id: number; url: string };
 
 export type GitlabResult<T> =
-  { ok: true; value: T } | { ok: false; error: string; status: number };
+  | { ok: true; value: T }
+  | { ok: false; error: string; status: number; retryAfterMs?: number };
 
 export type DiffRefs = {
   base_sha: string;
@@ -89,7 +90,25 @@ export type GitlabClientOptions = {
   /** Aborts every request, for example once the lease margin is lost. */
   signal?: AbortSignal;
   fetch?: typeof fetch;
+  timeoutMs?: number;
 };
+
+const defaultRequestTimeoutMs = 30_000;
+
+export function parseRetryAfterMs(header: string | null, now = Date.now()) {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  let ms: number;
+  if (/^\d+$/.test(trimmed)) ms = Number(trimmed) * 1000;
+  else {
+    const date = Date.parse(trimmed);
+    if (Number.isNaN(date)) return undefined;
+    ms = Math.max(0, date - now);
+  }
+  return Number.isFinite(ms) && ms <= Number.MAX_SAFE_INTEGER
+    ? Math.trunc(ms)
+    : undefined;
+}
 
 export const diffTooLarge = 413;
 
@@ -123,6 +142,7 @@ export function gitlabClient(
   options: GitlabClientOptions = {},
 ) {
   const send = options.fetch ?? fetch;
+  const timeoutMs = options.timeoutMs ?? defaultRequestTimeoutMs;
   const api = new URL(
     "api/v4/",
     baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
@@ -135,11 +155,15 @@ export function gitlabClient(
     raw = false,
     maxBytes?: number,
   ): Promise<GitlabResult<{ data: T; nextPage: string | null }>> {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
     let response: Response;
     try {
       response = await send(new URL(path, api), {
         method,
-        signal: options.signal,
+        signal,
         headers: {
           "PRIVATE-TOKEN": token,
           ...(body ? { "content-type": "application/json" } : {}),
@@ -155,10 +179,14 @@ export function gitlabClient(
     }
     if (!response.ok) {
       const text = await response.text().catch(() => "");
+      const retryAfterMs = parseRetryAfterMs(
+        response.headers.get("retry-after"),
+      );
       return {
         ok: false,
         status: response.status,
         error: `${method} ${path}: ${response.status} ${text.slice(0, 200)}`,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       };
     }
     try {

@@ -64,8 +64,8 @@ export async function applyTransition(
     update run set
       state = ${next.state}, attempt = ${next.attempt},
       publish_attempts = ${next.publishAttempts},
-      not_before = case when ${next.delayMs}::int is null then not_before
-        else now() + ${next.delayMs}::int * interval '1 millisecond' end,
+      not_before = case when ${next.delayMs}::bigint is null then not_before
+        else now() + ${next.delayMs}::bigint * interval '1 millisecond' end,
       stop_reason = coalesce(${fields.stopReason ?? null}, stop_reason),
       error = coalesce(${fields.error ?? null}, error),
       head_sha = coalesce(${fields.headSha ?? null}, head_sha),
