@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.14.0](https://github.com/BlackDark/crunch-it/compare/v0.13.3...v0.14.0) (2026-12-26)
+
+
+### Features
+
+* expose cache-hit, fallback, and attention metrics and harden web UI boundaries ([c692203](https://github.com/BlackDark/crunch-it/commit/c6922030f8713765a912329a19c957bd88e70763))
+* harden runner process lifecycle, engine budgets, cohorts, and penultimate-turn wrap-up ([e1eef23](https://github.com/BlackDark/crunch-it/commit/e1eef23149680d616fbf2d30aa415e8355541a2f))
+
+
+### Bug Fixes
+
+* add Forge HTTP timeouts and widen Retry-After delay handling ([9580b2e](https://github.com/BlackDark/crunch-it/commit/9580b2e48bb9e21799fb796e379021027db66865))
+* harden command parsing, symlink export, profile files, and env config ([c51f8bc](https://github.com/BlackDark/crunch-it/commit/c51f8bca6a555d74289a53407d307c5534b6adcc))
+* keep Status Comment accurate across retries, shutdown, and incomplete cohorts ([1e4048b](https://github.com/BlackDark/crunch-it/commit/1e4048b4c48c5acd649df322a1d7c942f1c429aa))
+
+
+### Performance
+
+* index finding(first_run_id), fence web access refreshes across sign-in, and bound OAuth fetch ([c416edb](https://github.com/BlackDark/crunch-it/commit/c416edbe7a6e1b4212ca4eb34f7d2d6e637b0866))
+
+
+### Refactoring
+
+* **deps:** update dependencies (non-major) ([#201](https://github.com/BlackDark/crunch-it/issues/201)) ([91eaa2a](https://github.com/BlackDark/crunch-it/commit/91eaa2a09e66d864cb3159cea5a37826eb3ff294))
+* **deps:** update dependencies (non-major) ([#208](https://github.com/BlackDark/crunch-it/issues/208)) ([589398e](https://github.com/BlackDark/crunch-it/commit/589398e383070d0de98ca6022101944d17da0c9b))
+
+
+### Dependencies
+
+* **engine:** update dependency @earendil-works/pi-coding-agent to v1.11.0 ([#204](https://github.com/BlackDark/crunch-it/issues/204)) ([2356676](https://github.com/BlackDark/crunch-it/commit/235667621a41a214672cf0551993f6a5ec3a1552))
+
 ## [0.13.3](https://github.com/BlackDark/crunch-it/compare/v0.13.2...v0.13.3) (2026-12-25)
 
 
