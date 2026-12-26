@@ -5,6 +5,8 @@ import {
   activeRunStates,
   terminalRunStates,
 } from "../scheduling/transitions.ts";
+import { purposeSql } from "../usage/purpose.ts";
+import { needsAttention } from "../web/attention.ts";
 
 export type MetricsOptions = {
   /** Off on large instances: labels then stop at the top-level group. */
@@ -272,6 +274,11 @@ async function modelCounters(sql: Sql, out: Exposition) {
     "counter",
     'Model cost in USD over priced calls only; crunch_it_model_tokens_total{priced="false"} shows what it leaves out.',
   );
+  out.define(
+    "crunch_it_model_calls_total",
+    "counter",
+    "Model calls by model, Purpose and whether the fallback model answered.",
+  );
   const calls = await sql<
     (PathRow & {
       model: string;
@@ -309,6 +316,58 @@ async function modelCounters(sql: Sql, out: Exposition) {
         Number(row.cost),
       );
   }
+  const purpose = purposeSql(sql, "mc", "r");
+  const byCall = await sql<
+    (PathRow & {
+      model: string;
+      purpose: string;
+      fallback: boolean;
+      count: number;
+    })[]
+  >`
+    select fi.base_url as forge, r.project_path as path, mc.model,
+           ${purpose} as purpose,
+           (mc.fallback or mc.role = 'fallback') as fallback,
+           count(*)::int as count
+    from model_call mc
+    join run r on r.id = mc.run_id
+    join change_request cr on cr.id = r.change_request_id
+    join project p on p.id = cr.project_id
+    join forge_instance fi on fi.id = p.forge_instance_id
+    group by 1, 2, 3, 4, 5`;
+  for (const row of byCall)
+    out.add(
+      "crunch_it_model_calls_total",
+      {
+        model: row.model,
+        purpose: row.purpose,
+        fallback: String(row.fallback),
+        ...out.where(row.forge, row.path),
+      },
+      row.count,
+    );
+}
+
+async function attentionGauge(sql: Sql, out: Exposition) {
+  out.define(
+    "crunch_it_runs_unacknowledged_attention",
+    "gauge",
+    "Unacknowledged Runs needing attention (failed, budget exceeded, or refused by a cap).",
+  );
+  const rows = await sql<(PathRow & { count: number })[]>`
+    select fi.base_url as forge, r.project_path as path, count(*)::int as count
+    from run r
+    join change_request cr on cr.id = r.change_request_id
+    join project p on p.id = cr.project_id
+    join forge_instance fi on fi.id = p.forge_instance_id
+    where r.acknowledged_at is null and ${needsAttention(sql)}
+    group by 1, 2`;
+  for (const row of rows)
+    out.add(
+      "crunch_it_runs_unacknowledged_attention",
+      out.where(row.forge, row.path),
+      row.count,
+    );
 }
 
 async function eventCounter(sql: Sql, out: Exposition) {
@@ -344,6 +403,7 @@ export async function collectMetrics(
 ) {
   const out = new Exposition(options);
   await runGauges(sql, out, options.now);
+  await attentionGauge(sql, out);
   await findingGauge(sql, out);
   await runCounters(sql, out);
   await modelCounters(sql, out);

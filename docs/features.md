@@ -32,7 +32,7 @@ Terms in capitals (Run, Finding, Verdict) are defined in [GLOSSARY.md](../GLOSSA
 
 - Webhook driven with signed per-project secrets and rotation, or one signed group webhook for a whole group (GitLab Premium).
 - Runs survive crashes: publishing resumes from a stored plan, expired leases are reaped, and failed Runs retry with backoff.
-- A Prometheus `/metrics` endpoint on its own port with queue depth, Run outcomes and durations, Findings, tokens and cost, read from Postgres so every replica agrees.
+- A Prometheus `/metrics` endpoint on its own port with queue depth, Run outcomes and durations, unacknowledged attention Runs, Findings, model calls (by model, Purpose and fallback), tokens and cost, read from Postgres so every replica agrees.
 - `crunch-it usage` reports cost, tokens, Runs and Findings per Project, group subtree or day, and cost and tokens per model or Purpose, as a table, CSV or JSON.
 - Learnings (experimental, off by default): `@<bot> learn <rule>` teaches the Bot User a Project convention, a Maintainer confirms it, and later Reviews and replies follow it. The agent can propose rules from Findings people dismissed. The web app and `crunch-it learnings` add group-wide rules and manage them. See [config.md](config.md), Learnings.
 - A web app on the `api` role (sign in with GitLab; dark/light theme, mobile to wide screens; shows the running version with a link to its release; see [config.md](config.md), Web app; try it with `mise run web:demo`):
