@@ -1,12 +1,20 @@
 import { useQuery } from "@tanstack/solid-query";
 import { Plus } from "lucide";
-import { createSignal, Loading, onCleanup, onSettled, Show } from "solid-js";
+import {
+  createSignal,
+  Errored,
+  Loading,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 import { groupsQuery, type Project } from "../lib/api.ts";
 import { useCreateLearning } from "../lib/learning-actions.ts";
+import { useRetry } from "../lib/retry.ts";
 import { m } from "../paraglide/messages.js";
 import { Icon } from "./icon.tsx";
 import { RuleField, ruleReady } from "./rule-field.tsx";
-import { InlineError } from "./states.tsx";
+import { ErrorState, InlineError } from "./states.tsx";
 import { Button, buttonVariants } from "./ui/button.tsx";
 import { Dialog } from "./ui/dialog.tsx";
 import { Select } from "./ui/select.tsx";
@@ -18,6 +26,7 @@ export function NewLearning(props: {
   onCreated: (id: number) => void;
 }) {
   const [open, setOpen] = createSignal(false);
+  const retry = useRetry();
   return (
     <Dialog
       open={open()}
@@ -32,16 +41,22 @@ export function NewLearning(props: {
       title={m.learning_new_title()}
       description={m.learning_new_description()}
     >
-      <Loading fallback={<Skeleton class="h-48 rounded-lg" />}>
-        <Form
-          projects={props.projects}
-          onCancel={() => setOpen(false)}
-          onCreated={(id) => {
-            setOpen(false);
-            props.onCreated(id);
-          }}
-        />
-      </Loading>
+      <Errored
+        fallback={(error, reset) => (
+          <ErrorState error={error()} retry={() => retry(reset)} />
+        )}
+      >
+        <Loading fallback={<Skeleton class="h-48 rounded-lg" />}>
+          <Form
+            projects={props.projects}
+            onCancel={() => setOpen(false)}
+            onCreated={(id) => {
+              setOpen(false);
+              props.onCreated(id);
+            }}
+          />
+        </Loading>
+      </Errored>
     </Dialog>
   );
 }

@@ -82,6 +82,7 @@
   "col_output": "Output",
   "col_cache_read": "Cache read",
   "col_cache_write": "Cache write",
+  "col_cache_hit": "Cache hit",
   "tokens_cache_share": "{share} of input-side tokens read from the cache",
   "col_findings": "Findings",
   "col_open": "Open",

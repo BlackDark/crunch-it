@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/solid-query";
 import { ChevronRight } from "lucide";
 import { createSignal, For, Show } from "solid-js";
-import { type ModelRow, modelsQuery, type UsageWindow } from "../lib/api.ts";
+import {
+  cacheReadShare,
+  type ModelRow,
+  modelsQuery,
+  type UsageWindow,
+} from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { cost, count, percent } from "../lib/format.ts";
 import { m } from "../paraglide/messages.js";
@@ -131,6 +136,12 @@ export function ModelCostView(props: {
                 scope="col"
                 class="px-3 py-2.5 text-right font-medium max-lg:hidden"
               >
+                {m.col_cache_hit()}
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2.5 text-right font-medium max-lg:hidden"
+              >
                 {m.col_share()}
               </th>
               <th scope="col" class="py-2.5 pr-5 pl-3 text-right font-medium">
@@ -187,6 +198,7 @@ export function ModelCostView(props: {
                     <td class="px-3 py-2.5 text-right text-ink-2 max-md:hidden">
                       <TokenTotal row={row()} />
                     </td>
+                    <CacheHitCell row={row()} />
                     <td class="px-3 py-2.5 text-right max-lg:hidden">
                       <ShareBar share={share(row())} />
                     </td>
@@ -220,6 +232,7 @@ export function ModelCostView(props: {
                           <td class="px-3 py-2 text-right max-md:hidden">
                             <TokenTotal row={pair()} />
                           </td>
+                          <CacheHitCell row={pair()} />
                           <td class="px-3 py-2 text-right max-lg:hidden">
                             <ShareBar share={share(pair())} />
                           </td>
@@ -242,6 +255,15 @@ export function ModelCostView(props: {
         </p>
       </Show>
     </Show>
+  );
+}
+
+function CacheHitCell(props: { row: ModelRow }) {
+  const hit = () => cacheReadShare(props.row);
+  return (
+    <td class="px-3 py-2.5 text-right text-ink-2 whitespace-nowrap max-lg:hidden">
+      {hit() === undefined ? "–" : percent(hit() as number)}
+    </td>
   );
 }
 

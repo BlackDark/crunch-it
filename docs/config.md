@@ -180,7 +180,7 @@ All caps live under the host-only `budgets` key.
 - Failures retry at the Run level, `max_attempts` of 3, with a 15 second and then a 60 second delay, the last attempt on the `fallback` model. pi's own retry is off. `budget_exceeded` and cancelled Runs are never retried.
 - Which failures retry: network errors, timeouts and model answers 408, 409, 429 and 5xx retry as above. A model answer 400, 401, 403 or 404 (`invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`) is permanent, since the same request fails the same way on every attempt: the Run ends as `failed` after that attempt. When `fallback` is set on another endpoint or with another key, the Run gets one more attempt, straight away on the fallback model; on the same endpoint and key it gets none. Endpoints compare by base URL, or provider name without one, and keys by the name of their variable, since the worker never sees key values: two variables holding the same key count as two keys, and that fallback attempt fails the same way. A failed walkthrough is the exception: after a successful review the Run completes and publishes its Findings without a walkthrough, whatever the walkthrough request was answered. A Forge error while publishing retries as described in `docs/data-model.md`.
 - An error from a model request that ends the Run names the hop: role, model and endpoint host, then the endpoint's answer, for example `review model claude-sonnet-5-5 at 127.0.0.1:8090 answered 400: {"type":"error",...}`. On the fallback attempt the role is `fallback`.
-- A failed attempt that is not the last shows the error in the Status Comment and says the Run tries again. A permanent failure shows a warning with the error and a hint to comment `@<bot> review`, and leaves the previous Verdict untouched.
+- A failed attempt that is not the last shows the error in an existing Status Comment and says the Run tries again. A permanent failure shows a warning with the error and a hint to comment `@<bot> review`, and leaves the previous Verdict untouched. Failure notices only edit an existing Status Comment; a first Run that fails before Run start never creates one.
 
 ## Metrics
 
@@ -193,11 +193,13 @@ Labels `forge` (the Forge's base URL), `group` (the top-level group) and `projec
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
 | `crunch_it_runs` | gauge | `kind`, `state`, forge, group, project | Runs in `queued`, `retry_wait`, `running` or `publishing` |
+| `crunch_it_runs_unacknowledged_attention` | gauge | forge, group, project | Unacknowledged Runs needing attention (failed, budget exceeded, or refused by a cap) |
 | `crunch_it_queue_due_runs` | gauge | none | Runs in `queued` or `retry_wait` whose start time has come |
 | `crunch_it_queue_oldest_due_age_seconds` | gauge | none | How long the oldest due Run has been due; 0 with none |
 | `crunch_it_findings` | gauge | `state` (`open`, `fixed`, `dismissed`), `severity`, `category`, forge, group, project | Findings by current state |
 | `crunch_it_runs_finished_total` | counter | `kind`, `state`, `stop_reason` (`none` when unset), forge, group, project | Runs in a terminal state. Budget refusals are the stop reasons `daily_cap`, `monthly_cap`, `group_daily_cap`, `group_monthly_cap`, `hourly_cap`, `size_cap`, `diff_too_large` and `budget_exceeded` |
 | `crunch_it_run_duration_seconds` | histogram | `kind`, forge, group, project | `finished_at - started_at` of every finished Run that started, cumulative over all time. A Run cancelled while queued never started and is left out. `started_at` is reset on each retry, so this is the duration of the last attempt |
+| `crunch_it_model_calls_total` | counter | `model`, `purpose` (`review`, `walkthrough`, `reply`, `unknown`), `fallback` (`true`, `false`), forge, group, project | Model calls by model, Purpose and whether the fallback model answered |
 | `crunch_it_model_tokens_total` | counter | `model`, `type` (`input`, `output`, `cache_read`, `cache_write`), `priced` (`true`, `false`), forge, group, project | Tokens of every model call; `input` is uncached input |
 | `crunch_it_model_cost_usd_total` | counter | `model`, forge, group, project | Cost in USD of priced calls only; `crunch_it_model_tokens_total{priced="false"}` shows what it leaves out |
 | `crunch_it_webhook_events_total` | counter | `kind`, `outcome`, forge | Processed webhook events by outcome (`ignored`, `scheduled`, `refused`, `command`, `failed`) |

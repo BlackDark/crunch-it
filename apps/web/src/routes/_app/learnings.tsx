@@ -868,21 +868,29 @@ function PromoteMenu(props: {
             {m.action_promote_hint()}
           </p>
           <Show when={open()}>
-            <Loading fallback={<Skeleton class="mx-2.5 mb-2 h-7 rounded-md" />}>
-              <PromoteTargets
-                learning={props.learning}
-                changing={props.changing}
-                onPick={(groupPath) =>
-                  promote.mutate({ id: props.learning.id, groupPath }).then(
-                    () => {
-                      announce(m.done_promote({ group: groupPath }));
-                      props.onPromoted();
-                    },
-                    () => {},
-                  )
-                }
-              />
-            </Loading>
+            <Errored
+              fallback={(error) => (
+                <InlineError error={error()} class="px-2.5 pb-2" />
+              )}
+            >
+              <Loading
+                fallback={<Skeleton class="mx-2.5 mb-2 h-7 rounded-md" />}
+              >
+                <PromoteTargets
+                  learning={props.learning}
+                  changing={props.changing}
+                  onPick={(groupPath) =>
+                    promote.mutate({ id: props.learning.id, groupPath }).then(
+                      () => {
+                        announce(m.done_promote({ group: groupPath }));
+                        props.onPromoted();
+                      },
+                      () => {},
+                    )
+                  }
+                />
+              </Loading>
+            </Errored>
           </Show>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

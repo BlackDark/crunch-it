@@ -110,6 +110,9 @@ describe("collectMetrics", () => {
       [`crunch_it_model_tokens_total{model="big",type="cache_read",priced="true",${api}}`]: 5,
       [`crunch_it_model_tokens_total{model="free",type="output",priced="false",${api}}`]: 4,
       [`crunch_it_model_cost_usd_total{model="big",${api}}`]: 0.5,
+      [`crunch_it_model_calls_total{model="big",purpose="review",fallback="false",${api}}`]: 1,
+      [`crunch_it_model_calls_total{model="free",purpose="review",fallback="false",${api}}`]: 1,
+      [`crunch_it_runs_unacknowledged_attention{${web}}`]: 1,
       [`crunch_it_webhook_events_total{forge="${a}",kind="note",outcome="scheduled"}`]: 1,
       [`crunch_it_webhook_events_total{forge="${a}",kind="note",outcome="ignored"}`]: 1,
     });

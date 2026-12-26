@@ -61,6 +61,7 @@ function ColumnChart(props: {
 
   const build = (el: HTMLDivElement, columns: Column[]) => {
     chart?.destroy();
+    setHover(undefined);
     const ink = token("--color-ink-3");
     const grid = token("--color-grid");
     const axis = token("--color-axis");
