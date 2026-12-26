@@ -392,6 +392,69 @@ describe("web Project visibility", () => {
     expect(s.gitlab.memberCalls).toBeGreaterThan(calls);
   });
 
+  it("shares one in-flight access refresh across concurrent requests for the same user", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    const { cookie } = await signIn(s);
+    const before = s.gitlab.memberCalls;
+    const responses = await Promise.all([
+      get(s, "/api/projects", cookie),
+      get(s, "/api/projects", cookie),
+      get(s, "/api/projects", cookie),
+    ]);
+    for (const r of responses) expect(r.status).toBe(200);
+    // Three enabled projects in setup -> one refresh makes 3 Forge calls, not 9.
+    expect(s.gitlab.memberCalls - before).toBe(3);
+  });
+
+  it("fences out a pre-sign-in refresh that finishes after re-sign-in before the next request", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    await signIn(s);
+    const [user] = await s.sql<{ id: string }[]>`select id from auth_user`;
+    const viewer = await viewerOf(s, user?.id ?? "");
+    if (!viewer) throw new Error("no viewer");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let captured = () => {};
+    const firstLookupDone = new Promise<void>((resolve) => {
+      captured = resolve;
+    });
+    let calls = 0;
+    const staleRefresh = visibleProjects(
+      {
+        sql: s.sql,
+        host: s.host,
+        forge: {
+          env: s.env,
+          fetch: async (...args) => {
+            const n = ++calls;
+            const res = await fetch(...args);
+            if (n === 1) {
+              captured();
+              await gate;
+            }
+            return res;
+          },
+        },
+      },
+      viewer,
+    );
+    await firstLookupDone;
+    // Membership is revoked and the user signs in again while staleRefresh is in flight.
+    s.gitlab.roles.delete(8);
+    const { cookie } = await signIn(s);
+    // The older refresh finishes BEFORE the next request arrives.
+    release();
+    await staleRefresh;
+    // The next request must not see the stale Reporter access.
+    const response = await get(s, "/api/projects", cookie);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
+  });
+
   it.each([
     ["completes", false],
     ["leaves a Project unanswered", true],

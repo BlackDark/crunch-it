@@ -64,11 +64,17 @@ export function webAuth({ sql, host, env }: WebAuthOptions) {
       pkce: true,
       overrideUserInfo: true,
       async getUserInfo(tokens: { accessToken?: string }) {
-        const response = await fetch(`${base}/api/v4/user`, {
-          headers: { authorization: `Bearer ${tokens.accessToken ?? ""}` },
-        });
-        if (!response.ok) return null;
-        const parsed = gitlabUser.safeParse(await response.json());
+        let parsed: ReturnType<typeof gitlabUser.safeParse>;
+        try {
+          const response = await fetch(`${base}/api/v4/user`, {
+            headers: { authorization: `Bearer ${tokens.accessToken ?? ""}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!response.ok) return null;
+          parsed = gitlabUser.safeParse(await response.json());
+        } catch {
+          return null;
+        }
         if (!parsed.success) return null;
         const user = parsed.data;
         return {
@@ -136,10 +142,13 @@ export function webAuth({ sql, host, env }: WebAuthOptions) {
       },
       session: {
         create: {
-          // A new sign-in reads the user's Projects again.
+          // A new sign-in reads the user's Projects again and fences out any in-flight refresh.
           after: async (session) => {
             await sql`
-              update auth_user set access_checked_at = null
+              update auth_user
+              set access_checked_at = null,
+                  access_reads_begun = access_reads_begun + 1,
+                  access_read_stored = access_reads_begun + 1
               where id = ${session.userId}`;
           },
         },
