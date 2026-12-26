@@ -331,6 +331,10 @@ export async function startRole(
       "/",
       webhookApp({ sql: sql.value, keyring, scheduler: createScheduler() }),
     );
+  } else if (role === "api") {
+    console.warn(
+      "api: webhookSecret is not set; webhook routes are not mounted",
+    );
   }
   let closeWeb = async () => {};
   if (role === "api" || role === "all") {

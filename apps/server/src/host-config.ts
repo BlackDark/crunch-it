@@ -31,7 +31,7 @@ const keysByEnvName = {
 function fromEnv(env: NodeJS.ProcessEnv) {
   return Object.fromEntries(
     Object.entries(keysByEnvName)
-      .filter(([name]) => env[name] !== undefined)
+      .filter(([name]) => env[name] !== undefined && env[name] !== "")
       .map(([name, key]) => [key, env[name]]),
   );
 }

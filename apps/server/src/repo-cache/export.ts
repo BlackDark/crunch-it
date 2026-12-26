@@ -75,17 +75,23 @@ export type ExportPlan = {
   symlinks: boolean;
 };
 
-async function makeParents(root: string, path: string) {
+async function makeParents(root: string, path: string): Promise<boolean> {
   const parts = dirname(path)
     .split("/")
     .filter((part) => part !== ".");
   let current = root;
   for (const part of parts) {
     current = join(current, part);
+    const existing = await lstat(current).catch(() => undefined);
+    if (existing !== undefined) {
+      if (!existing.isDirectory()) return false;
+      continue;
+    }
     await mkdir(current, { mode: directoryMode }).catch((error) => {
       if (error.code !== "EEXIST") throw error;
     });
   }
+  return true;
 }
 
 /**
@@ -138,9 +144,16 @@ export async function exportTree(
   const realRoot = await realpath(root);
   for (const link of linkTargets) {
     if (!staysInside(link.path, link.target)) continue;
-    await makeParents(root, link.path)
-      .then(() => symlink(link.target, join(root, link.path)))
-      .catch(ignoreCollision);
+    const safe = await makeParents(root, link.path).catch(() => false);
+    if (!safe) continue;
+    const parentRel = dirname(link.path);
+    const expectedParent =
+      parentRel === "." ? realRoot : join(realRoot, parentRel);
+    const realParent = await realpath(join(root, parentRel)).catch(
+      () => undefined,
+    );
+    if (realParent !== expectedParent) continue;
+    await symlink(link.target, join(root, link.path)).catch(ignoreCollision);
   }
   for (const link of linkTargets) {
     const path = join(root, link.path);

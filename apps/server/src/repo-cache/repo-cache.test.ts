@@ -19,6 +19,7 @@ import {
   type GitRemote,
   gitIn,
 } from "../test-support/git-remote.ts";
+import { exportTree } from "./export.ts";
 import { readBlobs } from "./git.ts";
 import {
   createRepoCache,
@@ -590,5 +591,38 @@ describe("a hostile repository", () => {
       "AGENTS.md",
       "skills/review/SKILL.md",
     ]);
+  });
+
+  it("refuses chained symlinks that traverse outside the export root", async () => {
+    const upFile = join(root, "up-blob");
+    const targetFile = join(root, "target-blob");
+    writeFileSync(upFile, "..");
+    writeFileSync(targetFile, "x");
+    const up = gitIn(remote.bare, {}, "hash-object", "-w", upFile).trim();
+    const target = gitIn(
+      remote.bare,
+      {},
+      "hash-object",
+      "-w",
+      targetFile,
+    ).trim();
+    const parent = join(root, "chained");
+    const repo = join(parent, "repo");
+    mkdirSync(repo, { recursive: true });
+
+    const exported = await exportTree(
+      remote.bare,
+      [
+        { mode: "120000", oid: up, path: "a/b" },
+        { mode: "120000", oid: up, path: "a/b/c" },
+        { mode: "120000", oid: target, path: "a/b/c/tmp/pwn" },
+      ],
+      repo,
+      { destination: (entry) => entry.path, symlinks: true },
+    );
+
+    expect(exported).toEqual({ ok: true, value: undefined });
+    expect(existsSync(join(parent, "tmp"))).toBe(false);
+    expect(existsSync(join(repo, "tmp"))).toBe(false);
   });
 });

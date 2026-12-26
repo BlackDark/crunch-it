@@ -452,4 +452,11 @@ describe("learnings switch", () => {
       expect.stringMatching(/host-only key `learningsAllowed`/),
     ]);
   });
+
+  it("returns an error instead of throwing on malformed YAML or alias in command overrides", () => {
+    for (const bad of ["[", "*missing", ": foo"]) {
+      const result = commandOverrideLayer(["language"], { language: bad });
+      expect(result.ok).toBe(false);
+    }
+  });
 });
