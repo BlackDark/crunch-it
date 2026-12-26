@@ -42,4 +42,21 @@ describe("matchedChecklists", () => {
     };
     expect(matchedChecklists(noisy)).toEqual([]);
   });
+
+  it("matches lowercase SQL queries for the security checklist", () => {
+    const lowercaseSql = {
+      ...sampleSnapshot,
+      diff: [
+        {
+          oldPath: "src/repo.ts",
+          newPath: "src/repo.ts",
+          patch:
+            "@@ -1,1 +1,2 @@\n export async function load(sql: any) {\n+  return sql`select id from users where name = $1`;",
+        },
+      ],
+    };
+    expect(matchedChecklists(lowercaseSql).map((c) => c.name)).toContain(
+      "security",
+    );
+  });
 });

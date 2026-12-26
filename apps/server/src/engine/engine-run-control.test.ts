@@ -1,7 +1,9 @@
+import { spawn } from "node:child_process";
+import type { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { sentMessages, setup, toolResults } from "../test-support/engine.ts";
 import { sampleOpenFindings, sampleSnapshot } from "../test-support/run-dir.ts";
-import { childProcess, runEngine } from "./client.ts";
+import { childProcess, type EngineConnection, runEngine } from "./client.ts";
 
 describe("engine run control", () => {
   it("kills the child on abort and keeps the usage streamed before it", async () => {
@@ -334,5 +336,100 @@ describe("engine run control", () => {
     expect(blankTitle).toContain("title");
     expect(outside).toContain("Valid ranges: new: 1-3");
     expect(unknown).toContain("not an earlier Finding you were given");
+  });
+
+  it("terminates readline and preserves queued events when a grandchild holds fd 3 open past exit", async () => {
+    const { request } = await setup({ replies: [{ text: "unused" }] });
+    const usageEvent = JSON.stringify({
+      version: 1,
+      type: "usage",
+      usage: {
+        role: "review",
+        model: "m",
+        input: 10,
+        output: 5,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 15,
+      },
+    });
+    const endEvent = JSON.stringify({
+      version: 1,
+      type: "end",
+      stopReason: "completed",
+      message: "done",
+    });
+    const started = Date.now();
+    const result = await runEngine({
+      start: request,
+      connect: (): { ok: true; value: EngineConnection } => {
+        const child = spawn(
+          "/bin/sh",
+          [
+            "-c",
+            `sleep 2.5 >&3 & printf '%s\\n' ${JSON.stringify(usageEvent)} >&3; exit 0`,
+          ],
+          {
+            stdio: ["pipe", "pipe", "pipe", "pipe"],
+            detached: true,
+          },
+        );
+        let settled = false;
+        let exitTimer: ReturnType<typeof setTimeout> | undefined;
+        const closed = new Promise<string>((resolve) => {
+          const finish = (
+            code: number | null,
+            signal: NodeJS.Signals | null,
+          ) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(exitTimer);
+            resolve(`exited ${code ?? signal}`);
+          };
+          child.on("close", finish);
+          child.on("exit", (code, signal) => {
+            exitTimer = setTimeout(() => {
+              const eventStream = child.stdio[3] as Readable | null;
+              // Push an unterminated final line right at cleanup to prove EOF flushes queued data.
+              if (eventStream && !eventStream.readableEnded) {
+                eventStream.push(endEvent);
+                eventStream.push(null);
+              }
+              setImmediate(() => eventStream?.destroy());
+              child.stdout.destroy();
+              child.stderr.destroy();
+              finish(code, signal);
+            }, 300);
+            exitTimer.unref();
+          });
+        });
+        return {
+          ok: true,
+          value: {
+            events: child.stdio[3] as Readable,
+            kill() {
+              if (child.pid !== undefined) {
+                try {
+                  process.kill(-child.pid, "SIGKILL");
+                } catch {}
+              }
+            },
+            closed,
+          },
+        };
+      },
+    });
+
+    const elapsedMs = Date.now() - started;
+    expect(elapsedMs).toBeGreaterThanOrEqual(250);
+    expect(elapsedMs).toBeLessThan(1_800);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        message: "done",
+        usage: [{ role: "review", totalTokens: 15 }],
+      },
+    });
   });
 });
