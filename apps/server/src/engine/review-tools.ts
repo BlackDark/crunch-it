@@ -232,7 +232,10 @@ export function createAnchorValidator(snapshot: RunSnapshot) {
   };
 }
 
-export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
+export function snapshotTools(
+  snapshot: RunSnapshot,
+  fullSnapshot = snapshot,
+): AnyTool[] {
   return [
     tool({
       name: "get_diff",
@@ -242,7 +245,13 @@ export function snapshotTools(snapshot: RunSnapshot): AnyTool[] {
         path: z.string().optional(),
         paths: z.array(z.string().min(1)).optional(),
       }),
-      run: ({ path, paths }) => renderDiff(snapshot, { path, paths }),
+      run: ({ path, paths }) => {
+        const scoped =
+          path !== undefined || (paths !== undefined && paths.length > 0)
+            ? fullSnapshot
+            : snapshot;
+        return renderDiff(scoped, { path, paths });
+      },
     }),
     tool({
       name: "list_threads",

@@ -202,6 +202,11 @@ export const engineEventSchema = z.discriminatedUnion("type", [
   event("walkthrough", { text: z.string() }),
   event("walkthrough_failed", { error: z.string() }),
   event("verify_failed", { error: z.string() }),
+  event("cohort_incomplete", {
+    index: z.number().int().positive(),
+    total: z.number().int().positive(),
+    reason: z.string(),
+  }),
   event("guide", { guide: reviewerGuideSchema }),
   /** The Learnings the agent says it followed. */
   event("learnings_applied", {

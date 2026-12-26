@@ -50,7 +50,7 @@ async function insideRunDir(
   return root !== undefined && dir !== undefined && dirname(dir) === root;
 }
 
-async function superviseRun(
+export async function superviseRun(
   socket: Socket,
   engine: EngineConnection,
   lines: AsyncIterator<string>,
@@ -78,9 +78,20 @@ async function superviseRun(
     }
   })();
 
-  for await (const line of createInterface({ input: engine.events })) {
-    if (stopped) break;
-    socket.write(`${line}\n`);
+  const engineLines = createInterface({ input: engine.events });
+  const closeEngineLines = () => engineLines.close();
+  engine.events.once("close", closeEngineLines);
+  void engine.closed.finally(() => {
+    setImmediate(closeEngineLines);
+  });
+  try {
+    for await (const line of engineLines) {
+      if (stopped) break;
+      socket.write(`${line}\n`);
+    }
+  } finally {
+    engine.events.off("close", closeEngineLines);
+    engineLines.close();
   }
   await engine.closed;
   clearTimeout(watchdog);

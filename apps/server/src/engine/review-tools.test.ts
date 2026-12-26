@@ -4,6 +4,7 @@ import {
   createAnchorValidator,
   diffManifest,
   renderDiff,
+  snapshotTools,
   submittedFinding,
 } from "./review-tools.ts";
 
@@ -37,6 +38,53 @@ describe("renderDiff", () => {
     expect(subset).toContain("1 1 |  export const x = 1;");
     expect(subset).toContain("  2 | +export const y = 2;");
     expect(subset).toContain("assets/logo.png");
+  });
+
+  it("serves explicit paths from the full snapshot in cohort snapshotTools", async () => {
+    const full = {
+      ...sampleSnapshot,
+      diff: [
+        ...sampleSnapshot.diff,
+        {
+          oldPath: "src/other.ts",
+          newPath: "src/other.ts",
+          patch: "@@ -1,1 +1,2 @@\n export const a = 1;\n+export const b = 2;",
+        },
+      ],
+    };
+    const firstDiff = full.diff[0];
+    if (!firstDiff) throw new Error("expected first diff");
+    const cohort = { ...full, diff: [firstDiff] };
+    const getDiff = snapshotTools(cohort, full).find(
+      (t) => t.name === "get_diff",
+    );
+    if (!getDiff) throw new Error("expected get_diff tool");
+    const defaultText = await getDiff.execute(
+      "1",
+      {},
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    expect(defaultText.content[0]).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("src/app.ts"),
+    });
+    expect((defaultText.content[0] as { text: string }).text).not.toContain(
+      "src/other.ts",
+    );
+
+    const explicitText = await getDiff.execute(
+      "2",
+      { path: "src/other.ts" },
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    expect(explicitText.content[0]).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("export const b = 2;"),
+    });
   });
 });
 

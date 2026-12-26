@@ -9,15 +9,17 @@ type ChecklistSpec = {
   name: BuiltInChecklistName;
   globs?: readonly string[];
   /** Tested against added (`+`) lines of the reviewed diff. */
-  diffPattern?: RegExp;
+  diffPattern?: RegExp | readonly RegExp[];
 };
 
 const specs: readonly ChecklistSpec[] = [
   {
     name: "security",
     globs: ["**/auth/**", "**/security/**"],
-    diffPattern:
-      /\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+(TABLE|INDEX)|ALTER\s+TABLE)\b|\b(exec|execSync|execFile|spawn|spawnSync|eval|fetch)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|password|passwd|authorization|bearer|oauth|symlink|realpath|chmod|set-cookie|cookie)\b/,
+    diffPattern: [
+      /\b(select\s+.+\s+from|insert\s+into|update\s+\w+\s+set|delete\s+from|drop\s+(table|index)|alter\s+table)\b/i,
+      /\b(exec|execSync|execFile|spawn|spawnSync|eval|fetch)\s*\(|innerHTML|dangerouslySetInnerHTML|\b(jwt|hmac|password|passwd|authorization|bearer|oauth|symlink|realpath|chmod|set-cookie|cookie)\b/,
+    ],
   },
   {
     name: "database-migrations",
@@ -112,7 +114,11 @@ export function matchedChecklists(
           paths.some((path) => matchesReviewGlob(path, glob)),
         ) ?? false;
       if (globHit) return true;
-      return spec.diffPattern?.test(added) ?? false;
+      if (spec.diffPattern === undefined) return false;
+      const patterns = Array.isArray(spec.diffPattern)
+        ? spec.diffPattern
+        : [spec.diffPattern];
+      return patterns.some((pattern) => pattern.test(added));
     })
     .map((spec) => ({ name: spec.name, body: loadBody(spec.name) }));
 }

@@ -366,9 +366,58 @@ describe("engine", () => {
       value: {
         stopReason: "completed",
         findings: [{ path: "mod1/f12.ts", title: "Cohort 2 bug" }],
+        incompleteCohorts: [{ index: 1, total: 2, reason: expect.any(String) }],
         walkthrough: "Walkthrough.",
       },
     });
+
+    const walkthroughCapRun = await setup(
+      {
+        replies: [
+          {
+            toolCalls: [
+              {
+                name: "submit_finding",
+                args: {
+                  severity: "high",
+                  title: "Off by one",
+                  category: "bug",
+                  path: "src/app.ts",
+                  startLine: 2,
+                  endLine: 2,
+                  side: "new",
+                  message: "Loop runs one extra time.",
+                },
+              },
+            ],
+            usage: { prompt_tokens: 500, completion_tokens: 100 },
+          },
+          {
+            text: "Review done.",
+            usage: { prompt_tokens: 500, completion_tokens: 100 },
+          },
+          {
+            text: "Huge walkthrough.",
+            usage: { prompt_tokens: 4_000, completion_tokens: 1_000 },
+          },
+        ],
+      },
+      { caps: { maxTurns: 10, maxTokens: 4_000 } },
+    );
+    const walkthroughCapResult = await runEngine({
+      start: walkthroughCapRun.request,
+      connect: childProcess(walkthroughCapRun.env),
+    });
+    expect(walkthroughCapResult).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [{ path: "src/app.ts", title: "Off by one" }],
+        walkthroughError: expect.stringContaining("token cap"),
+      },
+    });
+    if (walkthroughCapResult.ok)
+      expect(walkthroughCapResult.value.walkthrough).toBeUndefined();
 
     const errRun = await setup(
       { replies: [{ status: 500 }, { text: "Should not run." }] },
@@ -1240,5 +1289,43 @@ describe("verify pass", () => {
         walkthrough: "Walkthrough.",
       },
     });
+  });
+
+  it("steers verify on its penultimate turn with judge_finding only", async () => {
+    const { model, request, env } = await setup(
+      {
+        replies: [
+          { toolCalls: [{ name: "submit_finding", args: findingA }] },
+          { text: "Review done." },
+          { toolCalls: [{ name: "get_diff", args: {} }] },
+          {
+            toolCalls: [
+              {
+                name: "judge_finding",
+                args: { id: 1, verdict: "drop", reason: "False positive." },
+              },
+            ],
+          },
+          { text: "Walkthrough." },
+        ],
+      },
+      { caps: { maxTurns: 6, maxTokens: 100_000 } },
+      verifySnapshot,
+    );
+    const result = await runEngine({
+      start: request,
+      connect: childProcess(env),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        stopReason: "completed",
+        findings: [],
+      },
+    });
+    if (result.ok) expect(result.value.verifyError).toBeUndefined();
+    expect(lastPrompt(model, 3)).toContain(
+      "This is your last turn for verification",
+    );
   });
 });

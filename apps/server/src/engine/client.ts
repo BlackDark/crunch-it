@@ -37,6 +37,7 @@ export type RunReport = {
   walkthrough?: string;
   walkthroughError?: string;
   verifyError?: string;
+  incompleteCohorts: { index: number; total: number; reason: string }[];
   guide?: ReviewerGuide;
   /** Learnings the agent says it followed, each once. */
   appliedLearnings: number[];
@@ -110,14 +111,34 @@ export function spawnEngine(
     cwd: join(start.runDir, "tmp"),
     env: env.value,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
+    detached: true,
   });
   const stderr = tail(child.stderr);
   tail(child.stdout);
-  const exited = new Promise<string>((resolve) =>
-    child.on("close", (code, signal) =>
-      resolve(`engine exited with ${code ?? signal}: ${stderr()}`),
-    ),
-  );
+  let settled = false;
+  let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  const exited = new Promise<string>((resolve) => {
+    const finish = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(exitTimer);
+      resolve(`engine exited with ${code ?? signal}: ${stderr()}`);
+    };
+    child.on("close", finish);
+    // An orphaned grandchild holding an inherited pipe delays `close`; bound the wait after `exit`.
+    child.on("exit", (code, signal) => {
+      exitTimer = setTimeout(() => {
+        const eventStream = child.stdio[eventFd] as Readable | null;
+        if (eventStream && !eventStream.readableEnded) eventStream.push(null);
+        // Let readline drain any queued lines from EOF before destroying the stream.
+        setImmediate(() => eventStream?.destroy());
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(code, signal);
+      }, 500);
+      exitTimer.unref();
+    });
+  });
   const failed = new Promise<string>((resolve) =>
     child.on("error", (error) => resolve(error.message)),
   );
@@ -128,6 +149,14 @@ export function spawnEngine(
     value: {
       events: child.stdio[eventFd] as Readable,
       kill() {
+        if (child.pid !== undefined) {
+          try {
+            process.kill(-child.pid, "SIGKILL");
+            return;
+          } catch {
+            // Process group already gone; fall through to direct kill if needed.
+          }
+        }
         if (child.exitCode === null && child.signalCode === null)
           child.kill("SIGKILL");
       },
@@ -195,6 +224,7 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
     findings: [],
     resolutions: [],
     replies: [],
+    incompleteCohorts: [],
     appliedLearnings: [],
     proposals: [],
     usage: [],
@@ -240,6 +270,13 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
       case "verify_failed":
         report.verifyError = event.error;
         break;
+      case "cohort_incomplete":
+        report.incompleteCohorts.push({
+          index: event.index,
+          total: event.total,
+          reason: event.reason,
+        });
+        break;
       case "guide":
         report.guide = event.guide;
         break;
@@ -266,6 +303,11 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
   };
 
   const events = createInterface({ input: engine.events });
+  const closeEvents = () => events.close();
+  engine.events.once("close", closeEvents);
+  void engine.closed.finally(() => {
+    setImmediate(closeEvents);
+  });
 
   try {
     for await (const line of events) {
@@ -291,6 +333,8 @@ export async function runEngine(run: EngineRun): Promise<Result<RunReport>> {
       report.message = `the engine stopped before it ended the Run: ${closed}`;
     return { ok: true, value: report };
   } finally {
+    engine.events.off("close", closeEvents);
+    events.close();
     run.signal?.removeEventListener("abort", onAbort);
     engine.kill();
   }
