@@ -296,6 +296,7 @@ describe("worker loops", () => {
 
     let abortedAt = 0;
     let verifiedAfterAbort: boolean | undefined;
+    let running = false;
     worker(
       "w1",
       (_, lease) =>
@@ -305,21 +306,16 @@ describe("worker loops", () => {
             verifiedAfterAbort = await lease.verify();
             resolve({ state: "completed" });
           });
+          running = true;
         }),
       proxied,
     );
     await schedule({ kind: "review", window: "command", explicit: true }, id);
-    await expect
-      .poll(async () => {
-        const [row] = await sql`
-          select lease_owner from change_request where id = ${id}`;
-        return row?.lease_owner;
-      })
-      .toBe("w1");
+    await expect.poll(() => running).toBe(true);
+    proxy.cut();
     const [lease] = await sql<{ expiresAt: Date }[]>`
       select lease_expires_at as "expiresAt" from change_request where id = ${id}`;
     worker("w2");
-    proxy.cut();
 
     await expect.poll(() => abortedAt, { timeout: 3000 }).toBeGreaterThan(0);
     expect(abortedAt).toBeLessThan(lease?.expiresAt.getTime() ?? 0);
