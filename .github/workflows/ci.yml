@@ -133,7 +133,7 @@ jobs:
       - run: |
           docker compose up --detach --wait postgres > "$RUNNER_TEMP/postgres.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/postgres.pid"
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
       - if: needs.changes.outputs.durations-1 != ''
@@ -225,7 +225,7 @@ jobs:
           echo $! > "$RUNNER_TEMP/compose.pid"
         env:
           SEEDED: ${{ steps.seed.outputs.cache-hit }}
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache_save: false
       - run: bun install --frozen-lockfile
@@ -258,7 +258,7 @@ jobs:
           key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
           lookup-only: true
       - if: steps.seed.outputs.cache-hit != 'true'
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache_save: false
       - if: steps.seed.outputs.cache-hit != 'true'
@@ -284,7 +284,7 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache_save: false
       - run: bun install --frozen-lockfile
@@ -298,7 +298,7 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@62b2ad26f13ccfbced844e3e6060e350d6cb9942 # v1.1.0
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@a94c19d41c2504b299f56caf7d2af60be531309f # v1.2.0
     with:
       ref: ${{ needs.changes.outputs.sha }}
 
