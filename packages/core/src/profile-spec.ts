@@ -51,9 +51,16 @@ export function parsePackageSource(source: string): Result<PackageSource> {
   return { ok: false, error: `${source}: start the source with npm: or git:` };
 }
 
+const reservedAgentFiles = new Set([
+  "settings.json",
+  "models.json",
+  "auth.json",
+]);
+
 const agentFileName = z
   .string()
-  .regex(/^[\w-][\w.-]*$/, "must be a plain file name");
+  .regex(/^[\w-][\w.-]*$/, "must be a plain file name")
+  .refine((name) => !reservedAgentFiles.has(name), "is reserved by the engine");
 
 export const profileSpecSchema = z.strictObject({
   packages: z

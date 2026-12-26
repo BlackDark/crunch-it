@@ -28,11 +28,11 @@ WORKDIR /app/apps/web
 RUN bun run postinstall && bun run build
 
 FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
-RUN apk add --no-cache fd git ripgrep
+RUN apk add --no-cache fd git ripgrep tini
 WORKDIR /app
 COPY --from=build /app /app
 COPY --from=web /app/apps/web/dist /app/apps/web/dist
 USER 1000:1000
 ENV NODE_ENV=production CRUNCH_IT_WEB_DIR=/app/apps/web/dist
 EXPOSE 8080 8081 8082 8083
-ENTRYPOINT ["bun", "apps/server/src/main.ts"]
+ENTRYPOINT ["/sbin/tini", "--", "bun", "apps/server/src/main.ts"]

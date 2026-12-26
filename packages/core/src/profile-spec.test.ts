@@ -4,6 +4,7 @@ import {
   hostConfigSchema,
   parsePackageSource,
   profileSpecHash,
+  profileSpecSchema,
   resolveReviewConfig,
   withoutPackage,
   withPackage,
@@ -75,6 +76,16 @@ describe("profile spec edits", () => {
       profileSpecHash({ ...base, agentsMd: "Be brief." }),
     );
   });
+
+  it.each(["settings.json", "models.json", "auth.json"])(
+    "refuses reserved engine agentFile %s",
+    (name) => {
+      const parsed = profileSpecSchema.safeParse({
+        agentFiles: { [name]: "{}" },
+      });
+      expect(parsed.success).toBe(false);
+    },
+  );
 });
 
 describe("effectiveWebTools", () => {

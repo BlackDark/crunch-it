@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadHostConfig } from "./host-config.ts";
 import { runCli } from "./test-support/cli.ts";
 
 async function configFile(yaml: string) {
@@ -41,5 +42,14 @@ describe("crunch-it start with invalid host config", () => {
     const result = await runCli(["serve"], {});
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("command:");
+  });
+
+  it("ignores empty-string environment variables instead of coercing them", async () => {
+    const loaded = await loadHostConfig("runner", {
+      CRUNCH_IT_RUNNER_SOCKET: "/ipc/runner.sock",
+      CRUNCH_IT_PORT: "",
+    });
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) expect(loaded.value.port).toBeUndefined();
   });
 });

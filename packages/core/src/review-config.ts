@@ -365,7 +365,15 @@ export function commandOverrideLayer(
         error: `\`${key}\` cannot be overridden by a command`,
       };
     const [head = key, leaf] = key.split(".");
-    const value: unknown = parse(raw);
+    let value: unknown;
+    try {
+      value = parse(raw);
+    } catch (error) {
+      return {
+        ok: false,
+        error: `\`${key}\` has an invalid value: ${(error as Error).message}`,
+      };
+    }
     if (leaf === undefined) layer[head] = value;
     else
       layer[head] = {
