@@ -8,7 +8,7 @@
   "dependencies": {
     "@ast-grep/napi": "0.51.4",
     "@crunch-it/core": "workspace:*",
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@hono/bun": "1.0.3",
     "@hono/zod-validator": "0.9.2",
     "better-auth": "1.7.31",
