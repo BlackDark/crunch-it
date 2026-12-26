@@ -1,0 +1,1 @@
+CREATE INDEX "finding_first_run" ON "finding" USING btree ("first_run_id");

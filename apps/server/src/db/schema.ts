@@ -318,6 +318,7 @@ export const finding = pgTable(
   },
   (table) => [
     index("finding_change_request").on(table.changeRequestId),
+    index("finding_first_run").on(table.firstRunId),
     uniqueIndex("finding_unique_fingerprint")
       .on(table.changeRequestId, table.fingerprint)
       .where(sql`state in ('open', 'dismissed')`),

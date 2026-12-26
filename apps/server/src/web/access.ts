@@ -131,13 +131,19 @@ async function readRole(
  * began before the last stored one changes nothing, whatever the replicas'
  * clocks say.
  */
-async function refresh(deps: AccessDeps, viewer: Viewer, startedAt: Date) {
+async function refresh(
+  deps: AccessDeps,
+  viewer: Viewer,
+  startedAt: Date,
+  onRead?: (read: number) => void,
+) {
   const { sql } = deps;
   const [begun] = await sql<{ read: number }[]>`
     update auth_user set access_reads_begun = access_reads_begun + 1
     where id = ${viewer.userId}
     returning access_reads_begun::int as read`;
   const read = begun?.read ?? 0;
+  onRead?.(read);
   const candidates = await sql<Candidate[]>`
     select p.id, p.external_id as "externalId", p.path,
            c.secret_ref as "secretRef"
@@ -178,6 +184,48 @@ async function refresh(deps: AccessDeps, viewer: Viewer, startedAt: Date) {
   });
 }
 
+type InFlightRefresh = {
+  seenSeq: number;
+  read?: number;
+  promise: Promise<void>;
+};
+
+const inFlightByDeps = new WeakMap<AccessDeps, Map<string, InFlightRefresh>>();
+
+function refreshOnce(
+  deps: AccessDeps,
+  viewer: Viewer,
+  seenSeq: number,
+  startedAt: Date,
+) {
+  let byUser = inFlightByDeps.get(deps);
+  if (byUser === undefined) {
+    byUser = new Map();
+    inFlightByDeps.set(deps, byUser);
+  }
+  const existing = byUser.get(viewer.userId);
+  // Join only if no sign-in invalidated the user's access since the refresh began.
+  if (
+    existing !== undefined &&
+    (seenSeq === existing.seenSeq ||
+      (existing.read !== undefined && seenSeq === existing.read))
+  ) {
+    return existing.promise;
+  }
+  const map = byUser;
+  const entry: InFlightRefresh = {
+    seenSeq,
+    promise: Promise.resolve(),
+  };
+  entry.promise = refresh(deps, viewer, startedAt, (read) => {
+    entry.read = read;
+  }).finally(() => {
+    if (map.get(viewer.userId) === entry) map.delete(viewer.userId);
+  });
+  map.set(viewer.userId, entry);
+  return entry.promise;
+}
+
 /**
  * The enabled Projects the viewer may see, by path. The list is read from the
  * Forge on the first request after sign-in and then every ten minutes.
@@ -188,12 +236,14 @@ export async function visibleProjects(
   now = new Date(),
 ): Promise<VisibleProject[]> {
   const { sql } = deps;
-  const [user] = await sql<{ checkedAt: Date | null }[]>`
-    select access_checked_at as "checkedAt" from auth_user
+  const [user] = await sql<{ checkedAt: Date | null; readsBegun: number }[]>`
+    select access_checked_at as "checkedAt",
+           access_reads_begun::int as "readsBegun"
+    from auth_user
     where id = ${viewer.userId}`;
   const checkedAt = user?.checkedAt?.getTime();
   if (checkedAt === undefined || now.getTime() - checkedAt > accessTtlMs)
-    await refresh(deps, viewer, now);
+    await refreshOnce(deps, viewer, user?.readsBegun ?? 0, now);
   const rows = await sql<
     { id: string; externalId: string; path: string; accessLevel: number }[]
   >`
