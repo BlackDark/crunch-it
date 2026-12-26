@@ -94,6 +94,9 @@ async function publishStaged(
   return published.outcome;
 }
 
+const incompleteCohortsNotice = (count: number, total: number) =>
+  `${count} of ${total} review cohorts hit their budget cap before finishing; some changes may not have been fully reviewed.`;
+
 async function publish(
   deps: ReviewExecutionDeps,
   context: ForgeContext,
@@ -116,6 +119,19 @@ async function publish(
     view.notices.push(
       `Finding verification was skipped (${report.verifyError}); unverified Findings were published.`,
     );
+  const incompleteCohorts =
+    report.incompleteCohorts.length > 0
+      ? {
+          count: report.incompleteCohorts.length,
+          total:
+            report.incompleteCohorts[0]?.total ??
+            report.incompleteCohorts.length,
+        }
+      : undefined;
+  const policy =
+    incompleteCohorts !== undefined && configured.policy !== undefined
+      ? { ...configured.policy, mayApprove: false }
+      : configured.policy;
   const findings = await fingerprintFindings(
     context,
     { headSha: prepared.headSha, baseSha: prepared.refs.base_sha },
@@ -128,13 +144,14 @@ async function publish(
       targetBranch: prepared.targetBranch,
       diffs: prepared.diffs,
       judge: prepared.judge,
-      policy: configured.policy,
+      policy,
       findings: findings.value,
       select: (fresh) => selectFindings(configured.runConfig.config, fresh),
       resolutions: report.resolutions,
       walkthrough: report.walkthrough,
       guide: report.guide,
       effortLabels: configured.runConfig.config.labels.effort,
+      incompleteCohorts,
       learnings: {
         applied: report.appliedLearnings,
         proposals: report.proposals,
@@ -142,6 +159,13 @@ async function publish(
       },
     }),
   );
+  if (plan?.incompleteCohorts !== undefined)
+    view.notices.push(
+      incompleteCohortsNotice(
+        plan.incompleteCohorts.count,
+        plan.incompleteCohorts.total,
+      ),
+    );
   return publishStaged(deps, context, run, plan, { lease, view });
 }
 
@@ -194,17 +218,20 @@ async function syncReplyHistory(
   }
 }
 
-/** A failure that is not the last attempt goes to retry_wait. */
-function failureView(run: ClaimedRun, outcome: RunOutcome) {
+/** Derives the Status Comment's failure view from the Run's actual transition. */
+function failureView(run: ClaimedRun, outcome: RunOutcome, cancelled: boolean) {
   if (outcome.state !== "failed") return {};
+  if (cancelled) return { state: "cancelled" as const };
+  const permanent = outcome.retry === "never" || run.attempt >= run.maxAttempts;
   const failure = {
     error: outcome.error ?? "unknown error",
     attempt: run.attempt,
     maxAttempts: run.maxAttempts,
+    permanent,
   };
   return {
     failure,
-    state: failure.attempt < failure.maxAttempts ? "retry_wait" : "failed",
+    state: permanent ? "failed" : "retry_wait",
   };
 }
 
@@ -214,7 +241,7 @@ async function updateStatus(
   run: ClaimedRun,
   current: { state: string; create: boolean; failure?: RunFailure },
   view: RunState,
-): Promise<Result<void>> {
+): Promise<Result<{ written: boolean }>> {
   return updateStatusComment(deps.sql, context, {
     changeRequestId: run.changeRequestId,
     create: current.create,
@@ -429,6 +456,13 @@ async function resume(
   view: RunState,
 ): Promise<Executed> {
   const plan = run.plan as RunPlan;
+  if (plan.kind === "review" && plan.incompleteCohorts !== undefined)
+    view.notices.push(
+      incompleteCohortsNotice(
+        plan.incompleteCohorts.count,
+        plan.incompleteCohorts.total,
+      ),
+    );
   const published = await publishPlan(deps, context, run, plan, lease);
   if (published.notice) view.notices.push(published.notice);
   return { outcome: published.outcome, writeStatus: plan.kind === "review" };
@@ -662,7 +696,9 @@ export function reviewExecution(
       } finally {
         await clearTriggersAfter(deps.sql, deps.forge, run, lease.signal);
       }
-      const { failure, state } = failureView(run, executed.outcome);
+      const cancelled =
+        control.signal.aborted && control.signal.reason === "cancelled";
+      const { failure, state } = failureView(run, executed.outcome, cancelled);
       const closing = await forgeContext(
         deps.sql,
         deps.forge,
@@ -690,6 +726,8 @@ export function reviewExecution(
           view,
         );
         if (!ended.ok) console.error(`status comment: ${ended.error}`);
+        else if (executed.outcome.state === "failed" && ended.value.written)
+          return { ...executed.outcome, statusWritten: true };
       }
       return executed.outcome;
     },

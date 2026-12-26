@@ -24,6 +24,8 @@ export type RunFailure = {
   error: string;
   attempt: number;
   maxAttempts: number;
+  /** Set when the Run will not retry even though attempts remain. */
+  permanent?: boolean;
 };
 
 export type OpenFinding = {
@@ -226,9 +228,12 @@ function failureAlert(failure: RunFailure, retryHint: string) {
   const error = details("Error", [
     codeBlock(failure.error.slice(0, errorLimit)),
   ]);
-  const text =
-    failure.attempt < failure.maxAttempts
-      ? `Attempt ${failure.attempt} of ${failure.maxAttempts} failed. The Run tries again.`
+  const permanent =
+    failure.permanent === true || failure.attempt >= failure.maxAttempts;
+  const text = !permanent
+    ? `Attempt ${failure.attempt} of ${failure.maxAttempts} failed. The Run tries again.`
+    : failure.attempt === 1
+      ? `The review failed. The previous verdict stays.${retryHint}`
       : `The review failed after ${failure.attempt} attempts. The previous verdict stays.${retryHint}`;
   return [alert("WARNING", text), error];
 }

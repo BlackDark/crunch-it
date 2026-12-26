@@ -288,6 +288,25 @@ describe("renderStatus", () => {
     );
   });
 
+  it("shows a non-retryable first-attempt failure as permanent, not retrying", () => {
+    const rendered = body(
+      view({
+        current: { ...view().current, state: "failed" },
+        failure: {
+          error: "invalid model",
+          attempt: 1,
+          maxAttempts: 3,
+          permanent: true,
+        },
+        botUsername: "crunch_bot",
+      }),
+    );
+    expect(rendered.split("\n\n")[0]).toBe(
+      "> [!warning]\n> The review failed. The previous verdict stays. Comment `@crunch_bot review` to try again.",
+    );
+    expect(rendered).not.toContain("tries again");
+  });
+
   it("shows a failure without its error, such as a Run out of publish attempts, as a warning", () => {
     const rendered = body(
       view({

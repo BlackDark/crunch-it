@@ -58,6 +58,8 @@ export type ReviewRunPlan = ReviewPlan & {
   fixed?: number;
   /** Unset in older plans. */
   learnings?: PlannedLearnings;
+  /** Set when one or more review cohorts hit their cap before finishing. */
+  incompleteCohorts?: { count: number; total: number };
 };
 export type ReplyRunPlan = {
   kind: "reply";
@@ -130,6 +132,7 @@ export type ReviewInput = {
   walkthrough: string | undefined;
   guide: ReviewerGuide | undefined;
   effortLabels: boolean;
+  incompleteCohorts?: { count: number; total: number };
   /** What the Run reported, and the dismissed Findings it was offered. */
   learnings?: PlannedLearnings & { offered: string[] };
 };
@@ -263,6 +266,9 @@ export async function stageReview(
     askedResolved: input.judge.ask
       .filter((f) => f.threadResolved)
       .map((f) => f.id),
+    ...(input.incompleteCohorts !== undefined
+      ? { incompleteCohorts: input.incompleteCohorts }
+      : {}),
     ...(await plannedLearnings(
       tx,
       run,
@@ -298,10 +304,20 @@ function publishedVerdict(
 const isTransient = (status: number) =>
   status === 0 || status === 429 || status >= 500;
 
-function failure(error: { error: string; status: number }): Published {
+function failure(error: {
+  error: string;
+  status: number;
+  retryAfterMs?: number;
+}): Published {
   return {
     outcome: isTransient(error.status)
-      ? { state: "publish_retry", error: error.error }
+      ? {
+          state: "publish_retry",
+          error: error.error,
+          ...(error.retryAfterMs !== undefined
+            ? { retryAfterMs: error.retryAfterMs }
+            : {}),
+        }
       : { state: "failed", error: error.error },
   };
 }
