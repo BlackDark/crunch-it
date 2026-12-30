@@ -1,3 +1,4 @@
+# gate test
 # CI (from BlackDark/agent-presets snippets/ci.yml).
 # - One workflow, one required check: `check`. Area jobs can be added, renamed or skipped without touching the ruleset.
 #   Required checks match by NAME across ALL workflows. Do not add a second workflow with its own gate (a fast
