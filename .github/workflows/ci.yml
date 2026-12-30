@@ -26,6 +26,7 @@
 # - Merge queue: add `merge_group:` to `on:`.
 name: CI
 
+# gate test
 on:
   push:
     branches: [main]
