@@ -300,7 +300,7 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@e79be2224f51f4839542b2c239dc110c99b4a138 # claude/generic-gate, test pin
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@fce6dddda34e51aef09da8c8c613457b03aa65d6 # claude/generic-gate, test pin
     with:
       ref: ${{ needs.changes.outputs.sha }}
       # Seeds a cache on main only; nothing to gate on a PR.
@@ -317,8 +317,8 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          jq -e 'length > 0 and (.changes.outputs // {}) as $want
-            | all(to_entries[]; .value.result == "success"
+          jq -e '(.changes.outputs // {}) as $want
+            | length > 0 and all(to_entries[]; .value.result == "success"
                 or (.value.result == "skipped" and $want[.key] == "false"))' <<< "$NEEDS" > /dev/null || {
             echo "::error::draft PR, a job failed, or a job was skipped that changes did not deselect"
             jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
