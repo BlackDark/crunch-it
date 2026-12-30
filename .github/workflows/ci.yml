@@ -114,7 +114,7 @@ jobs:
               .github/*|renovate.json|renovate.json5|mise.toml|.mise.toml|mise.lock|.mise.lock|.config/mise*|mise/*|.mise/*) lint=true ;;
             esac
           done < "$RUNNER_TEMP/changed-paths"
-          { echo "app=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
+          { echo "unused=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
 
   # Vitest runs in shards; vitest.sequencer.ts balances them by the durations each shard saved on main.
   app:
