@@ -56,6 +56,8 @@ jobs:
       test-gitlab: ${{ steps.areas.outputs.test-gitlab }}
       test-isolation: ${{ steps.areas.outputs.app }}
       lint: ${{ steps.areas.outputs.lint }}
+      workflows: ${{ steps.areas.outputs.workflows }}
+      renovate: ${{ steps.areas.outputs.renovate }}
       sha: ${{ steps.commit.outputs.sha }}
       durations-1: ${{ steps.durations-1.outputs.cache-matched-key }}
       durations-2: ${{ steps.durations-2.outputs.cache-matched-key }}
@@ -98,25 +100,34 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ -n "$CHECKOUT_REF" ]; then
             app=true
-            lint=true
+            workflows=true
+            renovate=true
           else
             app=false
-            lint=false
+            workflows=false
+            renovate=false
             # NUL-delimited: any filename is classified whole
             git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
             while IFS= read -r -d '' path; do
-              case "$path" in # first match wins; an unlisted path runs everything
-                renovate.json | renovate.json5) lint=true ;;
-                docs/*) ;;
-                */*) app=true lint=true ;; # apps/**/*.md are prompts the engine reads
-                *.md | LICENSE) ;;
-                *) app=true lint=true ;;
-              esac
+              case "$path" in # app: first match wins; an unlisted path runs it
+              renovate.json | renovate.json5 | renovate.jsonc | .renovaterc | .renovaterc.json | .renovaterc.json5 | .renovaterc.jsonc | .github/renovate.json | .github/renovate.json5 | .github/renovate.jsonc) ;;
+              docs/*) ;;
+              */*) app=true ;;
+              *.md | LICENSE) ;; # root level only
+              *) app=true ;;
+            esac
+            case "$path" in # lint tools read only these
+              .github/workflows/ci.yml) workflows=true renovate=true ;; # pins lint.yml, which pins the validator
+              .github/workflows/* | .github/actions/* | .github/actionlint.yaml | .github/actionlint.yml | .github/zizmor.yml | .github/zizmor.yaml | zizmor.yml | zizmor.yaml) workflows=true ;;
+              renovate.json | renovate.json5 | renovate.jsonc | .renovaterc | .renovaterc.json | .renovaterc.json5 | .renovaterc.jsonc | .github/renovate.json | .github/renovate.json5 | .github/renovate.jsonc) renovate=true ;;
+            esac
             done < "$RUNNER_TEMP/changed-paths"
           fi
           gitlab=false
           if [ "$app" = true ]; then gitlab="$SLOW"; fi
-          { echo "app=$app"; echo "lint=$lint"; echo "test-gitlab=$gitlab"; } >> "$GITHUB_OUTPUT"
+          lint=false
+          if [ "$workflows" = true ] || [ "$renovate" = true ]; then lint=true; fi
+          { echo "app=$app"; echo "lint=$lint"; echo "workflows=$workflows"; echo "renovate=$renovate"; echo "test-gitlab=$gitlab"; } >> "$GITHUB_OUTPUT"
 
   # Vitest runs in shards; vitest.sequencer.ts balances them by the durations each shard saved on main.
   app:
@@ -306,6 +317,9 @@ jobs:
       # Seeds a cache on main only; nothing to gate on a PR.
       gate-exempt: gitlab-seed
       canonical-gate: true
+      actionlint: ${{ needs.changes.outputs.workflows == 'true' }}
+      zizmor: ${{ needs.changes.outputs.workflows == 'true' }}
+      renovate: ${{ needs.changes.outputs.renovate == 'true' }}
 
   check:
     if: always()
