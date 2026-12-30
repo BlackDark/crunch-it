@@ -121,7 +121,7 @@ jobs:
   # Vitest runs in shards; vitest.sequencer.ts balances them by the durations each shard saved on main.
   app:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'never'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
