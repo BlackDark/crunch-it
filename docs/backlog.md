@@ -25,3 +25,4 @@ Topics deferred on purpose. Each says why it waits.
 - **Cancel and rerun a Run from the web app**: for Maintainers; needs its own permission checks on top of the Runs page.
 - **Queue order**: let replies start before Reviews, and share workers fairly between Projects. Today due Runs start by earliest due time, after resumed and retried ones. Waits until the Runs page shows that long waits happen.
 - **Editing settings in the web app**: the review settings and host config are changed in files (`docs/config.md`, Layers); the Pi Profile has its own CLI. An editable layer in Postgres has to settle whether the file or the web app wins, and its changes skip review in Git. Waits for a setting that people need to change without a commit.
+<!-- gate test docs -->
