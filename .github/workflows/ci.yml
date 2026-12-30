@@ -13,7 +13,7 @@
 #   with `contents: read`.
 # - `check` needs `if: always()`: a skipped job reports success, so without it a failed area would leave the gate green.
 #   It fails on a failed or cancelled job, a selected area that did not run, an output that is not
-#   `true`/`false`, and a release PR without a successful GitLab run.
+#   `true`/`false`, and a release PR or manual run without a successful GitLab run.
 # - Draft PRs skip `changes`, so `check` fails: a green draft result would satisfy the ruleset between
 #   "ready for review" and the new run.
 # - Caches save only when this file is the workflow that push to main started (`github.workflow == 'CI'`).
