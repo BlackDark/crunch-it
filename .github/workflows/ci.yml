@@ -12,8 +12,10 @@
 #   exactly the PR's diff. No third-party action and no extra permission, so release.yml can still call this
 #   with `contents: read`.
 # - `check` needs `if: always()`: a skipped job reports success, so without it a failed area would leave the gate green.
-#   Cancelled counts as failed, so a manually cancelled run can't be merged either.
-# - Draft PRs skip `changes`; area jobs inherit the skip and `check` passes (drafts can't be merged anyway).
+#   It fails on a failed or cancelled job, a selected area that did not run, an output that is not
+#   `true`/`false`, and a release PR or manual run without a successful GitLab run.
+# - Draft PRs skip `changes`, so `check` fails: a green draft result would satisfy the ruleset between
+#   "ready for review" and the new run.
 # - Caches save only when this file is the workflow that push to main started (`github.workflow == 'CI'`).
 #   A called workflow inherits the caller's github context, so a release-please push to main would otherwise
 #   save. PRs and release calls stay restore-only. Saves from PRs crowd the 10 GB
@@ -182,7 +184,7 @@ jobs:
           key: vitest-durations-${{ matrix.shard }}-${{ github.run_id }}
 
   # Slow, so it runs only on the release-please PR and on manual runs, which a PR that changes what is sent to
-  # or read from GitLab starts on its branch (docs/testing.md). `check` treats the skip as success.
+  # or read from GitLab starts on its branch (docs/testing.md). Elsewhere `check` accepts the skip.
   # On the release PR it gates the merge, before release-please tags; the release run after the merge skips it.
   # Each shard boots its own GitLab: one GitLab CE already uses most of a 4 vCPU runner, so test files
   # running in parallel against one instance time out. vitest.sequencer.ts balances the shards by test count.
@@ -298,9 +300,11 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@dacb535a670fe996ce68f2b6f780e9f22e3ad1ca # v1.3.0
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@488a7579d5d777dc9bc95841d776d583af88761c # v1.5.0
     with:
       ref: ${{ needs.changes.outputs.sha }}
+      # Seeds a cache on main only; nothing to gate on a PR.
+      gate-exempt: gitlab-seed
 
   check:
     if: always()
@@ -313,5 +317,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          jq -e '
+            .changes.result == "success"
+            and (.changes.outputs | [.app, .lint] | all(. == "true" or . == "false"))
+            and all(.[]; .result == "success" or .result == "skipped")
+            and (.changes.outputs.app != "true" or (.app.result == "success" and ."test-isolation".result == "success"))
+            and (.changes.outputs.lint != "true" or .lint.result == "success")
+            and ((env.HEAD_REF | startswith("release-please--") | not) and
+                 (env.GITHUB_EVENT_NAME != "workflow_dispatch" or .changes.outputs.app != "true")
+                 or ."test-gitlab".result == "success")
+          ' <<< "$NEEDS" > /dev/null || {
+            echo "::error::draft PR, a job failed, or a selected area did not run"
+            echo "$NEEDS"
+            exit 1
+          }
