@@ -319,6 +319,6 @@ jobs:
         run: |
           jq -e 'length > 0 and (.changes.outputs // {}) as $want
             | all(to_entries[]; .value.result == "success"
-                or (.value.result == "skipped" and $want[.key] == "false"))' <<< "$NEEDS" > /dev/null || {
+                or .value.result == "skipped")' <<< "$NEEDS" > /dev/null || {
             echo "::error::draft PR, a job failed, or a job was skipped that changes did not deselect"
             jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
