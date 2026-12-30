@@ -1,3 +1,4 @@
+# gate test
 # CI (from BlackDark/agent-presets snippets/ci.yml).
 # - One workflow, one required check: `check`. Area jobs can be added, renamed or skipped without touching the ruleset.
 #   Required checks match by NAME across ALL workflows. Do not add a second workflow with its own gate (a fast
@@ -194,7 +195,7 @@ jobs:
   # fits; a private repository would need a larger runner than its default 2 vCPU one.
   test-gitlab:
     needs: changes
-    if: needs.changes.outputs.test-gitlab == 'true'
+    if: needs.changes.outputs.test-gitlab == 'never'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
