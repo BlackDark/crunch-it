@@ -52,7 +52,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      app: ${{ steps.areas.outputs.app }}
       test-gitlab: ${{ steps.areas.outputs.test-gitlab }}
       test-isolation: ${{ steps.areas.outputs.app }}
       lint: ${{ steps.areas.outputs.lint }}
