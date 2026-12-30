@@ -9,7 +9,7 @@
     "schema": "bun src/write-schema.ts"
   },
   "dependencies": {
-    "minimatch": "11.0.22",
+    "minimatch": "11.0.25",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   }
