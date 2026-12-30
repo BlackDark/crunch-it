@@ -297,6 +297,12 @@ jobs:
           --cache-from "type=registry,ref=ghcr.io/${GITHUB_REPOSITORY,,}:buildcache-amd64" .
       - run: mise run test:isolation
 
+  ungated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo ungated
+
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
