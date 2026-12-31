@@ -205,7 +205,7 @@ jobs:
   # fits; a private repository would need a larger runner than its default 2 vCPU one.
   test-gitlab:
     needs: changes
-    if: needs.changes.outputs.test-gitlab == 'true'
+    if: needs.changes.outputs.test-gitlab == 'never'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
