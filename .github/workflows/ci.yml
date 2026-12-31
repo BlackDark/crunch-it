@@ -311,12 +311,13 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@09634749baaab334c473925c7a1658cd59d3b823 # claude/generic-gate, test pin
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@372e73db92ff20bae1ca19ea6c397ddf3928395f # claude/generic-gate, test pin
     with:
       ref: ${{ needs.changes.outputs.sha }}
       # Seeds a cache on main only; nothing to gate on a PR.
       gate-exempt: gitlab-seed
-      canonical-gate: true
+      # Off for release calls: they lint an old tag, whose gate may predate this one.
+      canonical-gate: ${{ inputs.ref == '' }}
       actionlint: ${{ needs.changes.outputs.workflows == 'true' }}
       zizmor: ${{ needs.changes.outputs.workflows == 'true' }}
       renovate: ${{ needs.changes.outputs.renovate == 'true' }}
