@@ -12,8 +12,7 @@
 #   exactly the PR's diff. No third-party action and no extra permission, so release.yml can still call this
 #   with `contents: read`.
 # - `check` needs `if: always()`: a skipped job reports success, so without it a failed area would leave the gate green.
-#   It fails on a failed or cancelled job, a selected area that did not run, an output that is not
-#   `true`/`false`, and a release PR or manual run without a successful GitLab run.
+#   A job passes only if it succeeded, or was skipped because `changes` output `false` under its name.
 # - Draft PRs skip `changes`, so `check` fails: a green draft result would satisfy the ruleset between
 #   "ready for review" and the new run.
 # - Caches save only when this file is the workflow that push to main started (`github.workflow == 'CI'`).
@@ -54,7 +53,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       app: ${{ steps.areas.outputs.app }}
+      test-gitlab: ${{ steps.areas.outputs.test-gitlab }}
+      test-isolation: ${{ steps.areas.outputs.app }}
       lint: ${{ steps.areas.outputs.lint }}
+      workflows: ${{ steps.areas.outputs.workflows }}
+      renovate: ${{ steps.areas.outputs.renovate }}
       sha: ${{ steps.commit.outputs.sha }}
       durations-1: ${{ steps.durations-1.outputs.cache-matched-key }}
       durations-2: ${{ steps.durations-2.outputs.cache-matched-key }}
@@ -93,28 +96,38 @@ jobs:
       - id: areas
         env:
           CHECKOUT_REF: ${{ inputs.ref }}
+          SLOW: ${{ github.event_name == 'workflow_dispatch' && inputs.ref == '' || startsWith(github.head_ref, 'release-please--') }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ -n "$CHECKOUT_REF" ]; then
-            { echo "app=true"; echo "lint=true"; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # NUL-delimited: any filename is classified whole
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
-          app=false
-          lint=false
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              .github/workflows/*) app=true ;; # ci.yml and workflows it calls
-            esac
-            case "$path" in
-              docs/*|.github/*|renovate.json|renovate.json5|LICENSE|*.md) ;;
+            app=true
+            workflows=true
+            renovate=true
+          else
+            app=false
+            workflows=false
+            renovate=false
+            # NUL-delimited: any filename is classified whole
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
+            while IFS= read -r -d '' path; do
+              case "$path" in # app: first match wins; an unlisted path runs it
+              renovate.json | renovate.json5 | renovate.jsonc | .renovaterc | .renovaterc.json | .renovaterc.json5 | .renovaterc.jsonc | .github/renovate.json | .github/renovate.json5 | .github/renovate.jsonc) ;;
+              docs/*) ;;
+              */*) app=true ;;
+              *.md | LICENSE) ;; # root level only
               *) app=true ;;
             esac
-            case "$path" in
-              .github/*|renovate.json|renovate.json5|mise.toml|.mise.toml|mise.lock|.mise.lock|.config/mise*|mise/*|.mise/*) lint=true ;;
+            case "$path" in # lint tools read only these
+              .github/workflows/ci.yml) workflows=true renovate=true ;; # pins lint.yml, which pins the validator
+              .github/workflows/* | .github/actions/* | .github/actionlint.yaml | .github/actionlint.yml | .github/zizmor.yml | .github/zizmor.yaml | zizmor.yml | zizmor.yaml) workflows=true ;;
+              renovate.json | renovate.json5 | renovate.jsonc | .renovaterc | .renovaterc.json | .renovaterc.json5 | .renovaterc.jsonc | .github/renovate.json | .github/renovate.json5 | .github/renovate.jsonc) renovate=true ;;
             esac
-          done < "$RUNNER_TEMP/changed-paths"
-          { echo "app=$app"; echo "lint=$lint"; } >> "$GITHUB_OUTPUT"
+            done < "$RUNNER_TEMP/changed-paths"
+          fi
+          gitlab=false
+          if [ "$app" = true ]; then gitlab="$SLOW"; fi
+          lint=false
+          if [ "$workflows" = true ] || [ "$renovate" = true ]; then lint=true; fi
+          { echo "app=$app"; echo "lint=$lint"; echo "workflows=$workflows"; echo "renovate=$renovate"; echo "test-gitlab=$gitlab"; } >> "$GITHUB_OUTPUT"
 
   # Vitest runs in shards; vitest.sequencer.ts balances them by the durations each shard saved on main.
   app:
@@ -192,9 +205,7 @@ jobs:
   # fits; a private repository would need a larger runner than its default 2 vCPU one.
   test-gitlab:
     needs: changes
-    if: >-
-      needs.changes.outputs.app == 'true' &&
-      (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--'))
+    if: needs.changes.outputs.test-gitlab == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -278,7 +289,7 @@ jobs:
 
   test-isolation:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.test-isolation == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -300,38 +311,29 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@488a7579d5d777dc9bc95841d776d583af88761c # v1.5.0
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@1be954829fcf9aa46331dc98bd072db7c0da0242 # v1.6.0
     with:
       ref: ${{ needs.changes.outputs.sha }}
       # Seeds a cache on main only; nothing to gate on a PR.
       gate-exempt: gitlab-seed
+      # Off for release calls: they lint an old tag, whose gate may predate this one.
+      canonical-gate: ${{ inputs.ref == '' }}
+      actionlint: ${{ needs.changes.outputs.workflows == 'true' }}
+      zizmor: ${{ needs.changes.outputs.workflows == 'true' }}
+      renovate: ${{ needs.changes.outputs.renovate == 'true' }}
 
   check:
     if: always()
-    needs:
-      - changes
-      - app
-      - test-gitlab
-      - test-isolation
-      - lint
+    needs: [changes, app, test-gitlab, test-isolation, lint]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      # lint.yml compares this step (`canonical-gate`): the same in every repo, change what `changes` outputs instead.
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          HEAD_REF: ${{ github.head_ref }}
         run: |
-          jq -e '
-            .changes.result == "success"
-            and (.changes.outputs | [.app, .lint] | all(. == "true" or . == "false"))
-            and all(.[]; .result == "success" or .result == "skipped")
-            and (.changes.outputs.app != "true" or (.app.result == "success" and ."test-isolation".result == "success"))
-            and (.changes.outputs.lint != "true" or .lint.result == "success")
-            and ((env.HEAD_REF | startswith("release-please--") | not) and
-                 (env.GITHUB_EVENT_NAME != "workflow_dispatch" or .changes.outputs.app != "true")
-                 or ."test-gitlab".result == "success")
-          ' <<< "$NEEDS" > /dev/null || {
-            echo "::error::draft PR, a job failed, or a selected area did not run"
-            echo "$NEEDS"
-            exit 1
-          }
+          jq -e '(.changes.outputs // {}) as $want
+            | length > 0 and all(to_entries[]; .value.result == "success"
+                or (.value.result == "skipped" and $want[.key] == "false"))' <<< "$NEEDS" > /dev/null || {
+            echo "::error::draft PR, a job failed, or a job was skipped that changes did not deselect"
+            jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
