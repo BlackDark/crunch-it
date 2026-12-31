@@ -186,40 +186,42 @@ async function refresh(
 
 type InFlightRefresh = {
   seenSeq: number;
-  read?: number;
+  /** Stored in the database before this resolves, so another caller may see it first. */
+  read: Promise<number | undefined>;
   promise: Promise<void>;
 };
 
 const inFlightByDeps = new WeakMap<AccessDeps, Map<string, InFlightRefresh>>();
 
-function refreshOnce(
+async function refreshOnce(
   deps: AccessDeps,
   viewer: Viewer,
   seenSeq: number,
   startedAt: Date,
-) {
+): Promise<void> {
   let byUser = inFlightByDeps.get(deps);
   if (byUser === undefined) {
     byUser = new Map();
     inFlightByDeps.set(deps, byUser);
   }
   const existing = byUser.get(viewer.userId);
-  // Join only if no sign-in invalidated the user's access since the refresh began.
-  if (
-    existing !== undefined &&
-    (seenSeq === existing.seenSeq ||
-      (existing.read !== undefined && seenSeq === existing.read))
-  ) {
-    return existing.promise;
+  if (existing !== undefined) {
+    // Join only if no sign-in invalidated the user's access since the refresh began.
+    if (seenSeq === existing.seenSeq || seenSeq === (await existing.read))
+      return existing.promise;
+    // Another caller may have replaced it during the wait.
+    if (byUser.has(viewer.userId) && byUser.get(viewer.userId) !== existing)
+      return refreshOnce(deps, viewer, seenSeq, startedAt);
   }
   const map = byUser;
+  const read = Promise.withResolvers<number | undefined>();
   const entry: InFlightRefresh = {
     seenSeq,
+    read: read.promise,
     promise: Promise.resolve(),
   };
-  entry.promise = refresh(deps, viewer, startedAt, (read) => {
-    entry.read = read;
-  }).finally(() => {
+  entry.promise = refresh(deps, viewer, startedAt, read.resolve).finally(() => {
+    read.resolve(undefined);
     if (map.get(viewer.userId) === entry) map.delete(viewer.userId);
   });
   map.set(viewer.userId, entry);
