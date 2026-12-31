@@ -311,7 +311,7 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@372e73db92ff20bae1ca19ea6c397ddf3928395f # claude/generic-gate, test pin
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@1be954829fcf9aa46331dc98bd072db7c0da0242 # v1.6.0
     with:
       ref: ${{ needs.changes.outputs.sha }}
       # Seeds a cache on main only; nothing to gate on a PR.
