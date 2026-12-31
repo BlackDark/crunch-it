@@ -407,6 +407,47 @@ describe("web Project visibility", () => {
     expect(s.gitlab.memberCalls - before).toBe(3);
   });
 
+  it("joins a refresh whose read number is stored but not yet known to it", async () => {
+    const s = await setup();
+    s.gitlab.roles.set(8, 30);
+    await signIn(s);
+    const [user] = await s.sql<{ id: string }[]>`select id from auth_user`;
+    const viewer = await viewerOf(s, user?.id ?? "");
+    if (!viewer) throw new Error("no viewer");
+    const begun = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<void>();
+    let looked = Promise.withResolvers<void>();
+    // Holds the reply to the first refresh's read number until a second caller has read it.
+    const sql = new Proxy(s.sql, {
+      apply(target, thisArg, args: Parameters<typeof s.sql>) {
+        const query = Reflect.apply(target, thisArg, args);
+        const text = String(args[0]);
+        if (text.includes("set access_reads_begun"))
+          return query.then(async (rows: unknown) => {
+            begun.resolve();
+            await reply.promise;
+            return rows;
+          });
+        if (text.includes('as "readsBegun"'))
+          return query.then((rows: unknown) => {
+            looked.resolve();
+            return rows;
+          });
+        return query;
+      },
+    });
+    const deps = { sql, host: s.host, forge: { env: s.env } };
+    const calls = s.gitlab.memberCalls;
+    const first = visibleProjects(deps, viewer);
+    await begun.promise;
+    looked = Promise.withResolvers<void>();
+    const joined = visibleProjects(deps, viewer);
+    await looked.promise;
+    reply.resolve();
+    expect(await joined).toEqual(await first);
+    expect(s.gitlab.memberCalls - calls).toBe(3);
+  });
+
   it("fences out a pre-sign-in refresh that finishes after re-sign-in before the next request", async () => {
     const s = await setup();
     s.gitlab.roles.set(8, 30);
