@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.1](https://github.com/BlackDark/crunch-it/compare/v0.14.0...v0.14.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update dependency minimatch to v11.0.25 [security] ([#217](https://github.com/BlackDark/crunch-it/issues/217)) ([d1ab236](https://github.com/BlackDark/crunch-it/commit/d1ab2366e9c45e1c1e77dbe85f2de7f21eb08090))
+* **web:** join a running access refresh whose read number is already stored ([#251](https://github.com/BlackDark/crunch-it/issues/251)) ([91e2b80](https://github.com/BlackDark/crunch-it/commit/91e2b80f4cc2bd103984eec682f65e44a3c37002))
+
+
+### Refactoring
+
+* **deps:** update dependency better-auth to v1.7.32 ([#212](https://github.com/BlackDark/crunch-it/issues/212)) ([e840819](https://github.com/BlackDark/crunch-it/commit/e8408190c496842f26567542c0b74e112a2b6d5d))
+
 ## [0.14.0](https://github.com/BlackDark/crunch-it/compare/v0.13.3...v0.14.0) (2026-12-26)
 
 
