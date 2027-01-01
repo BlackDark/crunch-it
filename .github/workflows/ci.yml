@@ -3,10 +3,10 @@
 #   Required checks match by NAME across ALL workflows. Do not add a second workflow with its own gate (a fast
 #   `lint.yml` gate once satisfied the ruleset before CI finished); put checks here as another area instead.
 # - Areas: `app` runs what `mise run check` runs, with vitest split into shards; `lint` checks workflows and
-#   Renovate config. PRs run only the areas they touch (docs-only PRs run neither); main, workflow_call and
-#   manual runs run every area. Tags arrive via
+#   Renovate config. PRs run only the areas they touch (docs-only PRs run neither); main and manual runs run
+#   every area, release calls all but `lint`. Tags arrive via
 #   release.yml calling this workflow (workflow_call) with `ref` set to that tag, so no tag trigger here:
-#   it would run CI twice. Empty `ref` checks out the caller ref. A non-empty `ref` runs every area,
+#   it would run CI twice. Empty `ref` checks out the caller ref. A non-empty `ref` runs every area but `lint`,
 #   because the PR diff is then the wrong tree. Later jobs check out the commit `changes` resolved.
 # - Path detection uses plain git: a PR checkout with an empty `ref` is the merge commit, so HEAD^1..HEAD is
 #   exactly the PR's diff. No third-party action and no extra permission, so release.yml can still call this
@@ -125,6 +125,8 @@ jobs:
           fi
           gitlab=false
           if [ "$app" = true ]; then gitlab="$SLOW"; fi
+          # A release call checks out a tag: main already linted it, and its `check` step may predate lint.yml's.
+          if [ -n "$CHECKOUT_REF" ]; then workflows=false renovate=false; fi
           lint=false
           if [ "$workflows" = true ] || [ "$renovate" = true ]; then lint=true; fi
           { echo "app=$app"; echo "lint=$lint"; echo "workflows=$workflows"; echo "renovate=$renovate"; echo "test-gitlab=$gitlab"; } >> "$GITHUB_OUTPUT"
@@ -311,13 +313,11 @@ jobs:
   lint:
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    uses: BlackDark/agent-presets/.github/workflows/lint.yml@1be954829fcf9aa46331dc98bd072db7c0da0242 # v1.6.0
+    uses: BlackDark/agent-presets/.github/workflows/lint.yml@36d50b127f487b86ecc51694d66b6dc139c02a70 # v1.7.0
     with:
       ref: ${{ needs.changes.outputs.sha }}
       # Seeds a cache on main only; nothing to gate on a PR.
       gate-exempt: gitlab-seed
-      # Off for release calls: they lint an old tag, whose gate may predate this one.
-      canonical-gate: ${{ inputs.ref == '' }}
       actionlint: ${{ needs.changes.outputs.workflows == 'true' }}
       zizmor: ${{ needs.changes.outputs.workflows == 'true' }}
       renovate: ${{ needs.changes.outputs.renovate == 'true' }}
@@ -328,7 +328,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      # lint.yml compares this step (`canonical-gate`): the same in every repo, change what `changes` outputs instead.
+      # lint.yml compares this step: the same in every repo, change what `changes` outputs instead.
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
