@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.2](https://github.com/BlackDark/crunch-it/compare/v0.14.1...v0.14.2) (2027-01-02)
+
+
+### Refactoring
+
+* **deps:** update dependencies (non-major) ([#253](https://github.com/BlackDark/crunch-it/issues/253)) ([108a7d5](https://github.com/BlackDark/crunch-it/commit/108a7d521de862602b0e70edaa9ca8b6a5e2f724))
+* **deps:** update dependency lucide to v1.97.0 ([#259](https://github.com/BlackDark/crunch-it/issues/259)) ([a0b054b](https://github.com/BlackDark/crunch-it/commit/a0b054b8af970aefefa1342f632439b944c99919))
+
+
+### Dependencies
+
+* **engine:** update dependency @earendil-works/pi-coding-agent to v1.12.0 ([#255](https://github.com/BlackDark/crunch-it/issues/255)) ([32562aa](https://github.com/BlackDark/crunch-it/commit/32562aad880be00789fa2e8ff6d85f29fb91f463))
+
 ## [0.14.1](https://github.com/BlackDark/crunch-it/compare/v0.14.0...v0.14.1) (2027-01-01)
 
 
