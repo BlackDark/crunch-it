@@ -150,7 +150,7 @@ jobs:
       - run: |
           docker compose up --detach --wait postgres > "$RUNNER_TEMP/postgres.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/postgres.pid"
-      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+      - uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           cache_save: ${{ github.workflow == 'CI' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.shard == 1 }}
       - if: needs.changes.outputs.durations-1 != ''
@@ -240,7 +240,7 @@ jobs:
           echo $! > "$RUNNER_TEMP/compose.pid"
         env:
           SEEDED: ${{ steps.seed.outputs.cache-hit }}
-      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+      - uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           cache_save: false
       - run: bun install --frozen-lockfile
@@ -273,7 +273,7 @@ jobs:
           key: gitlab-seed-${{ steps.seed-key.outputs.month }}-${{ hashFiles('compose.yaml', '.github/scripts/gitlab-seed.sh', 'apps/server/src/test-support/gitlab/global-setup.ts') }}
           lookup-only: true
       - if: steps.seed.outputs.cache-hit != 'true'
-        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           cache_save: false
       - if: steps.seed.outputs.cache-hit != 'true'
@@ -299,7 +299,7 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+      - uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           cache_save: false
       - run: bun install --frozen-lockfile
